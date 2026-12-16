@@ -1,0 +1,9 @@
+camunda-7.24.json
+
+OpenAPI description of the Camunda Platform 7.24 REST API (info.version 7.24.19),
+copyright Camunda Services GmbH, licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0.html), as stated in the document's
+info.license. Obtained unmodified in content from the specification embedded in
+https://docs.camunda.org/rest/camunda-bpm-platform/7.24/ (the source repository,
+https://github.com/camunda/camunda-bpm-platform, generates it at build time and
+does not commit it). Re-serialized as indented JSON; no values were changed.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:activiti="http://activiti.org/bpmn" targetNamespace="urn:test">
+  <process id="legacy" isExecutable="true">
+    <startEvent id="s"/>
+    <serviceTask id="t" activiti:class="com.acme.Delegate" activiti:async="true" activiti:resultVariable="rv"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="a" sourceRef="s" targetRef="t"/>
+    <sequenceFlow id="b" sourceRef="t" targetRef="e"/>
+  </process>
+</definitions>

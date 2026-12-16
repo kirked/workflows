@@ -1,0 +1,26 @@
+;; secrets: #secret "NAME" reads $NAME, else the file named by $NAME_FILE
+{:db/kind     #profile {:local   :h2
+                        :test    :h2
+                        :default #keyword #or [#env WF_DB_KIND "postgres"]}
+ :db/url      #profile {:local   "jdbc:h2:mem:wf;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+                        :test    "jdbc:h2:mem:wf-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+                        :default #env WF_DB_URL}
+ :db/user     #secret "WF_DB_USER"
+ :db/password #secret "WF_DB_PASSWORD"
+ :db/pool     {:max-size #long #or [#env WF_DB_POOL_SIZE 10]}
+
+ :http {:adapter wf.http.jetty/start
+        :host    #profile {:local   "127.0.0.1"
+                           :test    "127.0.0.1"
+                           :default #or [#env WF_HTTP_HOST "0.0.0.0"]}
+        :port    #profile {:test    0
+                           :default #long #or [#env WF_HTTP_PORT 8080]}
+        :options {}}
+
+ :auth/mode  #keyword #or [#env WF_AUTH_MODE "direct"]
+ :auth/basic {:enabled? true}
+
+ :history/deletion {:mode :hide}
+ :history/ttl      {:enforce?  false
+                    :window    {:start "22:00" :end "06:00"}
+                    :batch-ttl nil}}

@@ -1,0 +1,47 @@
+(ns wf.config-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [wf.config :as config]))
+
+(deftest local-profile
+  (let [cfg (config/load-config :local)]
+    (is (= :h2 (:db/kind cfg)))
+    (is (= "127.0.0.1" (get-in cfg [:http :host])))
+    (is (= 8080 (get-in cfg [:http :port])))))
+
+(deftest test-profile
+  (is (= 0 (get-in (config/load-config :test) [:http :port]))))
+
+(deftest prod-refuses-h2-and-missing-url
+  (testing "no WF_DB_URL in the environment"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Invalid configuration" (config/load-config :prod))))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Unknown profile" (config/load-config :bogus))))
+
+(defn- cfg-from [profile m]
+  (let [f (java.io.File/createTempFile "wf-cfg" ".edn")]
+    (try (spit f (pr-str m))
+         (config/load-config profile f)
+         (finally (.delete f)))))
+
+(def ^:private base
+  {:db/kind :postgres :db/url "jdbc:postgresql://db/wf"
+   :http {:adapter 'wf.http.jetty/start :host "0.0.0.0" :port 8080}
+   :auth/mode :direct
+   :history/deletion {:mode :hide}
+   :history/ttl {:enforce? false}})
+
+(deftest validation
+  (is (= :postgres (:db/kind (cfg-from :prod base))))
+  (testing "prod refuses h2"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"not allowed in the prod profile"
+                          (cfg-from :prod (assoc base :db/kind :h2 :db/url "jdbc:h2:mem:x")))))
+  (testing "bad port"
+    (is (thrown? clojure.lang.ExceptionInfo (cfg-from :prod (assoc-in base [:http :port] 70000)))))
+  (testing "unknown key"
+    (is (thrown? clojure.lang.ExceptionInfo (cfg-from :prod (assoc base :nope 1)))))
+  (testing "upstream needs proof of origin"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"shared secret"
+                          (cfg-from :prod (assoc base :auth/mode :upstream
+                                                 :auth/upstream {:user-header "X-User"})))))
+  (testing "ttl enforcement needs a mode"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no :mode"
+                          (cfg-from :prod (assoc base :history/ttl {:enforce? true}))))))

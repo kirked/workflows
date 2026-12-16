@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:task id="t" default="nope"/>
+    <bpmn:subProcess id="sub"><bpmn:startEvent id="ss"/><bpmn:endEvent id="se"/></bpmn:subProcess>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="ghost"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="phantom" targetRef="t"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="t" targetRef="se"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="t" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

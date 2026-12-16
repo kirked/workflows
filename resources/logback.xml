@@ -1,0 +1,10 @@
+<configuration>
+  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder"/>
+  </appender>
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.eclipse.jetty" level="WARN"/>
+  <root level="${WF_LOG_LEVEL:-INFO}">
+    <appender-ref ref="JSON"/>
+  </root>
+</configuration>

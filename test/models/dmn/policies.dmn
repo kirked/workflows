@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/DMN/20180521/MODEL/" id="p" name="Policies" namespace="urn:p">
+  <decision id="u" name="U"><decisionTable hitPolicy="UNIQUE"><input id="a"><inputExpression><text>x</text></inputExpression></input><output id="b" name="o"/></decisionTable></decision>
+  <decision id="any" name="A"><decisionTable hitPolicy="ANY"><input id="a2"><inputExpression><text>x</text></inputExpression></input><output id="b2" name="o"/></decisionTable></decision>
+  <decision id="ro" name="RO"><decisionTable hitPolicy="RULE ORDER"><input id="a3"><inputExpression><text>x</text></inputExpression></input><output id="b3" name="o"/></decisionTable></decision>
+  <decision id="sum" name="S"><decisionTable hitPolicy="COLLECT" aggregation="SUM"><input id="a4"><inputExpression><text>x</text></inputExpression></input><output id="b4" name="o"/></decisionTable></decision>
+  <decision id="cnt" name="C"><decisionTable hitPolicy="COLLECT" aggregation="COUNT"><input id="a5"><inputExpression><text>x</text></inputExpression></input><output id="b5" name="o"/></decisionTable></decision>
+  <decision id="prio" name="P"><decisionTable hitPolicy="PRIORITY"><input id="a6"><inputExpression><text>x</text></inputExpression></input><output id="b6" name="o"/></decisionTable></decision>
+  <decision id="oo" name="OO"><decisionTable hitPolicy="OUTPUT ORDER"><input id="a7"><inputExpression><text>x</text></inputExpression></input><output id="b7" name="o"/></decisionTable></decision>
+  <decision id="dflt" name="D"><decisionTable><input id="a8"><inputExpression><text>x</text></inputExpression></input><output id="b8" name="o"/></decisionTable></decision>
+</definitions>

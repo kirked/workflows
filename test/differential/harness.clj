@@ -1,0 +1,178 @@
+(ns differential.harness
+  "Sends the same scenarios to a Camunda 7.24 container and to the target
+  service, normalizes ids and timestamps, and diffs the results."
+  (:require [charred.api :as json]
+            [clojure.data :as data]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [hato.client :as http])
+  (:import (org.testcontainers DockerClientFactory)
+           (org.testcontainers.containers GenericContainer)
+           (org.testcontainers.containers.wait.strategy Wait)
+           (org.testcontainers.utility DockerImageName MountableFile)))
+
+;; Config (env): CAMUNDA_URL skips the container; CAMUNDA_DIST is an extracted Camunda 7.24
+;; Run distribution (camunda-bpm-run-7.24.0.tar.gz) copied into a JDK container;
+;; CAMUNDA_IMAGE (when no dist) is a prebuilt Camunda image; CAMUNDA_JDK_IMAGE overrides
+;; the JDK image; TARGET_URL is the service under test; TARGET_START=1 starts it via
+;; wf.system/start.
+(defn config []
+  {:camunda-url (System/getenv "CAMUNDA_URL")
+   :camunda-dist (System/getenv "CAMUNDA_DIST")
+   :camunda-image (or (System/getenv "CAMUNDA_IMAGE") "camunda/camunda-bpm-platform:7.24.0")
+   :jdk-image (or (System/getenv "CAMUNDA_JDK_IMAGE") "eclipse-temurin:21-jre")
+   :target-url (or (System/getenv "TARGET_URL") "http://localhost:8081")
+   :target-start? (= "1" (System/getenv "TARGET_START"))})
+
+(defn docker-available? []
+  (try (.isDockerAvailable (DockerClientFactory/instance))
+       (catch Throwable _ false)))
+
+;; Lifecycle: each returns {:url ... :stop (fn [])}.
+
+(defn- dist-container [{:keys [camunda-dist jdk-image]}]
+  ;; copied, not bind-mounted: the VM may not share the host path, and Run writes to its dir
+  (doto (GenericContainer. (DockerImageName/parse jdk-image))
+    (.withCopyFileToContainer (MountableFile/forHostPath ^String camunda-dist) "/opt/camunda")
+    (.withCommand (into-array String ["bash" "-c" "chmod +x /opt/camunda/internal/run.sh && exec /opt/camunda/internal/run.sh start"]))))
+
+(defn- image-container [{:keys [camunda-image]}]
+  ;; image may be amd64-only; emulated on arm hosts
+  (doto (GenericContainer. (DockerImageName/parse camunda-image))
+    (.withCreateContainerCmdModifier
+     (reify java.util.function.Consumer
+       (accept [_ cmd] (.withPlatform ^com.github.dockerjava.api.command.CreateContainerCmd cmd "linux/amd64"))))))
+
+(defn start-camunda [{:keys [camunda-url camunda-dist] :as cfg}]
+  (if camunda-url
+    {:url camunda-url :stop (fn [])}
+    (let [c (doto ^GenericContainer (if camunda-dist (dist-container cfg) (image-container cfg))
+              (.withExposedPorts (into-array Integer [(Integer/valueOf 8080)]))
+              (.waitingFor (doto (Wait/forHttp "/engine-rest/engine")
+                             (.forStatusCode 200)
+                             (.withStartupTimeout (java.time.Duration/ofMinutes 10)))))]
+      (.start c)
+      {:url (str "http://" (.getHost c) ":" (.getMappedPort c (int 8080)))
+       :stop #(.stop c)})))
+
+;; wf.system may not exist yet: resolved lazily. Assumed contract: (start opts) boots
+;; the service listening on the port in TARGET_URL; (stop) shuts it down.
+(defn start-target [{:keys [target-url target-start?]}]
+  (if-not target-start?
+    {:url target-url :stop (fn [])}
+    (let [start (requiring-resolve 'wf.system/start)
+          stop (requiring-resolve 'wf.system/stop)]
+      (start {:profile :test :http {:port (.getPort (java.net.URI. target-url))}})
+      {:url target-url :stop (fn [] (when stop (stop)))})))
+
+;; Scenarios
+
+(defn read-scenarios
+  ([] (read-scenarios (io/resource "differential/scenarios.edn")))
+  ([src] (edn/read-string (slurp src))))
+
+(defn- subst [s vars]
+  (str/replace s #"\$\{([^}]+)\}" (fn [[_ k]] (str (get vars (keyword k))))))
+
+(defn- parse-body [{:keys [body headers]}]
+  (let [ct (get headers "content-type" "")]
+    (cond
+      (str/blank? body) nil
+      (str/includes? ct "json") (try (json/read-json body) (catch Exception _ body))
+      :else body)))
+
+(defn send-step
+  "Runs one step against `base-url`; returns {:status :content-type :body}."
+  [base-url {:keys [method path query body raw]} vars]
+  (let [resp (http/request
+              (cond-> {:method method
+                       :url (str base-url (subst path vars))
+                       :headers {"accept" "application/json"}
+                       :throw-exceptions? false
+                       :as :string}
+                query (assoc :query-params (update-keys query name))
+                body (-> (assoc :body (json/write-json-str body))
+                         (assoc-in [:headers "content-type"] "application/json"))
+                raw (assoc :body raw)))
+        ct (some-> (get-in resp [:headers "content-type"]) (str/split #";") first str/trim)]
+    {:status (:status resp)
+     :content-type ct
+     :body (parse-body resp)}))
+
+(defn run-scenario
+  "Runs all steps against one side; returns a vector of raw step results."
+  [base-url {:keys [steps]}]
+  (loop [[step & more] steps, vars {}, out []]
+    (if-not step
+      out
+      (let [r (send-step base-url step vars)
+            saved (update-vals (:save step) (fn [p] (get-in r p)))]
+        (recur more (merge vars saved) (conj out r))))))
+
+;; Normalization: ids and timestamps become placeholders. Ids are numbered by first
+;; appearance within one side's run, so reuse of an id is still checked.
+
+(def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+(def ^:private ts-re #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d{2}:?\d{2}|Z)")
+
+(defn- norm-string [ids s]
+  (-> s
+      (str/replace ts-re "<timestamp>")
+      (str/replace uuid-re
+                   (fn [id]
+                     (let [id (str/lower-case id)
+                           m (swap! ids (fn [m] (if (m id) m (assoc m id (inc (count m))))))]
+                       (str "<id-" (m id) ">"))))))
+
+(defn- norm-value [ids v]
+  (cond
+    (string? v) (norm-string ids v)
+    (map? v) (update-vals v #(norm-value ids %))
+    (sequential? v) (mapv #(norm-value ids %) v)
+    :else v))
+
+(defn normalize
+  "Applies placeholders to every step result; `steps` supplies per-step :ignore paths."
+  [steps results]
+  (let [ids (atom {})]
+    (mapv (fn [step r]
+            (reduce (fn [r path]
+                      (cond-> r (some? (get-in r path)) (assoc-in path "<ignored>")))
+                    (update r :body #(norm-value ids %))
+                    (:ignore step)))
+          steps results)))
+
+(defn diff-results
+  "nil when equal; else {:step n :camunda only-in-camunda :target only-in-target}."
+  [camunda target]
+  (when-not (= camunda target)
+    (vec (keep-indexed
+          (fn [i [c t]]
+            (when (not= c t)
+              (let [[a b] (data/diff c t)]
+                {:step i :camunda a :target b})))
+          (map vector camunda target)))))
+
+(defn run
+  "Runs every scenario against both sides; returns {scenario-id diff-or-nil}."
+  [scenarios camunda-url target-url]
+  (into {}
+        (map (fn [{:keys [id steps] :as sc}]
+               [id (diff-results (normalize steps (run-scenario camunda-url sc))
+                                 (normalize steps (run-scenario target-url sc)))]))
+        scenarios))
+
+(defn -main [& _]
+  (let [cfg (config)]
+    (when-not (or (:camunda-url cfg) (docker-available?))
+      (println "Docker is not available and CAMUNDA_URL is not set") (System/exit 2))
+    (let [camunda (start-camunda cfg)
+          target (start-target cfg)]
+      (let [ok? (try
+                  (let [res (run (read-scenarios) (:url camunda) (:url target))]
+                    (doseq [[id d] res] (println id (if d (pr-str d) "ok")))
+                    (every? nil? (vals res)))
+                  (finally ((:stop target)) ((:stop camunda))))]
+        (shutdown-agents)
+        (System/exit (if ok? 0 1))))))

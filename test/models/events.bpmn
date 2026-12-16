@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="events" isExecutable="true">
+    <bpmn:startEvent id="smsg"><bpmn:messageEventDefinition messageRef="M"/></bpmn:startEvent>
+    <bpmn:startEvent id="stimer"><bpmn:timerEventDefinition><bpmn:timeCycle>R3/PT1H</bpmn:timeCycle></bpmn:timerEventDefinition></bpmn:startEvent>
+    <bpmn:startEvent id="ssig"><bpmn:signalEventDefinition signalRef="S"/></bpmn:startEvent>
+    <bpmn:startEvent id="scond"><bpmn:conditionalEventDefinition camunda:variableName="v" camunda:variableEvents="create, update"><bpmn:condition>${v &gt; 1}</bpmn:condition></bpmn:conditionalEventDefinition></bpmn:startEvent>
+    <bpmn:intermediateCatchEvent id="tcatch"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="lcatch"><bpmn:linkEventDefinition name="L"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateThrowEvent id="lthrow"><bpmn:linkEventDefinition name="L"/></bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="comp"><bpmn:compensateEventDefinition activityRef="task1" waitForCompletion="false"/></bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="mthrow" camunda:class="a.B"><bpmn:messageEventDefinition messageRef="M"/></bpmn:intermediateThrowEvent>
+    <bpmn:serviceTask id="task1" camunda:class="a.T"/>
+    <bpmn:boundaryEvent id="berr" attachedToRef="task1"><bpmn:errorEventDefinition errorRef="E" camunda:errorMessageVariable="em"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="bt" cancelActivity="false" attachedToRef="task1"><bpmn:timerEventDefinition><bpmn:timeDate>2030-01-01T00:00:00Z</bpmn:timeDate></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="besc" attachedToRef="task1"><bpmn:escalationEventDefinition escalationRef="Esc"/></bpmn:boundaryEvent>
+    <bpmn:endEvent id="eterm"><bpmn:terminateEventDefinition/></bpmn:endEvent>
+    <bpmn:endEvent id="eerr"><bpmn:errorEventDefinition errorRef="E"/></bpmn:endEvent>
+    <bpmn:endEvent id="esig"><bpmn:signalEventDefinition signalRef="S"/></bpmn:endEvent>
+    <bpmn:endEvent id="ecancel"><bpmn:cancelEventDefinition/></bpmn:endEvent>
+    <bpmn:intermediateCatchEvent id="multi"><bpmn:messageEventDefinition messageRef="M"/><bpmn:signalEventDefinition signalRef="S"/></bpmn:intermediateCatchEvent>
+  </bpmn:process>
+  <bpmn:message id="M" name="msg"/><bpmn:signal id="S" name="sig"/><bpmn:error id="E" errorCode="E1"/><bpmn:escalation id="Esc" escalationCode="X"/>
+</bpmn:definitions>

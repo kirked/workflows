@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:serviceTask id="badjuel" camunda:expression="${a +}"/>
+    <bpmn:serviceTask id="badfn" camunda:expression="${nosuchfn(1)}"/>
+    <bpmn:serviceTask id="okbean" camunda:expression="${pricing.unknownMethod(1, 2)}"/>
+    <bpmn:serviceTask id="io" camunda:class="a.B"><bpmn:extensionElements><camunda:inputOutput>
+      <camunda:inputParameter name="a"><camunda:script scriptFormat="feel">1 +</camunda:script></camunda:inputParameter>
+      <camunda:inputParameter name="b"><camunda:script scriptFormat="feel">= 1 + 2</camunda:script></camunda:inputParameter>
+      <camunda:inputParameter name="c"><camunda:script scriptFormat="feel">java.lang.Math.abs(-1)</camunda:script></camunda:inputParameter>
+      <camunda:inputParameter name="d"><camunda:script scriptFormat="feel">x + 1</camunda:script></camunda:inputParameter>
+    </camunda:inputOutput></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:scriptTask id="feelbad" scriptFormat="feel"><bpmn:script>if then</bpmn:script></bpmn:scriptTask>
+    <bpmn:scriptTask id="noscript" scriptFormat="feel"/>
+    <bpmn:scriptTask id="feelok" scriptFormat="feel"><bpmn:script>1 + 2</bpmn:script></bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="g"/><bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="cf" sourceRef="g" targetRef="e"><bpmn:conditionExpression language="feel">=x &gt; 1</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="cj" sourceRef="g" targetRef="e"><bpmn:conditionExpression>${x ></bpmn:conditionExpression></bpmn:sequenceFlow>
+  </bpmn:process>
+</bpmn:definitions>

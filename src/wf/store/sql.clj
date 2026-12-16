@@ -1,0 +1,43 @@
+(ns wf.store.sql
+  "Loads HugSQL statements for one dialect into a map; nothing is interned,
+  so both databases can be loaded in one JVM (D6.9)."
+  (:require [clojure.java.io :as io]
+            [hugsql.adapter.next-jdbc :as adapter]
+            [hugsql.core :as hugsql]
+            [wf.store.dialect :as dialect]))
+
+;; One entry per file name under sql/common, sql/postgres and sql/h2.
+(def files ["meta"])
+
+(def ^:private opts {:adapter (adapter/hugsql-adapter-next-jdbc)})
+
+(defn- path [dir file] (str dir "/" file ".sql"))
+
+(defn file-statements
+  "Map of statement name to {:meta .. :fn ..} for one file in one dir, or nil
+  if the file does not exist there."
+  [dir file]
+  (when (io/resource (path dir file))
+    (hugsql/map-of-db-fns (path dir file) opts)))
+
+(defn load-statements
+  "Map of statement keyword to function (fn [db params] ...) for the dialect.
+  A name defined in both common and the dialect dir is an error."
+  [kind]
+  (let [[common-dir dialect-dir] (dialect/sql-dirs kind)]
+    (reduce
+     (fn [acc file]
+       (let [c (file-statements common-dir file)
+             d (file-statements dialect-dir file)]
+         (when-let [dup (seq (filter (set (keys c)) (keys d)))]
+           (throw (ex-info "Statement in both common and dialect" {:file file :names dup})))
+         (into acc (map (fn [[k v]] [k (:fn v)])) (merge c d))))
+     {}
+     files)))
+
+(defn call
+  "Runs statement `name` from a map returned by load-statements."
+  [stmts name db params]
+  (if-let [f (get stmts name)]
+    (f db params)
+    (throw (ex-info "Unknown statement" {:name name}))))

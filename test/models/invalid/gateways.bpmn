@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:exclusiveGateway id="x" default="fd"/>
+    <bpmn:eventBasedGateway id="eb"/>
+    <bpmn:parallelGateway id="par"/>
+    <bpmn:task id="t1"/><bpmn:task id="t2"/><bpmn:task id="t3"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f0" sourceRef="s" targetRef="x"/>
+    <bpmn:sequenceFlow id="fd" sourceRef="x" targetRef="t1"/>
+    <bpmn:sequenceFlow id="fc" sourceRef="x" targetRef="t2"><bpmn:conditionExpression>${a}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="fn" sourceRef="x" targetRef="eb"/>
+    <bpmn:sequenceFlow id="fe1" sourceRef="eb" targetRef="t3"/>
+    <bpmn:sequenceFlow id="fe2" sourceRef="eb" targetRef="par"/>
+    <bpmn:sequenceFlow id="fp" sourceRef="par" targetRef="e"><bpmn:conditionExpression>${a}</bpmn:conditionExpression></bpmn:sequenceFlow>
+  </bpmn:process>
+  <bpmn:process id="q" isExecutable="true">
+    <bpmn:startEvent id="qs"/><bpmn:exclusiveGateway id="qx" default="qfd"/><bpmn:endEvent id="qe"/>
+    <bpmn:sequenceFlow id="qf0" sourceRef="qs" targetRef="qx"/>
+    <bpmn:sequenceFlow id="qfd" sourceRef="qs" targetRef="qe"/>
+  </bpmn:process>
+</bpmn:definitions>

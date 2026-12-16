@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:camunda="http://camunda.org/schema/1.0/dmn"
+             id="defs" name="Discount" namespace="http://example.org/dmn">
+  <itemDefinition id="it1" name="Customer">
+    <itemComponent id="it1a" name="age"><typeRef>integer</typeRef></itemComponent>
+    <itemComponent id="it1b" name="tier"><typeRef>string</typeRef>
+      <allowedValues><text>"gold","silver"</text></allowedValues></itemComponent>
+  </itemDefinition>
+  <inputData id="amountIn" name="amount"><variable id="v1" name="amount" typeRef="number"/></inputData>
+  <decision id="discount" name="Discount" camunda:historyTimeToLive="P30D" camunda:versionTag="v2">
+    <informationRequirement id="ir1"><requiredInput href="#amountIn"/></informationRequirement>
+    <informationRequirement id="ir2"><requiredDecision href="#tier"/></informationRequirement>
+    <decisionTable id="dt1" hitPolicy="FIRST">
+      <input id="i1" label="Amount"><inputExpression id="ie1" typeRef="number"><text>amount</text></inputExpression></input>
+      <input id="i2" label="Tier"><inputExpression id="ie2" typeRef="string"><text>tier</text></inputExpression>
+        <inputValues><text>"gold","silver"</text></inputValues></input>
+      <output id="o1" label="Pct" name="pct" typeRef="number"/>
+      <rule id="r1">
+        <inputEntry id="r1i1"><text>&gt;= 100</text></inputEntry>
+        <inputEntry id="r1i2"><text>"gold"</text></inputEntry>
+        <outputEntry id="r1o1"><text>20</text></outputEntry>
+      </rule>
+      <rule id="r2">
+        <inputEntry id="r2i1"><text></text></inputEntry>
+        <inputEntry id="r2i2"><text>-</text></inputEntry>
+        <outputEntry id="r2o1"><text>0</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="tier" name="Tier">
+    <variable id="tv" name="tier" typeRef="string"/>
+    <literalExpression id="le1"><text>if amount &gt; 1000 then "gold" else "silver"</text></literalExpression>
+    <informationRequirement id="ir3"><requiredInput href="#amountIn"/></informationRequirement>
+  </decision>
+</definitions>

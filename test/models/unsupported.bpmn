@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="unsup" isExecutable="true" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0">
+    <bpmn:startEvent id="s"/>
+    <bpmn:scriptTask id="groovy" scriptFormat="groovy"><bpmn:script>x = 1</bpmn:script></bpmn:scriptTask>
+    <bpmn:complexGateway id="cx"/>
+    <bpmn:callActivity id="cmmn" camunda:caseRef="aCase"/>
+    <bpmn:serviceTask id="z"><bpmn:extensionElements><zeebe:taskDefinition type="job"/></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:serviceTask id="io" camunda:class="a.B"><bpmn:extensionElements><camunda:inputOutput>
+      <camunda:inputParameter name="p"><camunda:script scriptFormat="javascript">1+1</camunda:script></camunda:inputParameter>
+      <camunda:inputParameter name="q"><camunda:script scriptFormat="feel">1+1</camunda:script></camunda:inputParameter>
+    </camunda:inputOutput></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="g"/><bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f" sourceRef="g" targetRef="e"><bpmn:conditionExpression language="groovy">true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="ff" sourceRef="g" targetRef="e"><bpmn:conditionExpression language="feel">x &gt; 1</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:adHocSubProcess id="adhoc"/>
+  </bpmn:process>
+</bpmn:definitions>

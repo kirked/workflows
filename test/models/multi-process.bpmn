@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="p1" isExecutable="true"><bpmn:startEvent id="a"/></bpmn:process>
+  <bpmn:process id="p2" isExecutable="false"><bpmn:startEvent id="b"/></bpmn:process>
+</bpmn:definitions>

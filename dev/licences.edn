@@ -1,0 +1,21 @@
+;; Approved licence ids (DESIGN.md 3.3). A library passes if any licence it declares is approved.
+{:approved #{"Apache-2.0" "BSD-2-Clause" "BSD-3-Clause" "EPL-1.0" "EPL-2.0" "ISC" "MIT" "MPL-2.0" "Unlicense"}
+
+ ;; Matched against the licence name or url from the POM, first hit wins.
+ :patterns [["(?i)apache" "Apache-2.0"]
+            ["(?i)eclipse public license.*(2\\.0|v2)|epl-2" "EPL-2.0"]
+            ["(?i)eclipse public license|epl-1|\\bepl\\b" "EPL-1.0"]
+            ["(?i)mozilla public license.*2\\.0|\\bmpl[ -]?2" "MPL-2.0"]
+            ["(?i)unlicense|public domain" "Unlicense"]
+            ["(?i)bouncy ?castle" "MIT"]
+            ["(?i)bsd.*(3|new|revised)|3-clause" "BSD-3-Clause"]
+            ["(?i)bsd|2-clause" "BSD-2-Clause"]
+            ["(?i)\\bmit\\b" "MIT"]
+            ["(?i)\\bisc\\b" "ISC"]
+            ["(?i)lgpl|lesser general" "LGPL"]
+            ["(?i)gpl|general public" "GPL"]]
+
+ ;; Libraries whose POM lacks a usable licence; each entry needs a reason.
+ :overrides
+ {clojurewerkz/scrypt {:licence "Apache-2.0" :reason "POM has no licence; project is Apache 2.0"}
+  org.camunda.feel/feel-engine$scala-shaded {:licence "Apache-2.0" :reason "POM has no licence; FEEL engine is Apache 2.0"}}}

@@ -1,0 +1,79 @@
+;; Expected values written from the EL 2.2 spec (sections 1.7 to 1.18).
+;; :tbc = to be confirmed against Camunda 7.24 in the differential suite.
+;; An entry has :expr, optional :vars, and either :expect (value, type-strict) or :error true.
+[{:expr "${null + 1}" :expect 1 :tbc true}
+ {:expr "${null + null}" :expect 0 :tbc true}
+ {:expr "${'2' + 3}" :expect 5 :tbc true}
+ {:expr "${'2.5' + 1}" :expect 3.5 :tbc true}
+ {:expr "${'1e2' + 1}" :expect 101.0 :tbc true}
+ {:expr "${1 + 1.0}" :expect 2.0 :tbc true}
+ {:expr "${'' + 1}" :expect 1 :tbc true}
+ {:expr "${true + 1}" :error true :tbc true}
+ {:expr "${'a' + 'b'}" :error true :tbc true}
+ {:expr "${x + 1}" :vars {"x" 1.5M} :expect 2.5M :tbc true}
+ {:expr "${x * 2}" :vars {"x" 3N} :expect 6N :tbc true}
+ {:expr "${x + 1.5}" :vars {"x" 3N} :expect 4.5M :tbc true}
+ {:expr "${9223372036854775807 + 1}" :expect -9223372036854775808 :tbc true}
+ {:expr "${7 / 2}" :expect 3.5 :tbc true}
+ {:expr "${6 div 3}" :expect 2.0 :tbc true}
+ {:expr "${1 / 0}" :expect ##Inf :tbc true}
+ {:expr "${null / null}" :expect 0 :tbc true}
+ {:expr "${5 % 3}" :expect 2 :tbc true}
+ {:expr "${5 mod 0}" :error true :tbc true}
+ {:expr "${5.5 % 2}" :expect 1.5 :tbc true}
+ {:expr "${-'3'}" :expect -3 :tbc true}
+ {:expr "${-null}" :expect 0 :tbc true}
+ {:expr "${-'1.5'}" :expect -1.5 :tbc true}
+ {:expr "${1 == 1.0}" :expect true :tbc true}
+ {:expr "${'1' == 1}" :expect true :tbc true}
+ {:expr "${'abc' == 1}" :error true :tbc true}
+ {:expr "${'a' eq 'a'}" :expect true :tbc true}
+ {:expr "${null == null}" :expect true :tbc true}
+ {:expr "${null == 0}" :expect false :tbc true}
+ {:expr "${null == ''}" :expect false :tbc true}
+ {:expr "${true == 'true'}" :expect true :tbc true}
+ {:expr "${'TRUE' == true}" :expect true :tbc true}
+ {:expr "${1 != 2}" :expect true :tbc true}
+ {:expr "${null < 1}" :expect false :tbc true}
+ {:expr "${null <= null}" :expect true :tbc true}
+ {:expr "${'a' < 'b'}" :expect true :tbc true}
+ {:expr "${'10' < '9'}" :expect true :tbc true}
+ {:expr "${'10' < 9}" :expect false :tbc true}
+ {:expr "${2 ge 2.0}" :expect true :tbc true}
+ {:expr "${empty ''}" :expect true :tbc true}
+ {:expr "${empty null}" :expect true :tbc true}
+ {:expr "${empty x}" :vars {"x" []} :expect true :tbc true}
+ {:expr "${empty x}" :vars {"x" {"a" 1}} :expect false :tbc true}
+ {:expr "${empty 0}" :expect false :tbc true}
+ {:expr "${not 'true'}" :expect false :tbc true}
+ {:expr "${!null}" :expect true :tbc true}
+ {:expr "${'yes' && true}" :expect false :tbc true}
+ {:expr "${null || true}" :expect true :tbc true}
+ {:expr "${1 && true}" :error true :tbc true}
+ {:expr "${x ? 1 : 2}" :vars {"x" "true"} :expect 1 :tbc true}
+ {:expr "${x ? 1 : 2}" :vars {"x" nil} :expect 2 :tbc true}
+ {:expr "${x ? 1 : 2}" :vars {"x" "abc"} :expect 2 :tbc true}
+ {:expr "${1 + 2 * 3}" :expect 7 :tbc true}
+ {:expr "${(1 + 2) * 3}" :expect 9 :tbc true}
+ {:expr "${2 * 3 % 4}" :expect 2 :tbc true}
+ {:expr "${1 < 2 == true}" :expect true :tbc true}
+ {:expr "${true ? 1 : false ? 2 : 3}" :expect 1 :tbc true}
+ {:expr "a${1}b" :expect "a1b" :tbc true}
+ {:expr "${null}x" :expect "x" :tbc true}
+ {:expr "x${1.50}" :expect "x1.5" :tbc true}
+ {:expr "${null}" :expect nil :tbc true}
+ {:expr "${1.0}" :expect 1.0 :tbc true}
+ {:expr "\\${a}" :expect "${a}" :tbc true}
+ {:expr "price: $5 #x" :expect "price: $5 #x" :tbc true}
+ {:expr "#{1 + 1}" :expect 2 :tbc true}
+ {:expr "${'it\\'s'}" :expect "it's" :tbc true}
+ {:expr "${m.a}" :vars {"m" {"a" 1}} :expect 1 :tbc true}
+ {:expr "${m['a']}" :vars {"m" {"a" 1}} :expect 1 :tbc true}
+ {:expr "${m.zz}" :vars {"m" {"a" 1}} :expect nil :tbc true}
+ {:expr "${n.a}" :vars {"n" nil} :expect nil :tbc true}
+ {:expr "${l[1]}" :vars {"l" [10 20]} :expect 20 :tbc true}
+ {:expr "${l['1']}" :vars {"l" [10 20]} :expect 20 :tbc true}
+ {:expr "${l[5]}" :vars {"l" [10 20]} :expect nil :tbc true}
+ {:expr "${missing}" :error true :tbc true}
+ {:expr "${s.length()}" :vars {"s" "abc"} :expect 3 :tbc true}
+ {:expr "${l.size() + 1}" :vars {"l" [1 2]} :expect 3 :tbc true}]

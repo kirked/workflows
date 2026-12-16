@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="structure" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:subProcess id="sub" camunda:asyncBefore="true">
+      <bpmn:startEvent id="ss"/><bpmn:endEvent id="se"/>
+      <bpmn:sequenceFlow id="sf" sourceRef="ss" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:subProcess id="evsub" triggeredByEvent="true">
+      <bpmn:startEvent id="evs" isInterrupting="false"><bpmn:signalEventDefinition signalRef="S"/></bpmn:startEvent>
+    </bpmn:subProcess>
+    <bpmn:transaction id="tx"><bpmn:startEvent id="txs"/></bpmn:transaction>
+    <bpmn:callActivity id="call" calledElement="other" camunda:calledElementBinding="version" camunda:calledElementVersion="3">
+      <bpmn:extensionElements>
+        <camunda:in source="a" target="b"/><camunda:in variables="all"/><camunda:in businessKey="${bk}"/>
+        <camunda:out sourceExpression="${x}" target="y"/>
+      </bpmn:extensionElements>
+    </bpmn:callActivity>
+    <bpmn:serviceTask id="mi" camunda:class="a.B"><bpmn:multiInstanceLoopCharacteristics isSequential="true" camunda:collection="items" camunda:elementVariable="it" camunda:asyncBefore="true"><bpmn:completionCondition>${done}</bpmn:completionCondition></bpmn:multiInstanceLoopCharacteristics></bpmn:serviceTask>
+    <bpmn:userTask id="mip"><bpmn:multiInstanceLoopCharacteristics><bpmn:loopCardinality>3</bpmn:loopCardinality></bpmn:multiInstanceLoopCharacteristics></bpmn:userTask>
+    <bpmn:parallelGateway id="par"/><bpmn:inclusiveGateway id="inc"/>
+    <bpmn:eventBasedGateway id="ebg" instantiate="true"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="sub"/>
+  </bpmn:process>
+  <bpmn:signal id="S" name="sig"/>
+</bpmn:definitions>

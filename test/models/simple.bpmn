@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="invoice" name="Invoice" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="start"><bpmn:outgoing>f1</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:serviceTask id="charge" camunda:type="external" camunda:topic="charge-card" camunda:asyncBefore="true" camunda:exclusive="false" camunda:jobPriority="5" camunda:failedJobRetryTimeCycle="R3/PT10M">
+      <bpmn:extensionElements>
+        <camunda:inputOutput>
+          <camunda:inputParameter name="amt">${amount * 2}</camunda:inputParameter>
+          <camunda:inputParameter name="fixed">abc</camunda:inputParameter>
+          <camunda:inputParameter name="items"><camunda:list><camunda:value>a</camunda:value><camunda:value>${b}</camunda:value></camunda:list></camunda:inputParameter>
+          <camunda:inputParameter name="m"><camunda:map><camunda:entry key="k">v</camunda:entry></camunda:map></camunda:inputParameter>
+          <camunda:outputParameter name="r">${result}</camunda:outputParameter>
+        </camunda:inputOutput>
+        <camunda:errorEventDefinition id="e1" errorRef="Err1" expression="${true}" retryTimeCycle="R2/PT1M"/>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw" default="f3"/>
+    <bpmn:endEvent id="done"/>
+    <bpmn:endEvent id="rejected"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="charge"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="charge" targetRef="gw"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="gw" targetRef="rejected"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="gw" targetRef="done">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${amount &gt; 100}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+  </bpmn:process>
+  <bpmn:error id="Err1" name="Err" errorCode="E42"/>
+</bpmn:definitions>

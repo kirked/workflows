@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xml" id="defs-b" name="Broken" namespace="urn:b">
+  <decision id="a" name="A">
+    <informationRequirement><requiredDecision href="#b"/></informationRequirement>
+    <informationRequirement><requiredDecision href="#nope"/></informationRequirement>
+    <literalExpression><text>1 +</text></literalExpression>
+  </decision>
+  <decision id="b" name="B">
+    <informationRequirement><requiredDecision href="#a"/></informationRequirement>
+    <decisionTable hitPolicy="BOGUS">
+      <input id="i"><inputExpression><text>x</text></inputExpression></input>
+      <output id="o" name="r"/>
+      <rule id="r1">
+        <inputEntry id="e1"><text>[1..</text></inputEntry>
+        <outputEntry id="e2"><text>)(</text></outputEntry>
+      </rule>
+      <rule id="r2"><inputEntry id="e3"><text>1</text></inputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision id="e" name="E"><literalExpression expressionLanguage="juel"><text>${a +}</text></literalExpression></decision>
+</definitions>

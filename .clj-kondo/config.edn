@@ -1,0 +1,12 @@
+{:linters
+ {:discouraged-namespace
+  {ring.adapter.jetty {:message "Jetty is confined to wf.http.jetty"}}
+  :refer-all {:level :warning}
+  :unused-namespace {:level :warning}
+  :unsorted-required-namespaces {:level :warning}}
+
+ ;; Jetty and servlet classes are checked by dev/check_jetty_confinement.clj
+ :config-in-ns
+ {wf.http.jetty {:linters {:discouraged-namespace {:level :off}}}}
+
+ :lint-as {mount.core/defstate clojure.core/def}}

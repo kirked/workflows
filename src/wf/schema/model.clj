@@ -1,0 +1,136 @@
+(ns wf.schema.model
+  "Malli schema for the compiled process model (DESIGN 4.1): flat, id-indexed
+  :elements and :flows. Expressions are AST placeholders until wf.el and
+  wf.feel land: [:el/lit v] for constants, [:el/raw lang text] for unparsed text."
+  (:require [malli.core :as m]
+            [malli.error :as me]))
+
+(def Expr
+  [:or
+   [:tuple [:= :el/lit] :any]
+   [:tuple [:= :el/raw] [:enum :juel :feel :groovy :javascript :other] :string]])
+
+(def Loc [:tuple :int :int])
+
+(def element-types
+  [:start-event :end-event :intermediate-catch-event :intermediate-throw-event :boundary-event
+   :service-task :send-task :receive-task :user-task :business-rule-task :manual-task :task
+   :script-task :call-activity
+   :exclusive-gateway :parallel-gateway :inclusive-gateway :event-based-gateway :complex-gateway
+   :sub-process :event-sub-process :transaction])
+
+(def event-kinds
+  [:none :message :timer :signal :conditional :error :escalation :compensation :cancel
+   :link :terminate :multiple])
+
+(def Event
+  [:map
+   [:kind (into [:enum] event-kinds)]
+   [:ref {:optional true} [:maybe :string]]
+   [:name {:optional true} [:maybe Expr]]
+   [:duration {:optional true} Expr]
+   [:date {:optional true} Expr]
+   [:cycle {:optional true} Expr]
+   [:condition {:optional true} Expr]
+   [:variable-name {:optional true} :string]
+   [:variable-events {:optional true} [:vector :string]]
+   [:code {:optional true} [:maybe :string]]
+   [:error-message-variable {:optional true} :string]
+   [:activity-ref {:optional true} :string]
+   [:wait-for-completion? {:optional true} :boolean]
+   [:defs {:optional true} [:vector [:ref ::event]]]])
+
+(def Param
+  [:map
+   [:name :string]
+   [:value [:or Expr
+            [:tuple [:= :el/list] [:vector :any]]
+            [:tuple [:= :el/map] :map]]]])
+
+(def Field [:map [:name :string] [:value Expr]])
+
+(def Listener
+  [:map
+   [:event :string]
+   [:impl [:map [:kind [:enum :class :expression :delegate-expression :script]]]]
+   [:fields {:optional true} [:vector Field]]])
+
+(def Impl
+  [:map
+   [:kind [:enum :class :expression :delegate-expression :external :connector :script :dmn
+           :mail :other]]])
+
+(def Element
+  [:map
+   [:id :string]
+   [:type (into [:enum] element-types)]
+   [:scope :string]
+   [:name {:optional true} :string]
+   [:loc {:optional true} Loc]
+   [:in [:vector :string]]
+   [:out [:vector :string]]
+   [:default {:optional true} :string]
+   [:async-before? {:optional true} :boolean]
+   [:async-after? {:optional true} :boolean]
+   [:exclusive? {:optional true} :boolean]
+   [:job-priority {:optional true} Expr]
+   [:retry-cycle {:optional true} Expr]
+   [:impl {:optional true} Impl]
+   [:result-variable {:optional true} :string]
+   [:inputs {:optional true} [:vector Param]]
+   [:outputs {:optional true} [:vector Param]]
+   [:execution-listeners {:optional true} [:vector Listener]]
+   [:task-listeners {:optional true} [:vector Listener]]
+   [:fields {:optional true} [:vector Field]]
+   [:event {:optional true} Event]
+   [:attached-to {:optional true} :string]
+   [:interrupting? {:optional true} :boolean]
+   [:compensation? {:optional true} :boolean]
+   [:triggered-by-event? {:optional true} :boolean]
+   [:multi-instance {:optional true} :map]
+   [:form {:optional true} :map]
+   [:user {:optional true} :map]
+   [:call {:optional true} :map]
+   [:message {:optional true} :map]
+   [:properties {:optional true} [:map-of :string :string]]
+   [:instantiate? {:optional true} :boolean]])
+
+(def Flow
+  [:map
+   [:id :string]
+   [:from :string]
+   [:to :string]
+   [:scope :string]
+   [:name {:optional true} :string]
+   [:loc {:optional true} Loc]
+   [:condition {:optional true} Expr]])
+
+(def Unsupported
+  [:map
+   [:kind [:enum :non-feel-script :complex-gateway :cmmn-call :zeebe-extension
+           :ad-hoc-sub-process :standard-loop :unknown-element :unsupported-listener-script]]
+   [:id {:optional true} [:maybe :string]]
+   [:detail {:optional true} :string]
+   [:loc {:optional true} Loc]])
+
+(def Model
+  [:schema
+   {:registry {::event Event}}
+   [:map
+    [:model/key :string]
+    [:model/executable? :boolean]
+    [:model/name {:optional true} :string]
+    [:model/history-ttl {:optional true} :string]
+    [:model/version-tag {:optional true} :string]
+    [:elements [:map-of :string Element]]
+    [:flows [:map-of :string Flow]]
+    [:unsupported [:vector Unsupported]]]])
+
+(def validator (m/validator Model))
+
+(defn valid? [model] (validator model))
+
+(defn explain
+  "Human-readable errors, or nil when valid."
+  [model]
+  (some-> (m/explain Model model) me/humanize))

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:startEvent id="serr"><bpmn:errorEventDefinition errorRef="E"/></bpmn:startEvent>
+    <bpmn:startEvent id="smsg"><bpmn:messageEventDefinition messageRef="Missing"/></bpmn:startEvent>
+    <bpmn:intermediateCatchEvent id="none"/>
+    <bpmn:intermediateCatchEvent id="timer"><bpmn:timerEventDefinition/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="sig"><bpmn:signalEventDefinition signalRef="Nope"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="cond"><bpmn:conditionalEventDefinition><bpmn:condition/></bpmn:conditionalEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="term"><bpmn:terminateEventDefinition/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateThrowEvent id="lthrow"><bpmn:linkEventDefinition name="Lost"/></bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="comp"><bpmn:compensateEventDefinition activityRef="ghost"/></bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="eerr"><bpmn:errorEventDefinition/></bpmn:endEvent>
+    <bpmn:endEvent id="eesc"><bpmn:escalationEventDefinition escalationRef="NoEsc"/></bpmn:endEvent>
+    <bpmn:endEvent id="ecancel"><bpmn:cancelEventDefinition/></bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:error id="E" errorCode="X"/>
+</bpmn:definitions>

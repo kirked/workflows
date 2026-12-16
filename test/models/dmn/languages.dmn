@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xml" id="l" name="Langs" namespace="urn:l">
+  <decision id="j" name="J">
+    <decisionTable hitPolicy="UNIQUE">
+      <input id="i"><inputExpression expressionLanguage="juel"><text>${amount}</text></inputExpression></input>
+      <output id="o" name="r"/>
+      <rule id="r1">
+        <inputEntry id="e1" expressionLanguage="juel"><text>${cellValue &gt; 3}</text></inputEntry>
+        <outputEntry id="e2" expressionLanguage="groovy"><text>1 + 1</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="lit" name="Lit"><literalExpression expressionLanguage="javascript"><text>1</text></literalExpression></decision>
+  <decision id="ctx" name="Ctx"><context id="c"/></decision>
+  <businessKnowledgeModel id="bkm" name="B"/>
+</definitions>

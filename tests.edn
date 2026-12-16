@@ -1,0 +1,11 @@
+#kaocha/v1
+{:tests [{:id :unit
+          :test-paths ["test/unit"]}
+         ;; ^:docker tests need a container runtime
+         {:id :integration
+          :test-paths ["test/integration"]
+          :skip-meta [:docker]}
+         ;; only the scenario run against Camunda needs Docker
+         {:id :differential
+          :test-paths ["test/differential"]
+          :skip-meta [:differential]}]}

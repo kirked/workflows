@@ -1,0 +1,3 @@
+DROP SCHEMA IF EXISTS wf_part;
+--;;
+DROP SCHEMA IF EXISTS wf;

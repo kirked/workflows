@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="tasks" isExecutable="true">
+    <bpmn:startEvent id="s" camunda:formKey="app:start.html" camunda:initiator="starter"/>
+    <bpmn:serviceTask id="cls" camunda:class="a.B"><bpmn:extensionElements>
+      <camunda:field name="f1" stringValue="x"/><camunda:field name="f2"><camunda:expression>${y}</camunda:expression></camunda:field>
+      <camunda:executionListener event="start" class="a.L"/>
+      <camunda:executionListener event="end" expression="${z}"/>
+    </bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:serviceTask id="del" camunda:delegateExpression="${bean}" camunda:asyncAfter="true"/>
+    <bpmn:serviceTask id="expr" camunda:expression="${bean.go(a, 1)}" camunda:resultVariable="out"/>
+    <bpmn:serviceTask id="conn"><bpmn:extensionElements><camunda:connector><camunda:connectorId>http-connector</camunda:connectorId>
+      <camunda:inputOutput><camunda:inputParameter name="url">http://x</camunda:inputParameter></camunda:inputOutput></camunda:connector></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:sendTask id="send" camunda:class="a.Send"/>
+    <bpmn:receiveTask id="recv" messageRef="Msg1"/>
+    <bpmn:userTask id="user" camunda:assignee="${who}" camunda:candidateGroups="g1,g2" camunda:dueDate="2030-01-01" camunda:formKey="form1">
+      <bpmn:extensionElements>
+        <camunda:taskListener event="create" delegateExpression="${tl}"/>
+        <camunda:formData><camunda:formField id="n" label="Name" type="string" defaultValue="z"/></camunda:formData>
+        <camunda:properties><camunda:property name="p" value="v"/></camunda:properties>
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:businessRuleTask id="brt" camunda:decisionRef="dec" camunda:decisionRefBinding="latest" camunda:resultVariable="dr" camunda:mapDecisionResult="singleEntry"/>
+    <bpmn:manualTask id="man"/>
+    <bpmn:task id="undef"/>
+    <bpmn:scriptTask id="feelscript" scriptFormat="feel" camunda:resultVariable="sv"><bpmn:script>1 + 2</bpmn:script></bpmn:scriptTask>
+    <bpmn:dataObject id="do1"/>
+    <bpmn:textAnnotation id="ta"><bpmn:text>hi</bpmn:text></bpmn:textAnnotation>
+    <bpmn:endEvent id="e"/>
+  </bpmn:process>
+  <bpmn:message id="Msg1" name="order-${x}"/>
+</bpmn:definitions>

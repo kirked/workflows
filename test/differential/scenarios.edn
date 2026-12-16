@@ -1,0 +1,11 @@
+;; Scenario: {:id kw, :steps [step ...]}.
+;; Step:
+;;   :method  :get|:post|...      :path "/engine-rest/..." (supports ${var})
+;;   :query   {k v}               :body  EDN, sent as JSON (or :raw string)
+;;   :save    {var [:body "id"]}  path into this side's parsed response, usable as ${var}
+;;   :ignore  [[:body "k" ...]]   paths replaced by "<ignored>" before diffing
+[{:id :version
+  :steps [{:method :get :path "/engine-rest/version"}]}
+
+ {:id :engine
+  :steps [{:method :get :path "/engine-rest/engine"}]}]
