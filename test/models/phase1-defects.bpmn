@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="mi" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:subProcess id="sub">
+      <bpmn:multiInstanceLoopCharacteristics isSequential="true" camunda:collection="${items}" camunda:elementVariable="item"/>
+      <bpmn:startEvent id="ss"/>
+      <bpmn:scriptTask id="noop"><bpmn:script>//see input/output params
+/* nothing */</bpmn:script></bpmn:scriptTask>
+      <bpmn:endEvent id="se"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="ss" targetRef="noop"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="noop" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:scriptTask id="blank"/>
+    <bpmn:scriptTask id="real"><bpmn:script>x = 1 // groovy by default?</bpmn:script></bpmn:scriptTask>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="sub"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sub" targetRef="blank"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="blank" targetRef="real"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="real" targetRef="e"/>
+  </bpmn:process>
+  <bpmn:process id="bare2" isExecutable="true">
+    <bpmn:startEvent id="s2"/><bpmn:exclusiveGateway id="g2"/><bpmn:endEvent id="e2"/><bpmn:endEvent id="e3"/>
+    <bpmn:sequenceFlow id="b0" sourceRef="s2" targetRef="g2"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="g2" targetRef="e2"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="g2" targetRef="e3"/>
+  </bpmn:process>
+  <bpmn:process id="bare1" isExecutable="true">
+    <bpmn:startEvent id="s4"/><bpmn:exclusiveGateway id="g4"/><bpmn:endEvent id="e4"/><bpmn:endEvent id="e5"/>
+    <bpmn:sequenceFlow id="c0" sourceRef="s4" targetRef="g4"/>
+    <bpmn:sequenceFlow id="c1" sourceRef="g4" targetRef="e4"><bpmn:conditionExpression>${a}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="c2" sourceRef="g4" targetRef="e5"/>
+  </bpmn:process>
+</bpmn:definitions>

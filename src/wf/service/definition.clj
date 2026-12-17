@@ -1,0 +1,271 @@
+(ns wf.service.definition
+  "Process definition operations behind the compatible API (DESIGN 8.1): lookup, resources,
+  suspension and deletion. Reads of lists go through wf.query; this ns holds what changes state
+  and the few lookups the command side needs.
+
+  Suspension is a :definition/suspension-set event on the definition's own stream; with
+  :include-instances? every open run of the affected definitions also gets :run/suspend or
+  :run/activate through the command service. Starting a suspended definition is refused here.
+  Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
+  the history of every run of the definition is deleted in :hide mode, as for a deployment.
+
+  Config (`service`): :ds :kind :command (wf.service.command) and as wf.service.deploy:
+  :project! :notify! :clock :ids.
+
+  Failures are ex-info with :type
+    :definition/not-found       :definition-id or :key
+    :definition/suspended       start of a suspended definition
+    :definition/has-instances   delete without cascade; :count
+    :definition/bad-request     :message"
+  (:require [clojure.string :as str]
+            [com.brunobonacci.mulog :as mu]
+            [next.jdbc :as jdbc]
+            [wf.audit.chain :as chain]
+            [wf.id :as id]
+            [wf.projection :as proj]
+            [wf.schema.event :as ev]
+            [wf.service.command :as cmd]
+            [wf.service.deploy :as deploy]
+            [wf.store.dialect :as dialect]
+            [wf.store.events :as events]
+            [wf.store.sql :as sql])
+  (:import (java.sql SQLException)
+           (java.time Instant)
+           (java.time.temporal ChronoUnit)))
+
+(def ^:private statements
+  (memoize (fn [_kind]
+             (into {} (map (fn [[n v]] [n (:fn v)])) (sql/file-statements "sql/common" "definition")))))
+
+(defn service
+  "Service map; see the namespace doc."
+  [{:keys [kind] :as cfg}]
+  (dialect/check-kind! kind)
+  (merge {:project! proj/project!
+          :notify! (fn [_])
+          :clock #(Instant/now)
+          :ids id/uuid7}
+         cfg
+         {:store (events/store kind) :stmts (statements kind)}))
+
+(defn- q [{:keys [stmts]} tx name params]
+  ((or (get stmts name) (throw (ex-info "Unknown statement" {:name name}))) tx params))
+
+(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+
+(defn- kebab [r]
+  (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) r))
+
+(def ^:private base deploy/base-period)
+
+(defn- row [r]
+  (when r
+    (let [r (kebab r)]
+      (assoc r :text (id/definition-text (:model-key r) (:version r) (:definition-id r))))))
+
+;;; Lookup
+
+(defn get-definition
+  "Process definition row ({:definition-id :model-key :version :suspended :deployment-id :file-id
+  :resource :text}) from API id text (`key:version:uuid` or a bare id), or nil."
+  [{:keys [ds] :as svc} id-text]
+  (let [{:keys [id] :as p} (id/parse-definition id-text)
+        r (row (q svc ds :get-definition {:definition-id id :period base}))]
+    (when (and r (id/prefix-ok? p {:key (:model-key r) :version (:version r)}))
+      r)))
+
+(defn versions
+  "Rows of every version of a key, latest first."
+  [{:keys [ds] :as svc} key]
+  (mapv row (q svc ds :definitions-by-key {:key key :period base})))
+
+(defn latest
+  "Row of the latest version of a key, or nil."
+  [svc key]
+  (first (versions svc key)))
+
+(defn xml
+  "Bytes of the BPMN resource of a definition, or nil."
+  [{:keys [ds] :as svc} {:keys [file-id]}]
+  (:content (q svc ds :get-definition-file {:file-id file-id :period base})))
+
+(def ^:private diagram-suffixes ["png" "jpg" "gif" "svg"])
+
+(defn- stem [resource]
+  (str/replace resource #"\.(bpmn20\.xml|bpmn)$" ""))
+
+(defn diagram-name
+  "Name of the diagram resource among `names` for a BPMN resource and process key, by Camunda's
+  convention (`base.key.png`, then `base.png`), or nil."
+  [resource key names]
+  (let [names (set names)
+        base (stem resource)]
+    (first (for [candidate [(str base "." key) base], ext diagram-suffixes
+                 :let [n (str candidate "." ext)] :when (names n)]
+             n))))
+
+(defn diagram-names
+  "{definition-id name-or-nil} for rows of definitions (any with :deployment-id :resource
+  :model-key)."
+  [{:keys [ds] :as svc} rows]
+  (let [files (into {} (map (fn [d] [(:deployment-id d)
+                                     (mapv kebab (q svc ds :deployment-file-names
+                                                    {:deployment-id (:deployment-id d) :period base}))]))
+                    (distinct (map #(select-keys % [:deployment-id]) rows)))]
+    (into {} (map (fn [d] [(:definition-id d)
+                           (diagram-name (:resource d) (:model-key d) (map :name (get files (:deployment-id d))))]))
+          rows)))
+
+(defn diagram
+  "{:name :media-type :content} of the definition's diagram, or nil."
+  [{:keys [ds] :as svc} {:keys [deployment-id resource model-key] :as d}]
+  (let [files (mapv kebab (q svc ds :deployment-file-names {:deployment-id deployment-id :period base}))]
+    (when-let [n (diagram-name resource model-key (map :name files))]
+      (let [f (first (filter #(= n (:name %)) files))]
+        (assoc (kebab (q svc ds :get-definition-file {:file-id (:file-id f) :period base})) :name n)))))
+
+(defn activity-statistics
+  "[{:id process-step-id :instances n}] for the open steps of the given definitions."
+  [{:keys [ds] :as svc} definition-ids]
+  (if (empty? definition-ids)
+    []
+    (mapv (fn [r] {:id (:process_step_id r) :instances (long (:instances r))})
+          (q svc ds :activity-statistics {:definition-ids (vec definition-ids)}))))
+
+;;; Transactions
+
+(defn- micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
+
+(defn- retryable? [^Throwable t]
+  (loop [t t]
+    (cond (nil? t) false
+          (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
+          :else (recur (.getCause t)))))
+
+(defn- run-tx
+  "Runs (f tx) in a transaction, retried twice on a serialization failure or a concurrent version."
+  [{:keys [ds store notify!]} f]
+  (let [attempt (fn []
+                  (events/call-with-commit-lock
+                   store
+                   (fn [] (jdbc/with-transaction [tx ds]
+                            (events/txid! store tx)
+                            (f tx)))))
+        result (loop [n 0]
+                 (let [r (try {:ok (attempt)}
+                              (catch Throwable t
+                                (if (and (< n 2) (retryable? t)) {:retry true} (throw t))))]
+                   (if (:retry r) (recur (inc n)) (:ok r))))]
+    (when (seq (:events result))
+      (try (notify! (select-keys result [:op-id :events]))
+           (catch Throwable t (mu/log ::notify-failed :exception t))))
+    result))
+
+(defn- append!
+  "Chains `decided` onto an existing stream; returns the stored events."
+  [{:keys [store]} tx {:keys [kind id period root-id]} decided {:keys [now actor op-id]}]
+  (loop [[d & more] decided
+         prev (peek (events/stream-events store tx period id))
+         out []]
+    (if-not d
+      out
+      (let [e (chain/chain-event
+               (:hash prev)
+               (assoc d :stream/kind kind :stream/id id :seq (inc (or (:seq prev) 0))
+                      :op-id op-id :actor actor :at now :recorded-at now :tenant-id nil
+                      :root-id root-id))
+            e (events/insert-event! store tx period e)]
+        (recur more e (conj out e))))))
+
+(defn- event-tx!
+  "One transaction appending `decided` per definition stream: [[definition-id [Decided]] ...]."
+  [{:keys [clock ids project!] :as svc} actor per-definition]
+  (run-tx svc
+          (fn [tx]
+            (let [now (micros (clock))
+                  op-id (ids)
+                  ctx {:now now :actor actor :op-id op-id}
+                  stored (into [] (mapcat (fn [[def-id decided]]
+                                            (append! svc tx {:kind :definition :id def-id :period base}
+                                                     decided ctx)))
+                               per-definition)]
+              (when (seq stored) (project! tx {:events stored}))
+              {:op-id op-id :events stored}))))
+
+;;; Suspension
+
+(defn- run-ids [svc defs]
+  (into [] (mapcat #(map :run_id (q svc (:ds svc) :open-runs-of-definition {:definition-id (:definition-id %)})))
+        defs))
+
+(defn- each-run! [{:keys [command]} run-ids command-type actor]
+  (doseq [r run-ids]
+    (try (cmd/execute! command r (cond-> {:type command-type} actor (assoc :actor actor)))
+         (catch clojure.lang.ExceptionInfo e
+           (when-not (#{:command/run-ended :command/not-found} (:type (ex-data e)))
+             (throw e))))))
+
+(defn set-suspended!
+  "Suspends or activates definitions (rows from get-definition or versions). Returns the number of
+  definitions whose state changed. opts: :include-instances? :actor."
+  [svc defs suspended? {:keys [include-instances? actor]}]
+  (let [changed (remove #(= suspended? (boolean (:suspended %))) defs)]
+    (when (seq changed)
+      (event-tx! svc actor (mapv (fn [d] [(:definition-id d)
+                                          [(ev/decided :definition/suspension-set {:suspended suspended?})]])
+                                 changed)))
+    (when include-instances?
+      (each-run! svc (run-ids svc defs) (if suspended? :run/suspend :run/activate) actor))
+    (count changed)))
+
+;;; Deletion
+
+(defn- runs-of [svc defs]
+  (into [] (mapcat (fn [d]
+                     (map (fn [r] (-> (kebab r)
+                                      (update :period #(if (instance? java.sql.Date %) (.toLocalDate ^java.sql.Date %) %))))
+                          (q svc (:ds svc) :definition-runs {:definition-id (:definition-id d)}))))
+        defs))
+
+(defn delete!
+  "Deletes definitions (rows). Without :cascade? any open run rejects it (:definition/has-instances,
+  naming the first definition). With :cascade? open runs are cancelled, then the history of every
+  run of the definitions is deleted in :hide mode."
+  [svc defs {:keys [cascade? actor]}]
+  (let [open #(filterv :open (runs-of svc defs))]
+    (if cascade?
+      (dotimes [_ 3]
+        (when-let [rs (seq (open))]
+          (each-run! svc (map :run-id rs) :run/cancel actor)))
+      (doseq [d defs
+              :let [n (count (run-ids svc [d]))]
+              :when (pos? n)]
+        (throw (failure :definition/has-instances "definition has running instances"
+                        {:definition-id (:text d) :count n}))))
+    (let [ids (:ids svc)]
+      (run-tx svc
+              (fn [tx]
+                (let [now (micros ((:clock svc)))
+                      op-id (ids)
+                      ctx {:now now :actor actor :op-id op-id}
+                      run-events (when cascade?
+                                   (into [] (mapcat
+                                             (fn [r]
+                                               (append! svc tx {:kind :run :id (:run-id r) :period (:period r)
+                                                                :root-id (:root-id r)}
+                                                        [(ev/decided :history/deleted
+                                                                     {:target-stream-id (:run-id r) :mode :hide
+                                                                      :seqs [] :reason "definition deleted"})]
+                                                        ctx)))
+                                         (runs-of svc defs)))
+                      def-events (into [] (mapcat
+                                           (fn [d]
+                                             (append! svc tx {:kind :definition :id (:definition-id d) :period base}
+                                                      [(ev/decided :definition/hidden {:deployment-id (:deployment-id d)})]
+                                                      ctx)))
+                                       defs)
+                      stored (into run-events def-events)]
+                  ((:project! svc) tx {:events stored})
+                  {:op-id op-id
+                   :events (into stored (deploy/resubscribe! svc tx (map :model-key defs) ctx))}))))
+    (count defs)))

@@ -84,7 +84,7 @@
 
 (defn send-step
   "Runs one step against `base-url`; returns {:status :content-type :body}."
-  [base-url {:keys [method path query body raw]} vars]
+  [base-url {:keys [method path query body raw multipart]} vars]
   (let [resp (http/request
               (cond-> {:method method
                        :url (str base-url (subst path vars))
@@ -94,7 +94,13 @@
                 query (assoc :query-params (update-keys query name))
                 body (-> (assoc :body (json/write-json-str body))
                          (assoc-in [:headers "content-type"] "application/json"))
-                raw (assoc :body raw)))
+                raw (assoc :body raw)
+                multipart (assoc :multipart
+                                 (into (mapv (fn [[k v]] {:name (name k) :content (subst v vars)})
+                                             (:fields multipart))
+                                       (map (fn [[field fname path]]
+                                              {:name field :file-name fname :content (io/file path)}))
+                                       (:files multipart)))))
         ct (some-> (get-in resp [:headers "content-type"]) (str/split #";") first str/trim)]
     {:status (:status resp)
      :content-type ct
@@ -128,7 +134,9 @@
 (defn- norm-value [ids v]
   (cond
     (string? v) (norm-string ids v)
-    (map? v) (update-vals v #(norm-value ids %))
+    (map? v) (into {}
+                   (map (fn [[k x]] [(norm-string ids k) (norm-value ids x)]))
+                   (sort-by (fn [[k _]] (str/replace (str k) uuid-re "")) v))
     (sequential? v) (mapv #(norm-value ids %) v)
     :else v))
 

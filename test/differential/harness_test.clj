@@ -15,13 +15,41 @@
          (get-in (first (h/normalize [{:ignore [[:body "v"]]}] [{:body {"v" "1"}}]))
                  [:body "v"]))))
 
+(deftest multipart-step-is-sent
+  (let [seen (promise)
+        srv (com.sun.net.httpserver.HttpServer/create (java.net.InetSocketAddress. "127.0.0.1" 0) 0)]
+    (.createContext srv "/up"
+                    (reify com.sun.net.httpserver.HttpHandler
+                      (handle [_ ex]
+                        (deliver seen [(.getFirst (.getRequestHeaders ex) "Content-Type")
+                                       (slurp (.getRequestBody ex))])
+                        (.sendResponseHeaders ex 204 -1)
+                        (.close ex))))
+    (.start srv)
+    (try
+      (h/send-step (str "http://127.0.0.1:" (.getPort (.getAddress srv)))
+                   {:method :post :path "/up"
+                    :multipart {:fields {:deployment-name "n"}
+                                :files [["a" "dep.bpmn" "test/differential/models/dep.bpmn"]]}}
+                   {})
+      (let [[ct body] @seen]
+        (is (re-find #"^multipart/form-data; boundary=" ct))
+        (is (re-find #"name=\"deployment-name\"" body))
+        (is (re-find #"filename=\"dep.bpmn\"" body))
+        (is (re-find #"diffDep" body)))
+      (finally (.stop srv 0)))))
+
+(deftest normalize-map-keys
+  (let [n (h/normalize [{}] [{:body {"k:1:8f14e45f-ceea-467a-9575-ccd7a0b3b1f1" {"id" "8f14e45f-ceea-467a-9575-ccd7a0b3b1f1"}}}])]
+    (is (= {"k:1:<id-1>" {"id" "<id-1>"}} (:body (first n))))))
+
 (deftest diff-reports-differences
   (is (nil? (h/diff-results [{:status 200}] [{:status 200}])))
   (is (= [{:step 0 :camunda {:status 200} :target {:status 404}}]
          (h/diff-results [{:status 200}] [{:status 404}]))))
 
 (deftest scenarios-are-readable
-  (is (= [:version :engine] (map :id (h/read-scenarios (clojure.java.io/file "test/differential/scenarios.edn"))))))
+  (is (= [:version :engine :deployment-lifecycle :deployment-duplicates :deployment-errors :runtime] (map :id (h/read-scenarios (clojure.java.io/file "test/differential/scenarios.edn"))))))
 
 ;; Needs Docker (or CAMUNDA_URL) and a running target (TARGET_URL or TARGET_START=1).
 (deftest ^:differential phase-0-scenarios

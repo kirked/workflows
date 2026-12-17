@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="varscript" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:scriptTask id="s1" scriptFormat="feel" camunda:resultVariable="r"><bpmn:script>a + 1</bpmn:script></bpmn:scriptTask>
+    <bpmn:subProcess id="sub">
+      <bpmn:extensionElements><camunda:inputOutput>
+        <camunda:inputParameter name="r">local-r</camunda:inputParameter>
+      </camunda:inputOutput></bpmn:extensionElements>
+      <bpmn:startEvent id="sstart"/>
+      <bpmn:scriptTask id="s2" scriptFormat="feel" camunda:resultVariable="r"><bpmn:script>{x: a, l: [1, 2], when: date and time("2026-01-02T03:04:05Z")}</bpmn:script></bpmn:scriptTask>
+      <bpmn:scriptTask id="s3" scriptFormat="feel" camunda:resultVariable="fresh"><bpmn:script>r</bpmn:script></bpmn:scriptTask>
+      <bpmn:endEvent id="send"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="sstart" targetRef="s2"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="s2" targetRef="s3"/>
+      <bpmn:sequenceFlow id="sf3" sourceRef="s3" targetRef="send"/>
+    </bpmn:subProcess>
+    <bpmn:scriptTask id="bad" scriptFormat="feel" camunda:resultVariable="q"><bpmn:script>nothere + 1</bpmn:script></bpmn:scriptTask>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="s1"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="s1" targetRef="sub"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="sub" targetRef="bad"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="bad" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

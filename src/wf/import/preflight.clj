@@ -128,10 +128,14 @@
                       (finding-facts errors (:model/key m))))))
             models infos)))}))))
 
+;; Camunda Modeler writes JUEL cells with or without ${}; wrap bare ones so calls are found
+(defn- cell-expr [t]
+  (if (el/expression? t) t (str "${" t "}")))
+
 (defn- dmn-juel-cells [m]
   (->> (tree-seq coll? seq m)
        (filter #(and (map? %) (= :juel (:lang %)) (string? (:text %))))
-       (mapcat #(juel-facts (:text %) false))))
+       (mapcat #(juel-facts (cell-expr (:text %)) false))))
 
 (defn- analyze-dmn [src bs]
   (let [m (dmn/parse bs)

@@ -1,0 +1,1173 @@
+[{:id :basic-all,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "c" "join"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["c" "join" "join"]}}
+   {:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "fork" "a" "b" "c" "join" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :basic-subset,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :basic-single,
+  :start-snapshot {:state "ACTIVE", :open ["b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "b" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :basic-no-condition-true,
+  :start-error
+  "Cannot instantiate process definition inc-01-basic:1:4e3ec162-f988-11f1-8d86-0242ac110002: ENGINE-02004 No outgoing sequence flow for the element with id 'fork' could be selected for continuing the process.",
+  :path [],
+  :state :none,
+  :steps []}
+ {:id :default-used,
+  :start-snapshot {:state "ACTIVE", :open ["d"]},
+  :steps
+  [{:ok true,
+    :step [:complete "d"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "d", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "d" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :default-skipped,
+  :start-snapshot {:state "ACTIVE", :open ["a"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :default-skipped-both,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "join"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :branch-ends-elsewhere,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "c" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after" "c"]}}
+   {:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "endc", :type "noneEndEvent", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "fork" "a" "b" "c" "endc" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :branch-ends-elsewhere-first,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c"]},
+  :steps
+  [{:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["a" "b"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "join"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "endc", :type "noneEndEvent", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "fork" "a" "b" "c" "endc" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :late-branch,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "x"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["join" "x"]}}
+   {:ok true,
+    :step [:complete "x"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "x", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "x" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :late-branch-arrives-last,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "x"]}}
+   {:ok true,
+    :step [:complete "x"],
+    :after {:state "ACTIVE", :open ["a" "join"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "x", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "x" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :join-conditions-true-at-fire,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a" {"go" false}],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b" {"go" true}],
+    :after {:state "ACTIVE", :open ["after1"]}}
+   {:ok true,
+    :step [:complete "after1"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after1", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "join" "after1" "end"],
+  :state "COMPLETED"}
+ {:id :join-conditions-false-default,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a" {"go" true}],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b" {"go" false}],
+    :after {:state "ACTIVE", :open ["after2"]}}
+   {:ok true,
+    :step [:complete "after2"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after2", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "join" "after2" "end"],
+  :state "COMPLETED"}
+ {:id :join-conditions-false-no-default,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:error
+    "Cannot complete task 4f564ba6-f988-11f1-8d86-0242ac110002: ENGINE-02004 No outgoing sequence flow for the element with id 'join' could be selected for continuing the process.",
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}],
+  :scenario-state "ACTIVE",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? true}
+   {:id "join", :type "inclusiveGateway", :open? true}],
+  :path ["start" "fork" "a" "b" "join"],
+  :state "ACTIVE"}
+ {:id :two-flows-both,
+  :start-snapshot {:state "ACTIVE", :open ["after"]},
+  :steps
+  [{:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :two-flows-one,
+  :start-snapshot {:state "ACTIVE", :open ["after"]},
+  :steps
+  [{:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :loop-second-round-narrower,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["check"]}}
+   {:ok true,
+    :step [:complete "check" {"ca" false}],
+    :after {:state "ACTIVE", :open ["b"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["check"]}}
+   {:ok true,
+    :step [:complete "check" {"repeat" false}],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "entry", :type "exclusiveGateway", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "check", :type "userTask", :open? false}
+   {:id "again", :type "exclusiveGateway", :open? false}
+   {:id "entry", :type "exclusiveGateway", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "check", :type "userTask", :open? false}
+   {:id "again", :type "exclusiveGateway", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start"
+   "entry"
+   "fork"
+   "a"
+   "b"
+   "join"
+   "join"
+   "check"
+   "again"
+   "entry"
+   "fork"
+   "b"
+   "join"
+   "check"
+   "again"
+   "end"],
+  :state "COMPLETED"}
+ {:id :loop-both-rounds-full,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "join"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["check"]}}
+   {:ok true,
+    :step [:complete "check"],
+    :after {:state "ACTIVE", :open ["a" "b"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["check"]}}
+   {:ok true,
+    :step [:complete "check" {"repeat" false}],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "entry", :type "exclusiveGateway", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "check", :type "userTask", :open? false}
+   {:id "again", :type "exclusiveGateway", :open? false}
+   {:id "entry", :type "exclusiveGateway", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "check", :type "userTask", :open? false}
+   {:id "again", :type "exclusiveGateway", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start"
+   "entry"
+   "fork"
+   "a"
+   "b"
+   "join"
+   "join"
+   "check"
+   "again"
+   "entry"
+   "fork"
+   "a"
+   "b"
+   "join"
+   "join"
+   "check"
+   "again"
+   "end"],
+  :state "COMPLETED"}
+ {:id :revisit-after-pass,
+  :start-snapshot {:state "ACTIVE", :open ["u1" "u2"]},
+  :steps
+  [{:ok true,
+    :step [:complete "u1"],
+    :after {:state "ACTIVE", :open ["j" "u2"]}}
+   {:ok true,
+    :step [:complete "u2"],
+    :after {:state "ACTIVE", :open ["u3"]}}
+   {:ok true,
+    :step [:complete "u3" {"again" true}],
+    :after {:state "ACTIVE", :open ["u2"]}}
+   {:ok true,
+    :step [:complete "u2"],
+    :after {:state "ACTIVE", :open ["u3"]}}
+   {:ok true,
+    :step [:complete "u3" {"again" false}],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "u1", :type "userTask", :open? false}
+   {:id "u2", :type "userTask", :open? false}
+   {:id "j", :type "inclusiveGateway", :open? false}
+   {:id "j", :type "inclusiveGateway", :open? false}
+   {:id "u3", :type "userTask", :open? false}
+   {:id "x", :type "exclusiveGateway", :open? false}
+   {:id "u2", :type "userTask", :open? false}
+   {:id "j", :type "inclusiveGateway", :open? false}
+   {:id "u3", :type "userTask", :open? false}
+   {:id "x", :type "exclusiveGateway", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "p" "u1" "u2" "j" "j" "u3" "x" "u2" "j" "u3" "x" "end"],
+  :state "COMPLETED"}
+ {:id :revisit-other-order,
+  :start-snapshot {:state "ACTIVE", :open ["u1" "u2"]},
+  :steps
+  [{:ok true,
+    :step [:complete "u2"],
+    :after {:state "ACTIVE", :open ["j" "u1"]}}
+   {:ok true,
+    :step [:complete "u1"],
+    :after {:state "ACTIVE", :open ["u3"]}}
+   {:ok true,
+    :step [:complete "u3" {"again" false}],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "u1", :type "userTask", :open? false}
+   {:id "u2", :type "userTask", :open? false}
+   {:id "j", :type "inclusiveGateway", :open? false}
+   {:id "j", :type "inclusiveGateway", :open? false}
+   {:id "u3", :type "userTask", :open? false}
+   {:id "x", :type "exclusiveGateway", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "p" "u1" "u2" "j" "j" "u3" "x" "end"],
+  :state "COMPLETED"}
+ {:id :nested-all,
+  :start-snapshot {:state "ACTIVE", :open ["a1" "a2" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a1" "a2" "j1"]}}
+   {:ok true,
+    :step [:complete "a1"],
+    :after {:state "ACTIVE", :open ["a2" "j1" "j2"]}}
+   {:ok true,
+    :step [:complete "a2"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "a2", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "a1", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "f1" "a2" "b" "f2" "a1" "j1" "j2" "j1" "j2" "after" "end"],
+  :state "COMPLETED"}
+ {:id :nested-inner-first,
+  :start-snapshot {:state "ACTIVE", :open ["a1" "a2" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a1"],
+    :after {:state "ACTIVE", :open ["a2" "b" "j2"]}}
+   {:ok true,
+    :step [:complete "a2"],
+    :after {:state "ACTIVE", :open ["b" "j1"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "a2", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "a1", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "f1" "a2" "b" "f2" "a1" "j1" "j2" "j1" "j2" "after" "end"],
+  :state "COMPLETED"}
+ {:id :nested-inner-single,
+  :start-snapshot {:state "ACTIVE", :open ["a1" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a1"],
+    :after {:state "ACTIVE", :open ["b" "j1"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "a1", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "f1" "b" "f2" "a1" "j1" "j2" "j1" "after" "end"],
+  :state "COMPLETED"}
+ {:id :nested-outer-single,
+  :start-snapshot {:state "ACTIVE", :open ["a1" "a2"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a2"],
+    :after {:state "ACTIVE", :open ["a1" "j2"]}}
+   {:ok true,
+    :step [:complete "a1"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "a1", :type "userTask", :open? false}
+   {:id "a2", :type "userTask", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "f1" "f2" "a1" "a2" "j2" "j2" "j1" "after" "end"],
+  :state "COMPLETED"}
+ {:id :nested-outer-other-only,
+  :start-snapshot {:state "ACTIVE", :open ["b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "f1" "b" "j1" "after" "end"],
+  :state "COMPLETED"}
+ {:id :subprocess-branch,
+  :start-snapshot {:state "ACTIVE", :open ["a" "sp" "su"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["join" "sp" "su"]}}
+   {:ok true,
+    :step [:complete "su"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "sp", :type "subProcess", :open? false}
+   {:id "sstart", :type "startEvent", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "su", :type "userTask", :open? false}
+   {:id "send", :type "noneEndEvent", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start"
+   "fork"
+   "a"
+   "sp"
+   "sstart"
+   "join"
+   "su"
+   "send"
+   "join"
+   "after"
+   "end"],
+  :state "COMPLETED"}
+ {:id :boundary-fires,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["a" "join"]}}
+   {:ok true,
+    :step [:fire-timer "bt"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "bt", :type "boundaryTimer", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "bt" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :boundary-not-fired,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :catch-branch,
+  :start-snapshot {:state "ACTIVE", :open ["a" "m"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["join" "m"]}}
+   {:ok true,
+    :step [:correlate "go"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "m", :type "intermediateMessageCatch", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "fork" "a" "m" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :chained-joins,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c"]},
+  :steps
+  [{:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["a" "b" "j2"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "j1" "j2"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["d" "j2"]}}
+   {:ok true,
+    :step [:complete "d"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "d", :type "userTask", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start" "fork" "a" "b" "c" "j1" "j1" "j2" "d" "j2" "after" "end"],
+  :state "COMPLETED"}
+ {:id :exclusive-split-inclusive-merge,
+  :start-snapshot {:state "ACTIVE", :open ["a"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "x", :type "exclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "x" "a" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :exclusive-split-default-branch,
+  :start-snapshot {:state "ACTIVE", :open ["b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "x", :type "exclusiveGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "x" "b" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :parallel-fork,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "c" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["c" "join" "join"]}}
+   {:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "p" "a" "b" "c" "join" "join" "join" "after" "end"],
+  :state "COMPLETED"}
+ {:id :join-forks-both,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["x" "y"]}}
+   {:ok true,
+    :step [:complete "x"],
+    :after {:state "ACTIVE", :open ["y"]}}
+   {:ok true,
+    :step [:complete "y"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "x", :type "userTask", :open? false}
+   {:id "y", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "p" "a" "b" "join" "join" "x" "y" "end" "end"],
+  :state "COMPLETED"}
+ {:id :join-forks-one,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["x"]}}
+   {:ok true,
+    :step [:complete "x"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "x", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "p" "a" "b" "join" "join" "x" "end"],
+  :state "COMPLETED"}
+ {:id :join-forks-default,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["z"]}}
+   {:ok true,
+    :step [:complete "z"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "z", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "p" "a" "b" "join" "join" "z" "end"],
+  :state "COMPLETED"}
+ {:id :sequential-pairs,
+  :start-snapshot {:state "ACTIVE", :open ["a"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["c" "d"]}}
+   {:ok true,
+    :step [:complete "d"],
+    :after {:state "ACTIVE", :open ["c" "j2"]}}
+   {:ok true,
+    :step [:complete "c"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "j1", :type "inclusiveGateway", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "d", :type "userTask", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "j2", :type "inclusiveGateway", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path ["start" "f1" "a" "j1" "f2" "c" "d" "j2" "j2" "end"],
+  :state "COMPLETED"}
+ {:id :terminate-after-join,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["after" "b"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "t", :type "terminateEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "join" "after" "t"],
+  :state "COMPLETED"}
+ {:id :terminate-first,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b"]},
+  :steps
+  [{:ok true,
+    :step [:complete "b"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "t", :type "terminateEndEvent", :open? false}],
+  :path ["start" "fork" "a" "b" "t"],
+  :state "COMPLETED"}
+ {:id :two-forks-one-join,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "c" "d"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "c" "d" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["c" "d" "join" "join"]}}
+   {:ok true,
+    :step [:complete "c"],
+    :after {:state "ACTIVE", :open ["d" "join" "join" "join"]}}
+   {:ok true,
+    :step [:complete "d"],
+    :after {:state "ACTIVE", :open ["after"]}}
+   {:ok true,
+    :step [:complete "after"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "d", :type "userTask", :open? false}
+   {:id "f1", :type "inclusiveGateway", :open? false}
+   {:id "f2", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "c", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "after", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start"
+   "p"
+   "b"
+   "d"
+   "f1"
+   "f2"
+   "a"
+   "c"
+   "join"
+   "join"
+   "join"
+   "join"
+   "after"
+   "end"],
+  :state "COMPLETED"}
+ {:id :late-token-reaches-fork,
+  :start-snapshot {:state "ACTIVE", :open ["a" "b" "t2"]},
+  :steps
+  [{:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join" "t2"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["chk" "t2"]}}
+   {:ok true,
+    :step [:complete "chk"],
+    :after {:state "ACTIVE", :open ["t2"]}}
+   {:ok true,
+    :step [:complete "t2"],
+    :after {:state "ACTIVE", :open ["a" "b"]}}
+   {:ok true,
+    :step [:complete "a"],
+    :after {:state "ACTIVE", :open ["b" "join"]}}
+   {:ok true,
+    :step [:complete "b"],
+    :after {:state "ACTIVE", :open ["chk"]}}
+   {:ok true,
+    :step [:complete "chk"],
+    :after {:state "COMPLETED", :open []}}],
+  :scenario-state "COMPLETED",
+  :drained nil,
+  :history
+  [{:id "start", :type "startEvent", :open? false}
+   {:id "p", :type "parallelGateway", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "e", :type "exclusiveGateway", :open? false}
+   {:id "t2", :type "userTask", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "chk", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "e", :type "exclusiveGateway", :open? false}
+   {:id "fork", :type "inclusiveGateway", :open? false}
+   {:id "a", :type "userTask", :open? false}
+   {:id "b", :type "userTask", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "join", :type "inclusiveGateway", :open? false}
+   {:id "chk", :type "userTask", :open? false}
+   {:id "end", :type "noneEndEvent", :open? false}],
+  :path
+  ["start"
+   "p"
+   "b"
+   "e"
+   "t2"
+   "fork"
+   "join"
+   "a"
+   "chk"
+   "end"
+   "join"
+   "e"
+   "fork"
+   "a"
+   "b"
+   "join"
+   "join"
+   "chk"
+   "end"],
+  :state "COMPLETED"}]

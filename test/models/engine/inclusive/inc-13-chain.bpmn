@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="inc-13-chain" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:inclusiveGateway id="fork"/>
+    <bpmn:userTask id="a"/>
+    <bpmn:userTask id="b"/>
+    <bpmn:userTask id="c"/>
+    <bpmn:userTask id="d"/>
+    <bpmn:inclusiveGateway id="j1"/>
+    <bpmn:inclusiveGateway id="j2"/>
+    <bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="fork"/>
+    <bpmn:sequenceFlow id="fa" sourceRef="fork" targetRef="a"/>
+    <bpmn:sequenceFlow id="fb" sourceRef="fork" targetRef="b"/>
+    <bpmn:sequenceFlow id="fc" sourceRef="fork" targetRef="c"/>
+    <bpmn:sequenceFlow id="ja" sourceRef="a" targetRef="j1"/>
+    <bpmn:sequenceFlow id="jb" sourceRef="b" targetRef="j1"/>
+    <bpmn:sequenceFlow id="j1d" sourceRef="j1" targetRef="d"/>
+    <bpmn:sequenceFlow id="dj" sourceRef="d" targetRef="j2"/>
+    <bpmn:sequenceFlow id="cj" sourceRef="c" targetRef="j2"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="j2" targetRef="after"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="after" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

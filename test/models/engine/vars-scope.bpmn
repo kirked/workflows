@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="varscope" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="outer">
+      <bpmn:extensionElements><camunda:inputOutput>
+        <camunda:inputParameter name="x">outer-x</camunda:inputParameter>
+        <camunda:inputParameter name="o">${y + 10}</camunda:inputParameter>
+        <camunda:outputParameter name="res">${o}</camunda:outputParameter>
+      </camunda:inputOutput></bpmn:extensionElements>
+      <bpmn:startEvent id="ostart"/>
+      <bpmn:userTask id="ot"/>
+      <bpmn:subProcess id="inner">
+        <bpmn:extensionElements><camunda:inputOutput>
+          <camunda:inputParameter name="x">${x}-inner</camunda:inputParameter>
+        </camunda:inputOutput></bpmn:extensionElements>
+        <bpmn:startEvent id="istart"/>
+        <bpmn:userTask id="it"/>
+        <bpmn:endEvent id="iend"/>
+        <bpmn:sequenceFlow id="if1" sourceRef="istart" targetRef="it"/>
+        <bpmn:sequenceFlow id="if2" sourceRef="it" targetRef="iend"/>
+      </bpmn:subProcess>
+      <bpmn:endEvent id="oend"/>
+      <bpmn:sequenceFlow id="of1" sourceRef="ostart" targetRef="ot"/>
+      <bpmn:sequenceFlow id="of2" sourceRef="ot" targetRef="inner"/>
+      <bpmn:sequenceFlow id="of3" sourceRef="inner" targetRef="oend"/>
+    </bpmn:subProcess>
+    <bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="outer"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="outer" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

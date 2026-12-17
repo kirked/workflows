@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="escalation" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="sp">
+      <bpmn:startEvent id="sstart"/>
+      <bpmn:intermediateThrowEvent id="esc"><bpmn:escalationEventDefinition escalationRef="X" camunda:escalationCodeVariable="ecode"/></bpmn:intermediateThrowEvent>
+      <bpmn:userTask id="continue"/>
+      <bpmn:endEvent id="send"/>
+      <bpmn:sequenceFlow id="s1" sourceRef="sstart" targetRef="esc"/>
+      <bpmn:sequenceFlow id="s2" sourceRef="esc" targetRef="continue"/>
+      <bpmn:sequenceFlow id="s3" sourceRef="continue" targetRef="send"/>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="bnon" cancelActivity="false" attachedToRef="sp"><bpmn:escalationEventDefinition escalationRef="X" camunda:escalationCodeVariable="ecode"/></bpmn:boundaryEvent>
+    <bpmn:userTask id="escalated"/><bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="sp"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sp" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="bnon" targetRef="escalated"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="escalated" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:escalation id="X" escalationCode="ESC1"/>
+</bpmn:definitions>

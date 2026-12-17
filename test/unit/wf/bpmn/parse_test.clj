@@ -151,3 +151,20 @@
 (deftest schema-rejects-bad-model
   (is (some? (model/explain {:model/key "x" :model/executable? true :elements {"a" {:id "a" :type :bogus}}
                              :flows {} :unsupported []}))))
+
+(deftest multi-instance-sub-process
+  (let [m (m1 "phase1-defects.bpmn")
+        mi (get-in m [:elements "sub" :multi-instance])]
+    (is (nil? (model/explain m)))
+    (is (true? (:sequential? mi)))
+    (is (= [:el/raw :juel "${items}"] (:collection mi)))
+    (is (= "item" (:element-variable mi)))
+    (is (not-any? #(= :unknown-element (:kind %)) (:unsupported m)))))
+
+(deftest noop-and-real-scripts
+  (let [m (m1 "phase1-defects.bpmn")
+        flagged (set (map :id (filter #(= :non-feel-script (:kind %)) (:unsupported m))))]
+    (is (true? (get-in m [:elements "noop" :impl :noop?])))
+    (is (true? (get-in m [:elements "blank" :impl :noop?])))
+    (is (nil? (get-in m [:elements "real" :impl :noop?])))
+    (is (= #{"real"} flagged))))

@@ -1,0 +1,269 @@
+(ns wf.schema.event
+  "Event log schemas (DESIGN 6.3). `registry` maps :type to {:version n :data schema}; `Event`
+  is the full stored event (header + data) and `Decided` the header-less form returned by decide.
+  Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
+  :variable/removed :task/created :task/assigned :job/created :job/failed :job/completed
+  :subscription/opened :incident/raised :incident/resolved :decision/evaluated :run/modified
+  :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
+  :history/removal-time-set :history/deleted :stream/purged :deployment/created
+  :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
+  :definition/subscribed :definition/unsubscribed :run/suspension-set.
+  Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
+  are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
+  A deployment's deletion also appends :definition/hidden to each of its definition streams.
+  Closing: there is no closing event for :subscription/opened or :job/created. A subscription or
+  job closes with the :step/completed or :step/cancelled of its :step-id, and a consumed job also
+  with :job/completed. Every open one belongs to a live token, so a run that ended has none open
+  (DESIGN 12); the log alone suffices to rebuild the open set.
+  :job/created :repeat is the remainder of a timer cycle to re-arm after the job fires (not :topic).
+  Only :variable/set (and :decision/evaluated inputs/outputs) hold values; others refer to a
+  variable by the :seq of its :variable/set."
+  (:require [malli.core :as m]
+            [malli.error :as me]
+            [wf.schema.value :as v]))
+
+(def stream-kinds
+  [:run :run-history :task :decision :deployment :definition :batch :identity :access-rule
+   :filter :tombstone :archive])
+
+(def SeqNo [:int {:min 1}])
+(def Name [:string {:min 1 :max 16}])
+(def Text :string)
+(def Id :uuid)
+(def MaybeId [:maybe :uuid])
+
+(defn- obj [& fields] (into [:map {:closed true}] fields))
+
+(def ModifyInstruction
+  [:multi {:dispatch :kind}
+   [:start-before [:map [:kind [:= :start-before]] [:element-id :string] [:scope {:optional true} :uuid]]]
+   [:start-after [:map [:kind [:= :start-after]] [:element-id :string] [:scope {:optional true} :uuid]]]
+   [:start-transition [:map [:kind [:= :start-transition]] [:flow-id :string]]]
+   [:cancel [:map [:kind [:= :cancel]] [:step-id :uuid]]]])
+
+(def registry
+  {:run/started
+   {:version 1
+    :data (obj [:definition-id Id]
+               [:root-id Id]
+               [:business-key {:optional true} [:maybe :string]]
+               [:parent {:optional true} [:maybe (obj [:run-id Id] [:step-id Id])]])}
+   :step/started
+   {:version 1
+    :data (obj [:step-id Id] [:process-step :string] [:scope Id])}
+   :step/completed
+   {:version 1
+    :data (obj [:step-id Id] [:process-step :string])}
+   :step/cancelled
+   {:version 1
+    :data (obj [:step-id Id] [:process-step :string]
+               [:reason {:optional true} [:enum :interrupted :terminated :error :modified :canceled]])}
+   :flow/taken
+   {:version 1
+    :data (obj [:flow-id :string] [:from-step Id] [:to-step Id])}
+   :variable/set
+   {:version 1
+    :data (obj [:name :string]
+               [:scope Id]
+               [:value v/Value]
+               [:replaces {:optional true} [:maybe SeqNo]])}
+   :variable/removed
+   {:version 1
+    :data (obj [:name :string] [:scope Id] [:set-seq SeqNo])}
+   :task/created
+   {:version 1
+    :data (obj [:task-id Id] [:step-id Id] [:process-step :string]
+               [:name {:optional true} [:maybe :string]]
+               [:assignee {:optional true} [:maybe :string]]
+               [:candidate-users {:optional true} [:vector {:gen/max 3} :string]]
+               [:candidate-groups {:optional true} [:vector {:gen/max 3} :string]]
+               [:due {:optional true} [:maybe v/Instant*]]
+               [:priority {:optional true} :int])}
+   :task/assigned
+   {:version 1
+    :data (obj [:task-id Id] [:assignee [:maybe :string]]
+               [:action {:optional true} [:enum :claim :assign :unclaim :delegate]])}
+   :job/created
+   {:version 1
+    :data (obj [:job-id Id] [:step-id Id]
+               [:kind [:enum :timer :async :external-task]]
+               [:due {:optional true} [:maybe v/Instant*]]
+               [:topic {:optional true} :string]
+               [:repeat {:optional true} [:maybe :string]]
+               [:retries {:optional true} [:int {:min 0 :max 100}]]
+               [:priority {:optional true} :int])}
+   :job/failed
+   {:version 1
+    :data (obj [:job-id Id]
+               [:message {:optional true} [:maybe :string]]
+               [:retries [:int {:min 0 :max 100}]]
+               [:retry-at {:optional true} [:maybe v/Instant*]]
+               [:worker-id {:optional true} :string])}
+   :job/completed
+   {:version 1
+    :data (obj [:job-id Id])}
+   :subscription/opened
+   {:version 1
+    :data (obj [:subscription-id Id] [:step-id Id]
+               [:kind [:enum :message :signal :conditional :timer]]
+               [:name {:optional true} :string]
+               [:correlation-key {:optional true} [:maybe :string]])}
+   :incident/raised
+   {:version 1
+    :data (obj [:incident-id Id] [:step-id Id]
+               [:kind [:enum :failed-job :failed-external-task :unhandled-error :expression]]
+               [:message {:optional true} [:maybe :string]]
+               [:job-id {:optional true} Id])}
+   :incident/resolved
+   {:version 1
+    :data (obj [:incident-id Id] [:reason {:optional true} [:enum :resolved :deleted]])}
+   :decision/evaluated
+   {:version 1
+    :data (obj [:decision-key :string]
+               [:definition-id Id]
+               [:hit-policy {:optional true} :string]
+               [:inputs [:map-of {:gen/max 3} :string v/Value]]
+               [:outputs [:vector {:gen/max 3} [:map-of {:gen/max 3} :string v/Value]]]
+               [:matched-rules {:optional true} [:vector {:gen/max 3} :string]])}
+   :run/modified
+   {:version 1
+    :data (obj [:instructions [:vector {:gen/max 3} ModifyInstruction]])}
+   :run/migrated
+   {:version 1
+    :data (obj [:from-definition-id Id] [:to-definition-id Id]
+               [:mapping [:map-of {:gen/max 3} :string :string]])}
+   :run/imported
+   {:version 1
+    :data (obj [:source :string]
+               [:source-id :string]
+               [:history-stream-id {:optional true} Id])}
+   :run/import-withdrawn
+   {:version 1
+    :data (obj [:source :string] [:reason {:optional true} :string])}
+   :run/ended
+   {:version 1
+    :data (obj [:status [:enum :completed :canceled :failed]]
+               [:reason {:optional true} :string])}
+   :operation/annotated
+   {:version 1
+    :data (obj [:target-op-id Id] [:annotation [:maybe :string]])}
+   :history/removal-time-set
+   {:version 1
+    :data (obj [:removal-time [:maybe v/Instant*]]
+               [:strategy {:optional true} [:enum :end :start :absolute]])}
+   :history/deleted
+   {:version 1
+    :data (obj [:target-stream-id Id]
+               [:mode [:enum :hide :erase]]
+               [:seqs [:vector {:gen/max 3} SeqNo]]
+               [:reason {:optional true} :string])}
+   :deployment/created
+   {:version 1
+    :data (obj [:name {:optional true} [:maybe :string]]
+               [:source {:optional true} [:maybe :string]]
+               [:resources [:vector {:gen/max 3}
+                            (obj [:file-id Id] [:name :string]
+                                 [:media-type {:optional true} [:maybe :string]]
+                                 [:size [:int {:min 0}]] [:sha256 :string])]]
+               [:activation-time {:optional true} [:maybe v/Instant*]])}
+   :deployment/deleted
+   {:version 1
+    :data (obj [:cascade :boolean]
+               [:mode [:enum :hide :erase]])}
+   :definition/created
+   {:version 1
+    :data (obj [:kind [:enum :process :decision :requirements]]
+               [:key :string]
+               [:version [:int {:min 1}]]
+               [:deployment-id Id]
+               [:file-id Id]
+               [:sha256 :string]
+               [:name {:optional true} [:maybe :string]]
+               [:category {:optional true} [:maybe :string]]
+               [:version-tag {:optional true} [:maybe :string]]
+               [:time-to-live {:optional true} [:maybe :string]]
+               [:parent-id {:optional true} [:maybe Id]]
+               [:suspended {:optional true} :boolean]
+               [:startable {:optional true} :boolean])}
+   :definition/hidden
+   {:version 1
+    :data (obj [:deployment-id Id])}
+   :definition/suspension-set
+   {:version 1
+    :data (obj [:suspended :boolean])}
+   :definition/subscribed
+   {:version 1
+    :data (obj [:subscriptions [:vector {:gen/max 3}
+                                (obj [:subscription-id Id] [:element-id :string]
+                                     [:kind [:enum :message :signal]] [:name :string])]])}
+   :definition/unsubscribed
+   {:version 1
+    :data (obj)}
+   :run/suspension-set
+   {:version 1
+    :data (obj [:suspended :boolean])}
+   :stream/purged
+   {:version 1
+    :data (obj [:mode [:enum :hide :erase]]
+               [:through-seq SeqNo]
+               [:reason {:optional true} :string])}})
+
+(def types (vec (sort (keys registry))))
+
+(def Header
+  [[:stream/kind (into [:enum] stream-kinds)]
+   [:stream/id Id]
+   [:seq SeqNo]
+   [:op-id Id]
+   [:subject-id [:maybe Id]]
+   [:actor [:maybe :string]]
+   [:at v/Instant*]
+   [:tenant-id :nil]
+   [:root-id {:optional true} [:maybe Id]]
+   [:recorded-at {:optional true} [:maybe v/Instant*]]])
+
+(defn- branch [header? [t {:keys [version data]}]]
+  [t (into [:map {:closed true}
+            [:type [:= t]]
+            [:version (if header? [:int {:min 1 :max version}] [:= version])]
+            [:data data]]
+           (if header?
+             Header
+             [[:subject-id {:optional true} [:maybe Id]]]))])
+
+(defn- multi [header?]
+  (into [:multi {:dispatch :type}] (map #(branch header? %)) registry))
+
+(def Event (multi true))
+
+;; header-less form emitted by decide; the shell adds the header
+(def Decided (multi false))
+
+(def validator (m/validator Event))
+(def decided-validator (m/validator Decided))
+
+(defn valid? [e] (validator e))
+
+(defn explain
+  "Humanized errors, or nil when valid."
+  [e]
+  (some-> (m/explain Event e) me/humanize))
+
+(defn decided-explain [e]
+  (some-> (m/explain Decided e) me/humanize))
+
+(defn data-schema [t] (get-in registry [t :data]))
+
+(defn current-version [t] (get-in registry [t :version]))
+
+(defn decided
+  "Build a header-less event at the current version."
+  ([t data] (decided t data nil))
+  ([t data subject-id]
+   (cond-> {:type t :version (current-version t) :data data}
+     subject-id (assoc :subject-id subject-id))))
+
+(defn generator
+  "test.check generator for Event (requires test.check on the classpath)."
+  []
+  ((requiring-resolve 'malli.generator/generator) Event))

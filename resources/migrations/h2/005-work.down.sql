@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS wf.incidents;
+--;;
+DROP TABLE IF EXISTS wf.participants;
+--;;
+DROP TABLE IF EXISTS wf.tasks;
+--;;
+DROP TABLE IF EXISTS wf.variables;
+--;;
+DROP TABLE IF EXISTS wf.steps;
+--;;
+DROP TABLE IF EXISTS wf.runs;

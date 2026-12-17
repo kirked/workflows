@@ -27,9 +27,8 @@
             (is (= {:ok 1} (sql/call stmts :ping ds {})))
             (is (string? (:version (sql/call stmts :db-version ds {}))))))
         (testing "tables match STORAGE.md"
-          ;; set :complete? true once Phase 3 migrates all 21 tables
           (is (empty? (spec/schema-problems (spec/load-spec) (spec/live-schema ds)
-                                            {:complete? false}))))
+                                            {:complete? true}))))
         (testing "schemas"
           (is (= (case kind :postgres #{"wf" "wf_part"} :h2 #{"wf"})
                  (into #{}

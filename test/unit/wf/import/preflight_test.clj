@@ -32,6 +32,10 @@
         (is (<= 2 (:usages b))))
       (is (= [:delegate-expression] (:via (one (:delegates r) :name "bean"))))
       (is (= [2] (:arities (one (:beans r) :method "go")))))
+    (testing "DMN JUEL input and output entries are scanned; value methods are not beans"
+      (is (= ["dmn/modeler.dmn"] (:defs (one (:beans r) :method "known"))))
+      (is (= ["dmn/modeler.dmn"] (:defs (one (:beans r) :method "title"))))
+      (is (empty? (filter #(= "matches" (:method %)) (:beans r)))))
     (testing "forms"
       (is (= ["tasks.bpmn"] (:defs (one (:forms r) :value "app:start.html")))))
     (testing "unparseable expressions"

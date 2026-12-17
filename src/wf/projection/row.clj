@@ -1,0 +1,286 @@
+(ns wf.projection.row
+  "Pure mapping from events to projection operations. An operation is [statement-name params]
+  for a statement of resources/sql/*/projection.sql, or [:upsert-variable p] / [:delete-history p]
+  / [:fn f] for the few that need more than one statement (see wf.projection.sql/exec!).
+  Instants stay instants here; the executor converts. Mapping depends only on the event and the
+  context {:run-id :root-id :definition-id :period :stream-kind}, never on current table contents,
+  so incremental projection and rebuild agree."
+  (:require [charred.api :as c]
+            [wf.codec :as codec]
+            [clojure.walk :as walk])
+  (:import (java.time Instant LocalDate ZoneOffset)
+           (java.util Base64 UUID)))
+
+(defmulti project-event
+  "Operations for one event. Extension point: add a method per event type of a table that is not
+  projected yet (see wf.projection/unprojected). Default: no operations."
+  (fn [_ctx event] (:type event)))
+
+(defmethod project-event :default [_ _] [])
+
+(defn derived-id
+  "Deterministic UUID for derived rows whose id is not in the log."
+  ^UUID [& parts]
+  (UUID/nameUUIDFromBytes (.getBytes ^String (apply str (interpose "|" parts)) "UTF-8")))
+
+(defn month-start
+  "First day of the month (UTC) of an instant."
+  ^LocalDate [^Instant at]
+  (.withDayOfMonth (LocalDate/ofInstant at ZoneOffset/UTC) 1))
+
+(def ^:dynamic *step-type*
+  "(fn [definition-id process-step-id]) giving Camunda's activity type, or nil. The log does not
+  carry it; wf.service may bind or set this from the deployed model. Refined by wait events."
+  (fn [_ _] nil))
+
+(defn- sorted-deep [x]
+  (walk/postwalk (fn [v] (if (map? v) (into (sorted-map-by #(compare (str %1) (str %2))) v) v)) x))
+
+(defn canonical-json
+  "JSON text with sorted keys, so equal data gives equal text."
+  [x]
+  (when (some? x) (c/write-json-str (sorted-deep x))))
+
+(defn- b64 ^String [^bytes bs] (.encodeToString (Base64/getEncoder) bs))
+
+(defn value-columns
+  "Typed value => {:type :text-value :num-value :file-id :meta}; meta is JSON text or nil."
+  [{:keys [type value] :as v}]
+  (let [t (name type)
+        m (fn [x] (canonical-json (not-empty (into {} (remove (comp nil? val)) x))))]
+    (merge {:type t :text-value nil :num-value nil :file-id nil :meta nil}
+           (case type
+             :null {}
+             :boolean {:num-value (if value 1M 0M)}
+             (:short :integer :long :double) {:num-value (bigdec value)}
+             :string {:text-value value}
+             :date {:num-value (bigdec (.toEpochMilli ^Instant value))}
+             :bytes {:text-value (b64 value)}
+             :file {:file-id (:ref v)
+                    :meta (m (select-keys v [:filename :mime :size :encoding]))}
+             :json {:text-value (or (:raw v) (canonical-json value))}
+             :xml {:text-value (or (:raw v) value)}
+             :object {:text-value (:raw v)
+                      :meta (m {:format (:format v) :class (:class v)})}))))
+
+(defn run-status
+  "Camunda's run states for the engine's end statuses."
+  [status]
+  (case status
+    :completed "completed"
+    :canceled "terminated-externally"
+    :failed "terminated-internally"))
+
+(defn state->json
+  "Text for runs.state: nil once the run has ended."
+  [state]
+  (when (and state (#{:active :suspended} (:run/status state)))
+    (canonical-json (c/read-json (codec/encode-state state :json)))))
+
+(defn- step-ctx [ctx] (select-keys ctx [:run-id :root-id :definition-id :period]))
+
+(defn next-ctx
+  "Context after an event."
+  [ctx {:keys [type data]}]
+  (case type
+    :run/migrated (assoc ctx :definition-id (:to-definition-id data))
+    ctx))
+
+;;; run
+
+(defmethod project-event :run/started [ctx {:keys [data at actor seq] :as e}]
+  (let [run-id (:stream/id e)]
+    (cond-> [[:insert-run {:run-id run-id :period (:period ctx) :root-id (:root-id data)
+                           :parent-id (get-in data [:parent :run-id])
+                           :definition-id (:definition-id data)
+                           :business-key (:business-key data)
+                           :started-at at :started-by actor :seq seq}]]
+      (:parent data) (conj [:link-call-step {:step-id (get-in data [:parent :step-id])
+                                             :called-run-id run-id}]))))
+
+(defmethod project-event :run/ended [ctx {:keys [data at]}]
+  (let [p {:run-id (:run-id ctx) :ended-at at}
+        reason (or (:reason data) "deleted")
+        incident (if (= :completed (:status data)) "resolved" "deleted")]
+    [[:close-run (assoc p :status (run-status (:status data)) :end-reason (:reason data))]
+     [:close-run-steps p]
+     [:close-run-variables p]
+     [:close-run-participants p]
+     [:close-run-tasks (assoc p :end-reason reason)]
+     [:close-run-incidents (assoc p :status incident)]
+     [:delete-run-jobs p]
+     [:delete-run-subscriptions p]]))
+
+(defmethod project-event :run/suspension-set [ctx {:keys [data]}]
+  [[:set-run-status {:run-id (:run-id ctx) :status (if (:suspended data) "suspended" "active")}]])
+
+(defmethod project-event :run/migrated [ctx {:keys [data]}]
+  [[:set-run-definition {:run-id (:run-id ctx) :definition-id (:to-definition-id data)}]
+   [:migrate-open-rows {:run-id (:run-id ctx) :definition-id (:to-definition-id data)
+                        :mapping (:mapping data)}]])
+
+(defmethod project-event :history/removal-time-set [ctx {:keys [data]}]
+  [[:set-run-removal {:run-id (:run-id ctx) :removal-at (:removal-time data)}]])
+
+;;; steps
+
+(defmethod project-event :step/started [ctx {:keys [data at seq]}]
+  (let [{:keys [step-id process-step scope]} data]
+    [[:insert-step (assoc (step-ctx ctx)
+                          :step-id step-id :process-step process-step
+                          :parent-id (when (not= scope (:run-id ctx)) scope)
+                          :step-type (or (*step-type* (:definition-id ctx) process-step) "activity")
+                          :started-at at :seq seq)]
+     [:set-run-start-step {:run-id (:run-id ctx) :process-step process-step}]]))
+
+(defn- end-step [ctx {:keys [data at]} status task-status task-reason incident-status]
+  (let [id (:step-id data)]
+    [[:close-step {:step-id id :status status :ended-at at}]
+     [:close-scope-variables {:scope-id id}]
+     [:close-step-participants {:step-id id :ended-at at}]
+     [:close-step-task {:step-id id :status task-status :ended-at at :end-reason task-reason}]
+     [:close-step-incidents {:step-id id :status incident-status :ended-at at}]
+     [:delete-step-jobs {:step-id id}]
+     [:delete-step-subscriptions {:step-id id}]]))
+
+(defmethod project-event :step/completed [ctx e]
+  (end-step ctx e "completed" "completed" nil "resolved"))
+
+(defmethod project-event :step/cancelled [ctx {:keys [data] :as e}]
+  (end-step ctx e "cancelled" "deleted" (some-> (:reason data) name) "deleted"))
+
+;;; variables
+
+(defmethod project-event :variable/set [ctx {:keys [data at seq] :as e}]
+  (let [{:keys [name scope value]} data
+        cols (value-columns value)
+        step? (not= scope (:run-id ctx))]
+    [[:upsert-variable
+      (merge (step-ctx ctx)
+             (select-keys cols [:type :text-value :num-value :file-id :meta])
+             {:variable-id (derived-id "variable" (:stream/id e) scope name seq)
+              :scope-id scope :step-id (when step? scope) :name name :created-at at})]]))
+
+(defmethod project-event :variable/removed [_ {:keys [data]}]
+  [[:remove-variable {:scope-id (:scope data) :name (:name data)}]])
+
+;;; tasks
+
+(defmethod project-event :task/created [ctx {:keys [data at actor seq] :as e}]
+  (let [{:keys [task-id step-id process-step name assignee due priority
+                candidate-users candidate-groups]} data
+        cand (fn [k id] [:insert-candidate (assoc (select-keys ctx [:period])
+                                                  :participant-id (derived-id "candidate" (:stream/id e) seq k id)
+                                                  :task-id task-id
+                                                  :user-id (when (= k :user) id)
+                                                  :group-id (when (= k :group) id)
+                                                  :added-at at :added-by actor)])]
+    (into [[:insert-task (assoc (step-ctx ctx)
+                                :task-id task-id :step-id step-id :process-step process-step
+                                :name name :assignee assignee :priority (or priority 50)
+                                :due-at due :created-at at)]
+           [:set-step-task {:step-id step-id :task-id task-id}]]
+          (concat (map #(cand :user %) candidate-users)
+                  (map #(cand :group %) candidate-groups)))))
+
+(defmethod project-event :task/assigned [ctx {:keys [data at actor seq] :as e}]
+  (let [{:keys [task-id assignee action]} data
+        p {:participant-id (derived-id "assignee" (:stream/id e) seq) :task-id task-id
+           :assignee assignee :at at :by actor}]
+    [(if assignee [:insert-former-assignee-if-changed p] [:insert-former-assignee p])
+     [(if (= :delegate action) :set-task-delegate :set-task-assignee) p]]))
+
+;;; jobs, subscriptions, incidents
+
+(def ^:private job-kinds {:timer "timer" :async "async" :external-task "external"})
+
+(defmethod project-event :job/created [ctx {:keys [data at]}]
+  (let [{:keys [job-id step-id kind due topic retries priority]} data]
+    [[:insert-job (assoc (step-ctx ctx) :job-id job-id :step-id step-id :kind (job-kinds kind)
+                         :topic topic :priority (or priority 0) :retries retries
+                         :due-at due :created-at at)]
+     (when (= :external-task kind) [:set-step-type {:step-id step-id :step-type "serviceTask"}])]))
+
+(defmethod project-event :job/failed [_ {:keys [data]}]
+  [[:fail-job {:job-id (:job-id data) :retries (:retries data) :message (:message data)
+               :due-at (:retry-at data)}]])
+
+(defmethod project-event :job/completed [_ {:keys [data]}]
+  [[:delete-job {:job-id (:job-id data)}]])
+
+(def ^:private subscription-kinds {:message "message" :signal "signal" :conditional "condition"})
+
+(defmethod project-event :subscription/opened [ctx {:keys [data at]}]
+  (if-let [k (subscription-kinds (:kind data))]
+    [[:insert-subscription (assoc (step-ctx ctx) :subscription-id (:subscription-id data)
+                                  :kind k :name (:name data) :step-id (:step-id data)
+                                  :created-at at)]]
+    []))
+
+(def ^:private incident-types
+  {:failed-job "failedJob" :failed-external-task "failedExternalTask"
+   :unhandled-error "unhandledError" :expression "expression"})
+
+(defmethod project-event :incident/raised [ctx {:keys [data at]}]
+  (let [{:keys [incident-id step-id kind message job-id]} data]
+    [[:insert-incident (assoc (step-ctx ctx) :incident-id incident-id :step-id step-id
+                              :job-id job-id :type (incident-types kind)
+                              :configuration (some-> job-id str) :message message
+                              :created-at at)]]))
+
+(defmethod project-event :incident/resolved [_ {:keys [data at]}]
+  [[:resolve-incident {:incident-id (:incident-id data) :ended-at at
+                       :status (name (or (:reason data) :resolved))}]])
+
+;;; decisions
+
+(defmethod project-event :decision/evaluated [ctx {:keys [data at actor seq subject-id] :as e}]
+  (let [run? (some? (:run-id ctx))]
+    [[:insert-decision {:period (:period ctx)
+                        :decision-id (or subject-id (derived-id "decision" (:stream/id e) seq))
+                        :run-id (:run-id ctx) :root-id (:root-id ctx)
+                        :definition-id (:definition-id data)
+                        :stream-id (:stream/id e) :seq seq
+                        :user-id (when-not run? actor) :evaluated-at at}]]))
+
+;;; deployments and definitions
+
+(defmethod project-event :deployment/created [_ {:keys [data at] :as e}]
+  [[:upsert-deployment {:deployment-id (:stream/id e) :name (:name data) :source (:source data)
+                        :created-at at}]])
+
+(defmethod project-event :deployment/deleted [_ e]
+  [[:delete-deployment {:deployment-id (:stream/id e)}]])
+
+(defmethod project-event :definition/created [_ {:keys [data] :as e}]
+  [[:upsert-definition
+    {:definition-id (:stream/id e) :kind (name (:kind data)) :model-key (:key data)
+     :version (:version data) :version-tag (:version-tag data) :name (:name data)
+     :category (:category data) :deployment-id (:deployment-id data) :file-id (:file-id data)
+     :parent-id (:parent-id data) :suspended (boolean (:suspended data))
+     :startable (get data :startable true) :time-to-live (:time-to-live data)}]])
+
+(defmethod project-event :definition/hidden [_ e]
+  [[:hide-definition {:definition-id (:stream/id e)}]])
+
+(defmethod project-event :definition/suspension-set [_ {:keys [data] :as e}]
+  [[:set-definition-suspended {:definition-id (:stream/id e) :suspended (boolean (:suspended data))}]])
+
+(defmethod project-event :definition/subscribed [_ {:keys [data at] :as e}]
+  (vec (for [{:keys [subscription-id element-id kind] :as s} (:subscriptions data)]
+         [:insert-start-subscription {:subscription-id subscription-id :kind (subscription-kinds kind)
+                                      :name (:name s) :definition-id (:stream/id e)
+                                      :process-step-id element-id :created-at at}])))
+
+(defmethod project-event :definition/unsubscribed [_ e]
+  [[:delete-start-subscriptions {:definition-id (:stream/id e)}]])
+
+;;; deletion
+
+(defmethod project-event :history/deleted [_ {:keys [data]}]
+  [[:delete-history {:target-stream-id (:target-stream-id data) :seqs (:seqs data)}]])
+
+;; Event types with no derived row of their own: :flow/taken (no column records it),
+;; :run/modified (its effects arrive as step events), :run/imported, :run/import-withdrawn
+;; (runs.held has no activation event yet), :operation/annotated (user operation log is a query on
+;; events), :stream/purged (tombstone; rows went with the earlier :history/deleted).

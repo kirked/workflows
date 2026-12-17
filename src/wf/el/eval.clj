@@ -3,8 +3,10 @@
   (:require [clojure.string :as str]
             [wf.el.coerce :as c]
             [wf.el.spin :as spin])
-  (:import (java.time Duration Instant)
-           (java.util Date)))
+  (:import (java.time Duration Instant LocalDate LocalDateTime OffsetDateTime ZoneOffset)
+           (java.time.format DateTimeFormatter)
+           (java.util Date)
+           (java.util.regex Pattern)))
 
 (defrecord Implicit [kind data])
 
@@ -104,6 +106,38 @@
         (instance? java.util.Map r) (.size ^java.util.Map r)
         :else (c/el-error "size of unsupported value" {}))))
 
+;; Joda uses Y for year-of-era; java.time's Y is week-year
+(defn- joda-pattern [^String p]
+  (apply str (map (fn [seg] (if (str/starts-with? seg "'") seg (str/replace seg \Y \y)))
+                  (re-seq #"'[^']*'|[^']+" p))))
+
+(defn- format-date [d pattern]
+  (.format (DateTimeFormatter/ofPattern (joda-pattern (c/to-string pattern))) (.atOffset (->instant d) ZoneOffset/UTC)))
+
+(defn- date-cal
+  "Calendar arithmetic in UTC: unit is a ZonedDateTime method name."
+  [d n f]
+  (.toInstant ^java.time.ZonedDateTime (f (.atZone (->instant d) ZoneOffset/UTC) (c/to-long n))))
+
+(defn- parse-date ^Instant [s]
+  (let [s (c/to-string s)
+        try-p (fn [f] (try (f) (catch java.time.format.DateTimeParseException _ nil)))]
+    (or (try-p #(Instant/parse s))
+        (try-p #(.toInstant (OffsetDateTime/parse s)))
+        (try-p #(.toInstant (LocalDateTime/parse s) ZoneOffset/UTC))
+        (try-p #(.toInstant (.atStartOfDay (LocalDate/parse s)) ZoneOffset/UTC))
+        (c/el-error "unparseable date" {:value s}))))
+
+(defn- regex [r]
+  (try (Pattern/compile (c/to-string r))
+       (catch java.util.regex.PatternSyntaxException e
+         (c/el-error (str "bad regex: " (.getDescription e)) {:regex r}))))
+
+(defn- exec-recv [r m]
+  (if (and (instance? Implicit r) (= "execution" (:kind r)))
+    r
+    (c/el-error (str m " needs the execution") {:method m})))
+
 (def value-methods
   {"size" {:arity #{0} :f (fn [r _ _] (sized r))}
    "length" {:arity #{0} :f (fn [r _ _] (long (count (str-recv r "length"))))}
@@ -134,7 +168,34 @@
                            e (or e (count s))]
                        (when-not (<= 0 b e (count s)) (c/el-error "substring out of range" {}))
                        (subs s b e)))}
-   "toString" {:arity #{0} :f (fn [r _ _] (if (instance? wf.el.spin.Spin r) (spin/to-text r) (c/to-string r)))}
+   "matches" {:arity #{1} :f (fn [r [a] _] (.matches (.matcher (regex a) ^String (str-recv r "matches"))))}
+   "replaceAll" {:arity #{2} :f (fn [r [a b] _] (.replaceAll (.matcher (regex a) ^String (str-recv r "replaceAll")) (c/to-string b)))}
+   "replaceFirst" {:arity #{2} :f (fn [r [a b] _] (.replaceFirst (.matcher (regex a) ^String (str-recv r "replaceFirst")) (c/to-string b)))}
+   "split" {:arity #{1 2} :f (fn [r [a n] _]
+                               (let [s (str-recv r "split")]
+                                 (vec (if n (.split (regex a) s (int (c/to-long n))) (.split (regex a) s)))))}
+   "toString" {:arity #{0 1}
+               :f (fn [r args _]
+                   (cond (seq args) (format-date r (first args))
+                         (instance? wf.el.spin.Spin r) (spin/to-text r)
+                         :else (c/to-string r)))}
+   "toInstant" {:arity #{0} :f (fn [r _ _] (->instant r))}
+   "parse" {:arity #{1} :f (fn [_ [a] _] (parse-date a))}
+   "plusWeeks" {:arity #{1} :f (fn [r a _] ((date-plus 604800 1) r a))}
+   "minusWeeks" {:arity #{1} :f (fn [r a _] ((date-plus 604800 -1) r a))}
+   "plusMonths" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.plusMonths ^java.time.ZonedDateTime %1 %2)))}
+   "minusMonths" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.minusMonths ^java.time.ZonedDateTime %1 %2)))}
+   "plusYears" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.plusYears ^java.time.ZonedDateTime %1 %2)))}
+   "minusYears" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.minusYears ^java.time.ZonedDateTime %1 %2)))}
+   "getVariableNames" {:arity #{0} :f (fn [r _ ctx] (exec-recv r "getVariableNames")
+                                         (into (sorted-set) (map #(if (keyword? %) (name %) (str %))) (keys (:vars ctx))))}
+   ;; side effect: surfaces as an :invoke on bean "execution"; the engine applies it and re-runs
+   "setVariable" {:arity #{2} :f (fn [r args ctx]
+                                    (exec-recv r "setVariable")
+                                    (let [k ["execution" "setVariable" (vec args)]]
+                                      (if (contains? (:invoked ctx) k)
+                                        (get (:invoked ctx) k)
+                                        (invoke! {:bean "execution" :method "setVariable" :args (vec args)}))))}
    "intValue" {:arity #{0} :f (fn [r _ _] (c/to-long r))}
    "longValue" {:arity #{0} :f (fn [r _ _] (c/to-long r))}
    "doubleValue" {:arity #{0} :f (fn [r _ _] (c/to-double r))}
@@ -154,6 +215,12 @@
    "getVariableLocal" {:arity #{1} :f (fn [r [a] ctx] (when (instance? Implicit r)
                                                           (second (lookup (or (:local-vars ctx) (:vars ctx)) (c/to-string a)))))}
    "hasVariable" {:arity #{1} :f (fn [r [a] ctx] (and (instance? Implicit r) (first (lookup (:vars ctx) (c/to-string a)))))}})
+
+(defn value-method?
+  "m/n is a String, collection, Map, date or Spin method (so a call on a variable, not a bean)."
+  [m n]
+  (boolean (or (when-let [v (value-methods m)] (contains? (:arity v) n))
+               (spin/method-names m))))
 
 (defn- getter [m]
   (when-let [[_ p] (re-matches #"(?:get|is)([A-Z]\w*)" m)]

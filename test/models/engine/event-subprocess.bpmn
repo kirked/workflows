@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="event-subprocess" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:userTask id="t"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:subProcess id="es" triggeredByEvent="true">
+      <bpmn:startEvent id="esstart"><bpmn:errorEventDefinition errorRef="E"/></bpmn:startEvent>
+      <bpmn:endEvent id="esend"/>
+      <bpmn:sequenceFlow id="e1" sourceRef="esstart" targetRef="esend"/>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="t"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="t" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:error id="E" errorCode="X"/>
+</bpmn:definitions>

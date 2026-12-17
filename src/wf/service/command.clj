@@ -1,0 +1,163 @@
+(ns wf.service.command
+  "Command service (DESIGN 5.3): one call is one transaction.
+    transaction id, root lock, load, decide/invoke loop, append (hash chained), project, commit,
+    then notify. One retry on SQL state 40001 (PostgreSQL raises it when the root's row moved to
+    the closed partition while the command waited); the retry then finds the run ended.
+
+  Contract with the projection: the service never writes derived tables. It needs the open row of
+  the run in wf.runs (created by `project!` for :run/started) as the lock and to find the root and
+  period. State and variables are rebuilt by folding the run's stream with evolve.
+
+  Config (`service`):
+    :ds :kind            DataSource and :h2 or :postgres
+    :load-model          (fn [tx definition-id]) => model; required
+    :invoke-handler      (fn [invoke {:keys [run-id state now]}]) => result stored in ctx :invoked;
+                         default throws {:type :command/no-invoke-handler}
+    :project!            (fn [tx {:keys [run-id root-id op-id period events state-before state-after]}]);
+                         state-before is nil for :run/start; default no-op
+    :notify!             (fn [{:keys [run-id root-id op-id events]}]) after commit; failures are logged
+    :beans               {bean {method any}}, only the names reach decide's ctx
+    :clock :ids          fns; default Instant/now and wf.id/uuid7
+  Failures are ex-info with :type :command/not-found, :command/run-ended, :command/run-exists."
+  (:require [com.brunobonacci.mulog :as mu]
+            [next.jdbc :as jdbc]
+            [wf.audit.chain :as chain]
+            [wf.engine.decide :as decide]
+            [wf.engine.evolve :as evolve]
+            [wf.id :as id]
+            [wf.schema.state :as state]
+            [wf.store.events :as events])
+  (:import (java.sql SQLException)
+           (java.time Instant LocalDate ZoneOffset)
+           (java.time.temporal ChronoUnit)))
+
+(defn- default-invoke [invoke _]
+  (throw (ex-info "no invoke handler configured" {:type :command/no-invoke-handler :invoke invoke})))
+
+(defn service
+  "Service map for `execute!`; see the namespace doc."
+  [{:keys [kind] :as cfg}]
+  (merge {:invoke-handler default-invoke
+          :project! (fn [_ _])
+          :notify! (fn [_])
+          :clock #(Instant/now)
+          :ids id/uuid7}
+         cfg
+         {:store (events/store kind)}))
+
+(def ^:private ended? #{:completed :canceled :failed})
+
+(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+
+(defn- retryable? [^Throwable t]
+  (loop [t t]
+    (cond (nil? t) false
+          (and (instance? SQLException t) (= "40001" (.getSQLState ^SQLException t))) true
+          :else (recur (.getCause t)))))
+
+(defn- micros
+  "Chain hashes cover microseconds, so keep exactly what the database stores."
+  ^Instant [^Instant t]
+  (.truncatedTo t ChronoUnit/MICROS))
+
+(defn- period-of ^LocalDate [^Instant t]
+  (.withDayOfMonth (LocalDate/ofInstant t ZoneOffset/UTC) 1))
+
+(defn- locked-root [store tx root-id run-id]
+  (or (events/lock-root! store tx root-id)
+      (throw (failure :command/run-ended "run has ended" {:run-id run-id}))))
+
+(defn- target
+  "Finds the run, locks its root; {:run-id :root-id :period :new?}."
+  [{:keys [store ids]} tx run-id command]
+  (if (= :run/start (:type command))
+    (let [run-id (or run-id (ids))
+          parent (get-in command [:parent :run-id])]
+      (when (events/find-run store tx run-id)
+        (throw (failure :command/run-exists "run exists" {:run-id run-id})))
+      (if parent
+        (let [p (or (events/find-run store tx parent)
+                    (throw (failure :command/not-found "no such parent run" {:run-id parent})))
+              root-id (:root-id p)]
+          {:run-id run-id :root-id root-id :new? true
+           :period (:period (locked-root store tx root-id parent))})
+        {:run-id run-id :root-id run-id :new? true}))
+    (let [r (or (events/find-run store tx run-id)
+                (throw (failure :command/not-found "no such run" {:run-id run-id})))
+          root-id (:root-id r)]
+      (locked-root store tx root-id run-id)
+      {:run-id run-id :root-id root-id :period (:period r)})))
+
+(defn- invoke-key [{:keys [bean method args]}] [bean method args])
+
+(defn- decide-loop
+  [{:keys [invoke-handler beans ids]} model st vs command now next-seq]
+  (let [bean-names (update-vals beans #(zipmap (keys %) (keys %)))]
+    (loop [invoked {}]
+      (let [ctx {:now now :new-id ids :invoked invoked :scoped-vars vs :next-seq next-seq
+                 :beans bean-names}
+            {:keys [events invoke]} (decide/decide model st command ctx)]
+        (if invoke
+          (recur (assoc invoked (invoke-key invoke)
+                        (invoke-handler invoke {:run-id (:run/id st) :state st :now now})))
+          events)))))
+
+(defn- append!
+  "Chains the decided events onto the stream and inserts them."
+  [{:keys [store ids]} tx {:keys [run-id root-id period]} prior decided {:keys [now actor op-id]}]
+  (loop [[d & more] decided
+         prev (peek prior)
+         out []]
+    (if-not d
+      out
+      (let [e (chain/chain-event
+               (:hash prev)
+               (assoc d :stream/kind :run :stream/id run-id :seq (inc (or (:seq prev) 0))
+                      :op-id op-id :actor actor :at now :recorded-at now :tenant-id nil
+                      :root-id root-id))
+            e (events/insert-event! store tx period e)]
+        (recur more e (conj out e))))))
+
+(defn- attempt [{:keys [ds store clock ids load-model project!] :as svc} run-id command]
+  (jdbc/with-transaction [tx ds]
+    (let [txid (events/txid! store tx)
+          now (micros (clock))
+          {:keys [run-id root-id new?] :as t} (target svc tx run-id command)
+          t (cond-> t new? (update :period #(or % (period-of now))))
+          prior (if new? [] (events/stream-events store tx (:period t) run-id))
+          before (reduce evolve/evolve nil prior)
+          vs (reduce evolve/evolve-variables {} prior)
+          st (if new?
+               (state/initial run-id (:definition-id command))
+               before)]
+      (when (ended? (:run/status st))
+        (throw (failure :command/run-ended "run has ended" {:run-id run-id})))
+      (let [model (load-model tx (:definition/id st))
+            op-id (ids)
+            decided (decide-loop svc model st vs command now (inc (count prior)))
+            stored (append! svc tx t prior decided
+                            {:now now :actor (:actor command) :op-id op-id})
+            after (reduce evolve/evolve before stored)]
+        (when (seq stored)
+          (project! tx {:run-id run-id :root-id root-id :op-id op-id :period (:period t)
+                        :events stored :state-before before :state-after after}))
+        {:run-id run-id :root-id root-id :op-id op-id :txid txid
+         :events stored :state after}))))
+
+(defn execute!
+  "Runs one command on a run (run-id nil for :run/start allocates one) in one transaction.
+  Returns {:run-id :root-id :op-id :txid :events [stored] :state}."
+  [{:keys [store notify!] :as svc} run-id command]
+  (let [result (events/call-with-commit-lock
+                store
+                (fn []
+                  (try (attempt svc run-id command)
+                       (catch Throwable t
+                         (if (retryable? t)
+                           (attempt svc run-id command)
+                           (throw t))))))]
+    (when (seq (:events result))
+      (try (notify! (select-keys result [:run-id :root-id :op-id :events]))
+           (catch Throwable t
+             (mu/log ::notify-failed :exception t))))
+    result))

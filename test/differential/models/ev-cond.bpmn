@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:diff">
+  <bpmn:process id="diffEv-cond" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="start"><bpmn:conditionalEventDefinition><bpmn:condition xsi:type="bpmn:tFormalExpression">${diffAmount &gt; 10}</bpmn:condition></bpmn:conditionalEventDefinition></bpmn:startEvent>
+    <bpmn:userTask id="work"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="work"/>
+  </bpmn:process>
+</bpmn:definitions>

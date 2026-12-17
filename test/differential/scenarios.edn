@@ -8,4 +8,92 @@
   :steps [{:method :get :path "/engine-rest/version"}]}
 
  {:id :engine
-  :steps [{:method :get :path "/engine-rest/engine"}]}]
+  :steps [{:method :get :path "/engine-rest/engine"}]}
+ {:id :deployment-lifecycle
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-dep" :deployment-source "diff"}
+                       :files [["a" "dep.bpmn" "test/differential/models/dep.bpmn"]
+                               ["b" "graph.dmn" "test/differential/models/dep-graph.dmn"]]}
+           :ignore [[:body "links"]]
+           :save {:dep [:body "id"]}}
+          {:method :get :path "/engine-rest/deployment" :query {:name "diff-dep"}}
+          {:method :get :path "/engine-rest/deployment/count" :query {:nameLike "diff-%"}}
+          {:method :get :path "/engine-rest/deployment/${dep}"}
+          {:method :get :path "/engine-rest/deployment/${dep}/resources"}
+          {:method :get :path "/engine-rest/deployment" :query {:name "diff-dep" :sortBy "name"}
+           :ignore [[:body "message"]]}
+          {:method :get :path "/engine-rest/deployment" :query {:sortBy "foo" :sortOrder "asc"}
+           :ignore [[:body "message"]]}
+          {:method :get :path "/engine-rest/deployment/nope"}
+          {:method :delete :path "/engine-rest/deployment/nope"}
+          {:method :delete :path "/engine-rest/deployment/${dep}"}
+          {:method :get :path "/engine-rest/deployment/${dep}"}
+          {:method :get :path "/engine-rest/deployment/count" :query {:name "diff-dep"}}]}
+
+ {:id :deployment-duplicates
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-dup" :enable-duplicate-filtering "true"}
+                       :files [["a" "dup.bpmn" "test/differential/models/dup.bpmn"]]}
+           :ignore [[:body "links"]]
+           :save {:dep [:body "id"]}}
+          {:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-dup" :enable-duplicate-filtering "true"}
+                       :files [["a" "dup.bpmn" "test/differential/models/dup.bpmn"]]}
+           :ignore [[:body "links"]]}
+          {:method :get :path "/engine-rest/deployment/count" :query {:name "diff-dup"}}
+          {:method :delete :path "/engine-rest/deployment/${dep}" :query {:cascade "true"}}]}
+
+ {:id :deployment-errors
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-bad"} :files []}}
+          {:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-bad"}
+                       :files [["a" "dep-bad.bpmn" "test/differential/models/dep-bad.bpmn"]]}
+           }]}
+
+ {:id :runtime
+  :steps [
+          {:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-runtime"}
+                       :files [["a" "inst.bpmn" "test/differential/models/inst.bpmn"]]}
+           :ignore [[:body "links"]]}
+          {:method :get :path "/engine-rest/process-definition/key/diffInst"
+           :save {:def [:body "id"]}}
+          {:method :get :path "/engine-rest/process-definition" :query {:key "diffInst"}}
+          {:method :get :path "/engine-rest/process-definition/count" :query {:key "diffInst"}}
+          {:method :get :path "/engine-rest/process-definition/${def}/xml"}
+          {:method :get :path "/engine-rest/process-definition/key/nope"}
+          {:method :get :path "/engine-rest/process-definition/nope"}
+          {:method :get :path "/engine-rest/process-definition/key/diffInst/tenant-id/t"}
+          {:method :post :path "/engine-rest/process-definition/key/diffInst/start"
+           :body {:businessKey "D-1" :withVariablesInReturn true
+                  :variables {:n {:value 5 :type "Integer"} :s {:value "x"}
+                              :d {:value "2026-01-02T03:04:05.000+0000" :type "Date"}}}
+           :ignore [[:body "links"]]
+           :save {:pi [:body "id"]}}
+          {:method :post :path "/engine-rest/process-definition/key/diffInst/start" :body {:variables {:x {:value "abc" :type "Integer"}}}}
+          {:method :get :path "/engine-rest/process-instance/${pi}"}
+          {:method :get :path "/engine-rest/process-instance" :query {:processDefinitionKey "diffInst"}}
+          {:method :get :path "/engine-rest/process-instance/count" :query {:processDefinitionKey "diffInst" :variables "s_eq_x"}}
+          {:method :get :path "/engine-rest/process-instance/nope"}
+          {:method :get :path "/engine-rest/process-instance/${pi}/variables"}
+          {:method :get :path "/engine-rest/process-instance/${pi}/variables/s"}
+          {:method :get :path "/engine-rest/process-instance/${pi}/variables/nope"}
+          {:method :put :path "/engine-rest/process-instance/${pi}/variables/x" :body {:value 1 :type "Foo"}}
+          {:method :put :path "/engine-rest/process-instance/${pi}/variables/j" :body {:value "{\"a\":1}" :type "Json"}}
+          {:method :post :path "/engine-rest/process-instance/${pi}/variables" :body {:modifications {:e {:value 1.5}} :deletions ["s"]}}
+          {:method :get :path "/engine-rest/process-instance/${pi}/variables" :query {:deserializeValues "false"}}
+          {:method :get :path "/engine-rest/variable-instance" :query {:processInstanceIdIn "${pi}" :sortBy "variableName" :sortOrder "asc"}}
+          {:method :get :path "/engine-rest/process-instance/${pi}/activity-instances"
+           :ignore [[:body "childActivityInstances" 0 "executionIds"]]}
+          {:method :get :path "/engine-rest/process-definition/${def}/statistics"}
+          {:method :delete :path "/engine-rest/process-definition/${def}"}
+          {:method :put :path "/engine-rest/process-instance/${pi}/suspended" :body {:suspended true}}
+          {:method :get :path "/engine-rest/process-instance/${pi}"}
+          {:method :put :path "/engine-rest/process-definition/key/diffInst/suspended" :body {:suspended true}}
+          {:method :post :path "/engine-rest/process-definition/key/diffInst/start" :body {}}
+          {:method :delete :path "/engine-rest/process-instance/${pi}"}
+          {:method :delete :path "/engine-rest/process-instance/${pi}"}
+          {:method :get :path "/engine-rest/process-instance/${pi}/variables"}
+          {:method :delete :path "/engine-rest/process-definition/${def}" :query {:cascade "true"}}
+          {:method :get :path "/engine-rest/process-definition/key/diffInst"}]}]

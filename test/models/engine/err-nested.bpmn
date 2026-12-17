@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="err-nested" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="outer">
+      <bpmn:startEvent id="ostart"/>
+      <bpmn:parallelGateway id="ofork"/>
+      <bpmn:userTask id="sibling"/>
+      <bpmn:subProcess id="inner">
+        <bpmn:startEvent id="istart"/>
+        <bpmn:serviceTask id="work" camunda:type="external" camunda:topic="w"/>
+        <bpmn:endEvent id="iend"/>
+        <bpmn:sequenceFlow id="i1" sourceRef="istart" targetRef="work"/>
+        <bpmn:sequenceFlow id="i2" sourceRef="work" targetRef="iend"/>
+      </bpmn:subProcess>
+      <bpmn:boundaryEvent id="binner" attachedToRef="inner"><bpmn:errorEventDefinition errorRef="EA"/></bpmn:boundaryEvent>
+      <bpmn:userTask id="innerHandled"/>
+      <bpmn:endEvent id="oend1"/><bpmn:endEvent id="oend2"/><bpmn:endEvent id="oend3"/>
+      <bpmn:sequenceFlow id="o1" sourceRef="ostart" targetRef="ofork"/>
+      <bpmn:sequenceFlow id="o2" sourceRef="ofork" targetRef="sibling"/>
+      <bpmn:sequenceFlow id="o3" sourceRef="ofork" targetRef="inner"/>
+      <bpmn:sequenceFlow id="o4" sourceRef="sibling" targetRef="oend1"/>
+      <bpmn:sequenceFlow id="o5" sourceRef="inner" targetRef="oend2"/>
+      <bpmn:sequenceFlow id="o6" sourceRef="binner" targetRef="innerHandled"/>
+      <bpmn:sequenceFlow id="o7" sourceRef="innerHandled" targetRef="oend3"/>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="bouter" attachedToRef="outer"><bpmn:errorEventDefinition errorRef="EB" camunda:errorCodeVariable="code"/></bpmn:boundaryEvent>
+    <bpmn:userTask id="outerHandled"/><bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="outer"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="outer" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="bouter" targetRef="outerHandled"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="outerHandled" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:error id="EA" errorCode="A"/><bpmn:error id="EB" errorCode="B"/>
+</bpmn:definitions>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="varmap" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:userTask id="t">
+      <bpmn:extensionElements><camunda:inputOutput>
+        <camunda:inputParameter name="lit">hello</camunda:inputParameter>
+        <camunda:inputParameter name="sum">${a + b}</camunda:inputParameter>
+        <camunda:inputParameter name="fsum"><camunda:script scriptFormat="feel">a * b</camunda:script></camunda:inputParameter>
+        <camunda:inputParameter name="msg">order-${a}</camunda:inputParameter>
+        <camunda:inputParameter name="lst"><camunda:list><camunda:value>1</camunda:value><camunda:value>${a}</camunda:value></camunda:list></camunda:inputParameter>
+        <camunda:inputParameter name="mp"><camunda:map><camunda:entry key="k">${b}</camunda:entry><camunda:entry key="z">lit</camunda:entry></camunda:map></camunda:inputParameter>
+        <camunda:inputParameter name="flst"><camunda:script scriptFormat="feel">[a, b, fsum]</camunda:script></camunda:inputParameter>
+        <camunda:inputParameter name="seen">${lit}</camunda:inputParameter>
+        <camunda:outputParameter name="total">${sum}</camunda:outputParameter>
+        <camunda:outputParameter name="ftotal"><camunda:script scriptFormat="feel">fsum + 1</camunda:script></camunda:outputParameter>
+        <camunda:outputParameter name="desc">${msg}</camunda:outputParameter>
+        <camunda:outputParameter name="olst"><camunda:list><camunda:value>${sum}</camunda:value><camunda:value>x</camunda:value></camunda:list></camunda:outputParameter>
+      </camunda:inputOutput></bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:intermediateThrowEvent id="th">
+      <bpmn:extensionElements><camunda:inputOutput>
+        <camunda:inputParameter name="i">${a}</camunda:inputParameter>
+        <camunda:outputParameter name="ev">${i + 1}</camunda:outputParameter>
+      </camunda:inputOutput></bpmn:extensionElements>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="t"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="t" targetRef="th"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="th" targetRef="after"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="after" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

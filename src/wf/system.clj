@@ -50,7 +50,15 @@
             (catch Exception _ false))))
 
 (defstate http-server
-  :start (let [handler ((resolve-fn 'wf.http.routes/handler "HTTP handler") {:ready? ready?})]
+  :start (let [kind (:db/kind cfg)
+               command ((resolve-fn 'wf.service.command/service "command service")
+                        {:ds datasource :kind kind
+                         :load-model ((resolve-fn 'wf.service.deploy/model-loader "model loader") kind)
+                         :project! @(resolve-fn 'wf.projection/project! "projection")})
+               deploy ((resolve-fn 'wf.service.deploy/service "deployment service")
+                       {:ds datasource :kind kind :command command})
+               handler ((resolve-fn 'wf.http.routes/handler "HTTP handler")
+                        {:ready? ready? :deploy deploy})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
   :stop (do (reset! accepting? false)
             (http-server)))

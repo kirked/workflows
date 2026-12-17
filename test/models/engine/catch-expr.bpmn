@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="catch-expr" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:intermediateCatchEvent id="msg"><bpmn:messageEventDefinition messageRef="M"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="date"><bpmn:timerEventDefinition><bpmn:timeDate>${deadline}</bpmn:timeDate></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="dur"><bpmn:timerEventDefinition><bpmn:timeDuration>${delay}</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="sig"><bpmn:signalEventDefinition signalRef="S"/></bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="msg"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="msg" targetRef="date"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="date" targetRef="dur"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="dur" targetRef="sig"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="sig" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:message id="M" name="pay-${orderId}"/><bpmn:signal id="S" name="go-${orderId}"/>
+</bpmn:definitions>

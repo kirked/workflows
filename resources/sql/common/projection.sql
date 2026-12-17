@@ -1,0 +1,335 @@
+-- Projection statements shared by both dialects. Columns holding jsonb on PostgreSQL are written
+-- by the dialect files (set-run-state, set-variable-meta).
+
+-- :name select-run :? :1
+SELECT run_id, root_id, definition_id, period FROM wf.runs WHERE run_id = :run-id
+
+-- :name insert-run :! :n
+INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, business_key, status,
+                     held, started_at, started_by, seq)
+VALUES (:run-id, true, :period, :root-id, :parent-id, :definition-id, :business-key, 'active',
+        false, :started-at, :started-by, :seq)
+
+-- :name close-run :! :n
+UPDATE wf.runs SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
+WHERE run_id = :run-id AND open
+
+-- :name set-run-status :! :n
+UPDATE wf.runs SET status = :status WHERE run_id = :run-id AND open
+
+-- :name set-run-seq :! :n
+UPDATE wf.runs SET seq = :seq WHERE run_id = :run-id
+
+-- :name set-run-definition :! :n
+UPDATE wf.runs SET definition_id = :definition-id WHERE run_id = :run-id
+
+-- :name set-run-start-step :! :n
+UPDATE wf.runs SET start_process_step_id = :process-step
+WHERE run_id = :run-id AND start_process_step_id IS NULL
+
+-- :name set-run-removal :! :n
+UPDATE wf.runs SET removal_at = :removal-at WHERE run_id = :run-id
+
+-- :name insert-step :! :n
+INSERT INTO wf.steps (step_id, open, period, run_id, root_id, definition_id, parent_id,
+                      process_step_id, step_type, status, completes_scope, started_at, seq)
+VALUES (:step-id, true, :period, :run-id, :root-id, :definition-id, :parent-id,
+        :process-step, :step-type, 'active', false, :started-at, :seq)
+
+-- :name close-step :! :n
+UPDATE wf.steps SET open = false, status = :status, ended_at = :ended-at
+WHERE step_id = :step-id AND open
+
+-- :name close-run-steps :! :n
+UPDATE wf.steps SET open = false, status = 'cancelled', ended_at = :ended-at
+WHERE run_id = :run-id AND open
+
+-- :name set-step-type :! :n
+UPDATE wf.steps SET step_type = :step-type WHERE step_id = :step-id
+
+-- :name set-step-task :! :n
+UPDATE wf.steps SET task_id = :task-id, step_type = 'userTask' WHERE step_id = :step-id
+
+-- :name link-call-step :! :n
+UPDATE wf.steps SET called_run_id = :called-run-id, step_type = 'callActivity'
+WHERE step_id = :step-id
+
+-- :name update-variable :! :n
+UPDATE wf.variables SET type = :type, text_value = :text-value, num_value = :num-value,
+                        file_id = :file-id, status = 'created'
+WHERE scope_id = :scope-id AND name = :name AND open
+
+-- :name insert-variable :! :n
+INSERT INTO wf.variables (variable_id, open, period, run_id, root_id, scope_id, step_id, name, type,
+                          text_value, num_value, file_id, status, hidden, created_at)
+VALUES (:variable-id, true, :period, :run-id, :root-id, :scope-id, :step-id, :name, :type,
+        :text-value, :num-value, :file-id, 'created', false, :created-at)
+
+-- :name remove-variable :! :n
+UPDATE wf.variables SET open = false, status = 'deleted'
+WHERE scope_id = :scope-id AND name = :name AND open
+
+-- :name close-scope-variables :! :n
+UPDATE wf.variables SET open = false WHERE scope_id = :scope-id AND open
+
+-- :name close-run-variables :! :n
+UPDATE wf.variables SET open = false WHERE run_id = :run-id AND open
+
+-- :name hide-variable :! :n
+UPDATE wf.variables SET hidden = true WHERE scope_id = :scope-id AND name = :name AND open
+
+-- :name delete-closed-variable :! :n
+DELETE FROM wf.variables WHERE scope_id = :scope-id AND name = :name AND NOT open
+
+-- :name insert-task :! :n
+INSERT INTO wf.tasks (task_id, open, period, run_id, root_id, definition_id, step_id, process_step_id,
+                      name, assignee, priority, due_at, status, created_at)
+VALUES (:task-id, true, :period, :run-id, :root-id, :definition-id, :step-id, :process-step,
+        :name, :assignee, :priority, :due-at, 'active', :created-at)
+
+-- :name insert-candidate :! :n
+INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, group_id,
+                             added_at, added_by)
+VALUES (:participant-id, true, :period, :task-id, 'candidate', :user-id, :group-id, :added-at, :added-by)
+
+-- :name insert-former-assignee :! :n
+INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at, added_by,
+                             removed_at, removed_by)
+SELECT :participant-id, false, period, task_id, 'assignee', assignee, COALESCE(updated_at, created_at),
+       NULL, :at, :by
+FROM wf.tasks WHERE task_id = :task-id AND assignee IS NOT NULL
+
+-- :name insert-former-assignee-if-changed :! :n
+INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at, added_by,
+                             removed_at, removed_by)
+SELECT :participant-id, false, period, task_id, 'assignee', assignee, COALESCE(updated_at, created_at),
+       NULL, :at, :by
+FROM wf.tasks WHERE task_id = :task-id AND assignee IS NOT NULL AND assignee <> :assignee
+
+-- :name set-task-assignee :! :n
+UPDATE wf.tasks SET assignee = :assignee, updated_at = :at WHERE task_id = :task-id
+
+-- :name set-task-delegate :! :n
+UPDATE wf.tasks SET owner = CASE WHEN owner IS NULL THEN assignee ELSE owner END,
+                    delegation = 'pending', assignee = :assignee, updated_at = :at
+WHERE task_id = :task-id
+
+-- :name close-step-task :! :n
+UPDATE wf.tasks SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
+WHERE step_id = :step-id AND open
+
+-- :name close-step-participants :! :n
+UPDATE wf.participants SET open = false, removed_at = :ended-at
+WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE step_id = :step-id)
+
+-- :name close-run-tasks :! :n
+UPDATE wf.tasks SET open = false, status = 'deleted', ended_at = :ended-at, end_reason = :end-reason
+WHERE run_id = :run-id AND open
+
+-- :name close-run-participants :! :n
+UPDATE wf.participants SET open = false, removed_at = :ended-at
+WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
+
+-- :name insert-incident :! :n
+INSERT INTO wf.incidents (incident_id, open, period, run_id, root_id, definition_id, step_id,
+                          process_step_id, job_id, type, configuration, message, status, created_at)
+VALUES (:incident-id, true, :period, :run-id, :root-id, :definition-id, :step-id,
+        (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+        :job-id, :type, :configuration, :message, 'open', :created-at)
+
+-- :name resolve-incident :! :n
+UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
+WHERE incident_id = :incident-id AND open
+
+-- :name close-step-incidents :! :n
+UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
+WHERE step_id = :step-id AND open
+
+-- :name close-run-incidents :! :n
+UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
+WHERE run_id = :run-id AND open
+
+-- :name insert-job :! :n
+INSERT INTO wf.jobs (job_id, kind, definition_id, run_id, root_id, step_id, process_step_id, topic,
+                     priority, retries, due_at, exclusive, suspended, held, created_at)
+VALUES (:job-id, :kind, :definition-id, :run-id, :root-id, :step-id,
+        (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+        :topic, :priority, :retries, :due-at, false, false, false, :created-at)
+
+-- :name fail-job :! :n
+UPDATE wf.jobs SET retries = :retries, error_message = :message, due_at = :due-at,
+                   failed_process_step_id = process_step_id
+WHERE job_id = :job-id
+
+-- :name delete-job :! :n
+DELETE FROM wf.jobs WHERE job_id = :job-id
+
+-- :name delete-step-jobs :! :n
+DELETE FROM wf.jobs WHERE step_id = :step-id
+
+-- :name delete-step-subscriptions :! :n
+DELETE FROM wf.subscriptions WHERE step_id = :step-id
+
+-- :name delete-run-jobs :! :n
+DELETE FROM wf.jobs WHERE run_id = :run-id
+
+-- :name delete-run-subscriptions :! :n
+DELETE FROM wf.subscriptions WHERE run_id = :run-id
+
+-- :name insert-subscription :! :n
+INSERT INTO wf.subscriptions (subscription_id, kind, name, definition_id, run_id, root_id, step_id,
+                              process_step_id, created_at)
+VALUES (:subscription-id, :kind, :name, :definition-id, :run-id, :root-id, :step-id,
+        (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id), :created-at)
+
+-- :name insert-start-subscription :! :n
+INSERT INTO wf.subscriptions (subscription_id, kind, name, definition_id, process_step_id, created_at)
+VALUES (:subscription-id, :kind, :name, :definition-id, :process-step-id, :created-at)
+
+-- :name delete-start-subscriptions :! :n
+DELETE FROM wf.subscriptions WHERE definition_id = :definition-id AND run_id IS NULL
+
+-- :name insert-decision :! :n
+INSERT INTO wf.decisions (period, decision_id, run_id, root_id, definition_id, stream_id, seq,
+                          user_id, evaluated_at)
+VALUES (:period, :decision-id, :run-id, :root-id, :definition-id, :stream-id, :seq,
+        :user-id, :evaluated-at)
+
+-- :name delete-decisions-by-seqs :! :n
+DELETE FROM wf.decisions WHERE stream_id = :stream-id AND seq IN (:v*:seqs)
+
+-- :name select-events-by-seqs :? :*
+SELECT seq, type, version, CAST(data AS varchar) AS data
+FROM wf.events WHERE stream_id = :stream-id AND seq IN (:v*:seqs)
+
+-- Deleting one run's derived rows, in dependency order.
+
+-- :name delete-run-participants :! :n
+DELETE FROM wf.participants WHERE task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
+
+-- :name delete-run-tasks :! :n
+DELETE FROM wf.tasks WHERE run_id = :run-id
+
+-- :name delete-run-steps :! :n
+DELETE FROM wf.steps WHERE run_id = :run-id
+
+-- :name delete-run-variables :! :n
+DELETE FROM wf.variables WHERE run_id = :run-id
+
+-- :name delete-run-incidents :! :n
+DELETE FROM wf.incidents WHERE run_id = :run-id
+
+-- :name delete-run-decisions :! :n
+DELETE FROM wf.decisions WHERE run_id = :run-id
+
+-- :name delete-run-notes :! :n
+DELETE FROM wf.notes WHERE run_id = :run-id
+
+-- :name delete-run-row :! :n
+DELETE FROM wf.runs WHERE run_id = :run-id
+
+-- :name delete-task-stream-participants :! :n
+DELETE FROM wf.participants WHERE task_id = :stream-id
+
+-- :name delete-task-stream-task :! :n
+DELETE FROM wf.tasks WHERE task_id = :stream-id
+
+-- :name delete-decision-stream :! :n
+DELETE FROM wf.decisions WHERE stream_id = :stream-id
+
+-- Whole-table clears for a full rebuild.
+
+-- :name clear-participants :! :n
+DELETE FROM wf.participants
+
+-- :name clear-tasks :! :n
+DELETE FROM wf.tasks
+
+-- :name clear-steps :! :n
+DELETE FROM wf.steps
+
+-- :name clear-variables :! :n
+DELETE FROM wf.variables
+
+-- :name clear-incidents :! :n
+DELETE FROM wf.incidents
+
+-- :name clear-decisions :! :n
+DELETE FROM wf.decisions
+
+-- :name clear-jobs :! :n
+DELETE FROM wf.jobs
+
+-- :name clear-subscriptions :! :n
+DELETE FROM wf.subscriptions
+
+-- :name clear-runs :! :n
+DELETE FROM wf.runs
+
+-- Only rows that have events: definitions and deployments may also be written by hand or import.
+
+-- :name clear-definitions :! :n
+DELETE FROM wf.definitions
+WHERE definition_id IN (SELECT stream_id FROM wf.events WHERE stream_kind = 'definition')
+
+-- :name clear-deployments :! :n
+DELETE FROM wf.deployments
+WHERE deployment_id IN (SELECT stream_id FROM wf.events WHERE stream_kind = 'deployment')
+
+-- :name update-deployment :! :n
+UPDATE wf.deployments SET name = :name, source = :source, created_at = :created-at
+WHERE deployment_id = :deployment-id
+
+-- :name insert-deployment :! :n
+INSERT INTO wf.deployments (deployment_id, tenant_id, name, source, created_at)
+VALUES (:deployment-id, NULL, :name, :source, :created-at)
+
+-- :name delete-deployment :! :n
+DELETE FROM wf.deployments WHERE deployment_id = :deployment-id
+
+-- :name update-definition :! :n
+UPDATE wf.definitions SET kind = :kind, model_key = :model-key, version = :version,
+  version_tag = :version-tag, name = :name, category = :category, deployment_id = :deployment-id,
+  file_id = :file-id, parent_id = :parent-id, suspended = :suspended, startable = :startable,
+  hidden = false, time_to_live = :time-to-live
+WHERE definition_id = :definition-id
+
+-- :name insert-definition :! :n
+INSERT INTO wf.definitions (definition_id, kind, tenant_id, model_key, version, version_tag, name,
+  category, deployment_id, file_id, parent_id, suspended, startable, hidden, time_to_live)
+VALUES (:definition-id, :kind, NULL, :model-key, :version, :version-tag, :name, :category,
+  :deployment-id, :file-id, :parent-id, :suspended, :startable, false, :time-to-live)
+
+-- :name set-definition-suspended :! :n
+UPDATE wf.definitions SET suspended = :suspended WHERE definition_id = :definition-id
+
+-- :name hide-definition :! :n
+UPDATE wf.definitions SET hidden = true WHERE definition_id = :definition-id
+
+-- Reading events for rebuild.
+
+-- :name select-streams :? :*
+SELECT stream_kind, stream_id, MIN(event_id) AS first_event
+FROM wf.events GROUP BY stream_kind, stream_id ORDER BY first_event
+
+-- :name select-root-streams :? :*
+SELECT stream_kind, stream_id, MIN(event_id) AS first_event
+FROM wf.events WHERE root_id = :root-id GROUP BY stream_kind, stream_id ORDER BY first_event
+
+-- :name select-one-stream :? :*
+SELECT stream_kind, stream_id, MIN(event_id) AS first_event
+FROM wf.events WHERE stream_id = :stream-id GROUP BY stream_kind, stream_id
+
+-- :name select-stream-events :? :*
+SELECT period, stream_kind, stream_id, seq, root_id, subject_id, type, version, at, actor, op_id,
+       CAST(data AS varchar) AS data
+FROM wf.events WHERE stream_id = :stream-id ORDER BY seq
+
+-- :name select-deletion-events :? :*
+SELECT stream_id AS event_stream_id, seq, version, CAST(data AS varchar) AS data
+FROM wf.events WHERE type = 'history/deleted' AND data IS NOT NULL ORDER BY event_id
+
+-- :name select-child-starts :? :*
+SELECT period, stream_kind, stream_id, seq, root_id, subject_id, type, version, at, actor, op_id,
+       CAST(data AS varchar) AS data
+FROM wf.events WHERE root_id = :root-id AND type = 'run/started' AND data IS NOT NULL

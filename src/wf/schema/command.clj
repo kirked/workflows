@@ -1,0 +1,120 @@
+(ns wf.schema.command
+  "Commands, :invoke requests, decide results and ctx (DESIGN 5.2, 4.4).
+  Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
+  :signal/deliver :timer/fire :variables/set :conditions/evaluate :task/claim :task/complete
+  :run/suspend :run/activate :run/modify :run/migrate :run/cancel.
+  Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
+  (:require [malli.core :as m]
+            [malli.error :as me]
+            [wf.schema.event :as ev]
+            [wf.schema.value :as v]))
+
+(def Id :uuid)
+(def Vars [:map-of {:gen/max 3} :string v/Value])
+(def OptVars [:variables {:optional true} Vars])
+
+(defn- cmd [t & fields]
+  [t (into [:map {:closed true} [:type [:= t]]
+            [:actor {:optional true} [:maybe :string]]]
+           fields)])
+
+(def Command
+  [:multi {:dispatch :type}
+   (cmd :run/start
+        [:definition-id Id]
+        [:business-key {:optional true} [:maybe :string]]
+        [:start-element {:optional true} :string]
+        [:parent {:optional true} [:maybe [:map [:run-id Id] [:step-id Id]]]]
+        OptVars)
+   (cmd :step/complete [:step-id Id] OptVars)
+   (cmd :step/bpmn-error
+        [:step-id Id]
+        [:error-code :string]
+        [:error-message {:optional true} [:maybe :string]]
+        OptVars)
+   (cmd :step/fail
+        [:step-id Id]
+        [:message {:optional true} [:maybe :string]]
+        [:details {:optional true} [:maybe :string]]
+        [:retries {:optional true} [:int {:min 0 :max 100}]]
+        [:retry-timeout-ms {:optional true} [:int {:min 0}]])
+   (cmd :message/correlate
+        [:name :string]
+        [:correlation-key {:optional true} [:maybe :string]]
+        [:business-key {:optional true} [:maybe :string]]
+        [:step-id {:optional true} Id]
+        OptVars)
+   (cmd :signal/deliver [:name :string] [:step-id {:optional true} Id] OptVars)
+   (cmd :timer/fire [:job-id Id])
+   (cmd :variables/set
+        [:scope {:optional true} Id]
+        [:local? {:optional true} :boolean]
+        [:variables Vars]
+        [:remove {:optional true} [:vector {:gen/max 3} :string]])
+   (cmd :conditions/evaluate OptVars)
+   (cmd :task/claim [:task-id Id] [:user-id [:maybe :string]])
+   (cmd :task/complete [:task-id Id] OptVars)
+   (cmd :run/suspend)
+   (cmd :run/activate)
+   (cmd :run/modify [:instructions [:vector {:gen/max 3} ev/ModifyInstruction]])
+   (cmd :run/migrate
+        [:target-definition-id Id]
+        [:mapping [:map-of {:gen/max 3} :string :string]])
+   (cmd :run/cancel [:reason {:optional true} :string])])
+
+(def types (->> (rest Command) (mapv first)))
+
+(def Invoke
+  [:multi {:dispatch :kind}
+   [:handler [:map {:closed true}
+              [:kind [:= :handler]] [:step-id Id] [:name :string]
+              [:input {:optional true} [:map-of {:gen/max 3} :string v/Value]]]]
+   [:connector [:map {:closed true}
+                [:kind [:= :connector]] [:step-id Id] [:id :string]
+                [:input {:optional true} [:map-of {:gen/max 3} :string v/Value]]]]
+   ;; matches wf.el :invoke; the shell adds the result under [bean method args] in ctx :invoked
+   [:bean [:map {:closed true}
+           [:kind [:= :bean]] [:bean :string] [:method :string]
+           [:args [:vector {:gen/max 3} :any]]
+           [:step-id {:optional true} Id]]]])
+
+(def Result
+  [:map {:closed true}
+   [:events [:vector {:gen/max 4} ev/Decided]]
+   [:invoke [:maybe Invoke]]])
+
+;; ctx as read by decide; :vars/:invoked/:now and the implicit objects are passed to wf.el as is
+(def Ctx
+  [:map
+   [:now v/Instant*]
+   [:new-id [:=> [:cat] :uuid]]
+   [:vars [:map-of {:gen/max 3} :string :any]]
+   [:invoked {:optional true} [:map-of [:tuple :string :string [:vector :any]] :any]]
+   [:variable-seqs {:optional true} [:map-of {:gen/max 3} :string [:int {:min 1}]]]
+   [:beans {:optional true} [:map-of :string [:map-of :string :any]]]
+   [:local-vars {:optional true} [:map-of :string :any]]
+   [:user-id {:optional true} [:maybe :string]]
+   [:user-groups {:optional true} [:vector {:gen/max 3} :string]]
+   [:authenticated-user-id {:optional true} [:maybe :string]]
+   [:execution {:optional true} :map]
+   [:task {:optional true} :map]
+   [:external-task {:optional true} :map]])
+
+(defn- vfn [schema] (m/validator schema))
+(defn- efn [schema] (fn [x] (some-> (m/explain schema x) me/humanize)))
+
+(def validator (vfn Command))
+(def explain (efn Command))
+(def invoke-validator (vfn Invoke))
+(def explain-invoke (efn Invoke))
+(def result-validator (vfn Result))
+(def explain-result (efn Result))
+(def ctx-validator (vfn Ctx))
+(def explain-ctx (efn Ctx))
+
+(defn valid? [c] (validator c))
+
+(defn generator
+  "test.check generator for Command (requires test.check on the classpath)."
+  []
+  ((requiring-resolve 'malli.generator/generator) Command))

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="err-task" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:serviceTask id="svc" camunda:type="external" camunda:topic="charge"/>
+    <bpmn:boundaryEvent id="bspecific" attachedToRef="svc"><bpmn:errorEventDefinition errorRef="E1" camunda:errorCodeVariable="code" camunda:errorMessageVariable="msg"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="ball" attachedToRef="svc"><bpmn:errorEventDefinition camunda:errorCodeVariable="anyCode"/></bpmn:boundaryEvent>
+    <bpmn:userTask id="handled"/><bpmn:userTask id="handledAny"/><bpmn:userTask id="next"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="svc"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="svc" targetRef="next"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="next" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="bspecific" targetRef="handled"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="ball" targetRef="handledAny"/>
+    <bpmn:sequenceFlow id="h1" sourceRef="handled" targetRef="end"/>
+    <bpmn:sequenceFlow id="h2" sourceRef="handledAny" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:error id="E1" name="e1" errorCode="PAYMENT_FAILED"/>
+</bpmn:definitions>

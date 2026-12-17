@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="err-end" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="sp">
+      <bpmn:startEvent id="sstart"/>
+      <bpmn:parallelGateway id="sfork"/>
+      <bpmn:userTask id="slow"/>
+      <bpmn:userTask id="decide"/>
+      <bpmn:endEvent id="sendok"/>
+      <bpmn:endEvent id="sfail"><bpmn:errorEventDefinition errorRef="E"/></bpmn:endEvent>
+      <bpmn:sequenceFlow id="s1" sourceRef="sstart" targetRef="sfork"/>
+      <bpmn:sequenceFlow id="s2" sourceRef="sfork" targetRef="slow"/>
+      <bpmn:sequenceFlow id="s3" sourceRef="sfork" targetRef="decide"/>
+      <bpmn:sequenceFlow id="s4" sourceRef="slow" targetRef="sendok"/>
+      <bpmn:sequenceFlow id="s5" sourceRef="decide" targetRef="sfail"/>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="berr" attachedToRef="sp"><bpmn:errorEventDefinition errorRef="E" camunda:errorCodeVariable="code"/></bpmn:boundaryEvent>
+    <bpmn:userTask id="recover"/><bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="sp"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sp" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="berr" targetRef="recover"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="recover" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:error id="E" errorCode="BOOM"/>
+</bpmn:definitions>

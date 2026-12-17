@@ -47,14 +47,16 @@
             ast))
 
 (defn bean-calls
-  "Candidate bean calls (receiver is a plain identifier that is not an implicit object):
+  "Candidate bean calls (receiver is a plain identifier that is not an implicit object, method
+  is not a known String/collection/date/Spin method):
   [{:bean :method :arity}]. Whether the name is a variable is only known at run time."
   [ast]
   (->> (nodes ast)
        (keep (fn [n]
                (when (and (= :el/method (first n))
                           (= :el/ref (first (nth n 1)))
-                          (not (ev/implicit-names (second (nth n 1)))))
+                          (not (ev/implicit-names (second (nth n 1))))
+                          (not (ev/value-method? (nth n 2) (count (nth n 3)))))
                  {:bean (second (nth n 1)) :method (nth n 2) :arity (count (nth n 3))})))
        distinct
        vec))

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="sub" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="sp">
+      <bpmn:startEvent id="sstart"/>
+      <bpmn:parallelGateway id="sfork"/>
+      <bpmn:userTask id="s1"/><bpmn:userTask id="s2"/>
+      <bpmn:endEvent id="send1"/><bpmn:endEvent id="send2"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="sstart" targetRef="sfork"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="sfork" targetRef="s1"/>
+      <bpmn:sequenceFlow id="sf3" sourceRef="sfork" targetRef="s2"/>
+      <bpmn:sequenceFlow id="sf4" sourceRef="s1" targetRef="send1"/>
+      <bpmn:sequenceFlow id="sf5" sourceRef="s2" targetRef="send2"/>
+    </bpmn:subProcess>
+    <bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="sp"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sp" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+  </bpmn:process>
+
+</bpmn:definitions>

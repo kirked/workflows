@@ -1,0 +1,102 @@
+(ns wf.engine.evolve
+  "Total fold step over events; no decisions. Works on stored (headed) and decided events alike.
+
+  Conventions shared with wf.engine.decide:
+  - :step/started creates a token (waiting :none); a scope is created lazily when a token names
+    a scope that does not exist yet, as a child of that step's own scope.
+  - :flow/taken whose :to-step is an already existing token is an arrival at a join: the source
+    step is recorded in :joins. For ordinary flows the target is started after the flow event.
+  - completing or cancelling a step removes its token, scope and join.
+  - subscriptions and jobs have no closing event of their own: they close with the :step/completed
+    or :step/cancelled of their step-id (and :job/completed when a job is consumed).
+  - :variable/set with a scope id that is a live token but no scope yet (input mappings) creates
+    that scope, as for a child step.")
+
+(defmulti ^:private apply-event (fn [_ e] (:type e)))
+
+(defmethod apply-event :default [state _] state)
+
+(defmethod apply-event :run/started [state {:keys [data]}]
+  (-> (or state
+          {:run/id (:root-id data) :run/status :active :scopes {(:root-id data) {:parent nil}}
+           :tokens {} :joins {} :compensations []})
+      (assoc :definition/id (:definition-id data) :run/status :active)))
+
+(defmethod apply-event :run/ended [state {:keys [data]}]
+  (assoc state :run/status (:status data)))
+
+(defmethod apply-event :run/suspension-set [state {{:keys [suspended]} :data}]
+  (cond-> state
+    (#{:active :suspended} (:run/status state)) (assoc :run/status (if suspended :suspended :active))))
+
+(defn- ensure-scope [state sc]
+  (if (contains? (:scopes state) sc)
+    state
+    (let [t (get-in state [:tokens sc])]
+      (assoc-in state [:scopes sc]
+                (cond-> {:parent (:scope t)}
+                  (:process-step t) (assoc :process-step (:process-step t)))))))
+
+(defmethod apply-event :step/started [state {{:keys [step-id process-step scope]} :data}]
+  (-> state
+      (ensure-scope scope)
+      (assoc-in [:tokens step-id] {:process-step process-step :scope scope :waiting {:kind :none}})))
+
+(defn- remove-step [state id]
+  (-> state
+      (update :tokens dissoc id)
+      (update :scopes dissoc id)
+      (update :joins dissoc id)))
+
+(defmethod apply-event :step/completed [state {{:keys [step-id]} :data}]
+  (remove-step state step-id))
+
+(defmethod apply-event :step/cancelled [state {{:keys [step-id]} :data}]
+  (remove-step state step-id))
+
+(defmethod apply-event :flow/taken [state {{:keys [from-step to-step]} :data}]
+  (if-let [t (get-in state [:tokens to-step])]
+    (update-in state [:joins to-step]
+               (fn [j] (-> (or j {:process-step (:process-step t) :scope (:scope t) :arrived []})
+                           (update :arrived conj from-step))))
+    state))
+
+(defn- wait [state step-id w]
+  (if (contains? (:tokens state) step-id)
+    (assoc-in state [:tokens step-id :waiting] w)
+    state))
+
+(defmethod apply-event :task/created [state {{:keys [step-id task-id]} :data}]
+  (wait state step-id {:kind :user-task :task-id task-id}))
+
+(defmethod apply-event :job/created [state {{:keys [step-id job-id kind repeat]} :data}]
+  (wait state step-id (cond-> {:kind kind :job-id job-id}
+                        (and (= :timer kind) repeat) (assoc :repeat repeat))))
+
+(defmethod apply-event :subscription/opened
+  [state {{:keys [step-id subscription-id kind name correlation-key]} :data}]
+  (if (#{:message :signal :conditional} kind)
+    (wait state step-id (cond-> {:kind kind :subscription-id subscription-id}
+                          name (assoc :name name)
+                          correlation-key (assoc :correlation-key correlation-key)))
+    state))
+
+(defmethod apply-event :variable/set [state {{:keys [scope]} :data}]
+  (if (and (not (contains? (:scopes state) scope)) (contains? (:tokens state) scope))
+    (ensure-scope state scope)
+    state))
+
+(defn evolve-variables
+  "Variable store fold over headed events: {scope {name {:value typed :seq n}}}. Separate from
+  `evolve` because variables live outside the run state."
+  [vs {:keys [type data] sq :seq}]
+  (case type
+    :variable/set (assoc-in vs [(:scope data) (:name data)] {:value (:value data) :seq sq})
+    :variable/removed (let [vs (update vs (:scope data) dissoc (:name data))]
+                        (cond-> vs (empty? (get vs (:scope data))) (dissoc (:scope data))))
+    vs))
+
+(defn evolve
+  "state + event => state. Unknown or state-neutral events (variables, incidents, ...) are no-ops."
+  [state event]
+  (apply-event state event))

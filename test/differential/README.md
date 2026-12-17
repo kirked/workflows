@@ -24,6 +24,24 @@ The differential test skips with a message when Docker is unavailable and `CAMUN
 
 EDN vector; format documented at the top of `scenarios.edn`. Steps can save values from a response (`:save`) for later `${var}` use, and `:ignore` paths that legitimately differ.
 
+`events.edn` (run by `events_test.clj` against an in-process H2 target) covers messages, signals, conditions and event subscriptions. By design these differ from Camunda and are not asserted:
+
+- `tenantId` on `/signal` and `/condition` is refused (400); tenants are not supported.
+- Conditional start events have no subscription and are not listed by `/event-subscription`.
+- A broadcast signal commits one transaction per run, not one for all.
+- `processVariablesLocal` and `processVariablesToTriggeredScope` are merged into `processVariables`.
+- Expression error messages differ.
+- Untyped object values are stored as JSON.
+
+The `:runtime` scenario covers definitions, instances and variables. By design these differ from Camunda:
+
+- `startForm` is 404 (forms are deferred).
+- Object and Json values are returned serialized, whatever `deserializeValues` says; Java-serialized and untyped map or array values are refused or stored as JSON; invalid Json text is refused.
+- A numeric or boolean value in a GET `variables` filter matches numbers and booleans; Camunda compares it as a string.
+- Execution ids of steps differ from the process instance id; the instance id is also accepted as an execution id.
+- Scheduled suspension (`executionDate`), start instructions and tenants are refused (400); binary upload (`POST .../data`) is not provided.
+- An empty start body is accepted.
+
 ## OpenAPI schemas
 
 `dev/wf/openapi.clj` generates Malli schemas (`resources/openapi/camunda-7.24.malli.edn`) from `resources/openapi/camunda-7.24.json`. Regenerate with `(wf.openapi/write!)`; `openapi_test.clj` fails if the file is stale.

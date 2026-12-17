@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="boundary-sub" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:subProcess id="sp">
+      <bpmn:startEvent id="sstart"/>
+      <bpmn:parallelGateway id="sfork"/>
+      <bpmn:userTask id="inner"/>
+      <bpmn:intermediateCatchEvent id="isig"><bpmn:signalEventDefinition signalRef="S"/></bpmn:intermediateCatchEvent>
+      <bpmn:endEvent id="send1"/><bpmn:endEvent id="send2"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="sstart" targetRef="sfork"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="sfork" targetRef="inner"/>
+      <bpmn:sequenceFlow id="sf3" sourceRef="sfork" targetRef="isig"/>
+      <bpmn:sequenceFlow id="sf4" sourceRef="inner" targetRef="send1"/>
+      <bpmn:sequenceFlow id="sf5" sourceRef="isig" targetRef="send2"/>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="bm" attachedToRef="sp"><bpmn:messageEventDefinition messageRef="M"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="bc" cancelActivity="false" attachedToRef="sp"><bpmn:conditionalEventDefinition><bpmn:condition>${alert}</bpmn:condition></bpmn:conditionalEventDefinition></bpmn:boundaryEvent>
+    <bpmn:userTask id="after"/><bpmn:userTask id="cleanup"/><bpmn:userTask id="alerted"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="sp"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sp" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="bm" targetRef="cleanup"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="bc" targetRef="alerted"/>
+    <bpmn:sequenceFlow id="e1" sourceRef="cleanup" targetRef="end"/>
+    <bpmn:sequenceFlow id="e2" sourceRef="alerted" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:message id="M" name="cancel"/><bpmn:signal id="S" name="inner-go"/>
+</bpmn:definitions>

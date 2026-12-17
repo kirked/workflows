@@ -1,0 +1,383 @@
+;; Inclusive gateway fixtures (IMPL phase 2 exit). Each case runs one model through a scenario.
+;;
+;; :camunda-confirmed true marks cases recorded against Camunda 7.24.0 CE (differential.inclusive;
+;; test/differential/recorded/inclusive-report.md): Camunda's path equals :path, or the case is a
+;; documented :divergence whose :note Camunda confirmed. :failing true (none now) marks an engine
+;; defect: our engine disagrees with Camunda, :camunda holds Camunda's path (a multiset, history
+;; order is unreliable), and the unit suite skips the case. :confidence is the author's estimate of the
+;; Camunda behaviour (:high :medium :low). :divergence names a place where the engine knowingly
+;; differs (expression failures become incidents, D5.3) and the Camunda behaviour is described in
+;; :note.
+;;
+;; Scenario steps: [:start vars] [:complete element-id vars?] [:fire-timer element-id]
+;; [:correlate name] [:tokens [element-id ...]] (sorted ids of all live tokens, parked joins and
+;; boundary tokens included) [:status :active|:completed] [:incident element-id].
+;; :path is the multiset of steps started, whatever their order (concurrent branches have no
+;; fixed order). Variables are plain values; absent ones are not set.
+{:cases
+ [{:id :basic-all
+   :model "inc-01-basic" :confidence :high :camunda-confirmed true
+   :note "all conditions true: join waits for the three tokens"
+   :scenario [[:start {"ca" true "cb" true "cc" true}]
+              [:tokens ["a" "b" "c"]]
+              [:complete "b"] [:tokens ["a" "c" "join"]]
+              [:complete "a"] [:tokens ["c" "join"]]
+              [:complete "c"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "c" "join" "after" "end"]}
+
+  {:id :basic-subset
+   :model "inc-01-basic" :confidence :high :camunda-confirmed true
+   :note "an unselected branch is not waited for"
+   :scenario [[:start {"ca" true "cb" true "cc" false}]
+              [:tokens ["a" "b"]]
+              [:complete "a"] [:tokens ["b" "join"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "join" "after" "end"]}
+
+  {:id :basic-single
+   :model "inc-01-basic" :confidence :high :camunda-confirmed true
+   :note "one selected branch: the join fires on the first arrival"
+   :scenario [[:start {"ca" false "cb" true "cc" false}]
+              [:tokens ["b"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "b" "join" "after" "end"]}
+
+  {:id :basic-no-condition-true
+   :model "inc-01-basic" :confidence :low :camunda-confirmed true :divergence :incident
+   :note "no condition true and no default: Camunda throws 'No outgoing sequence flow ... could be selected' and the start call fails with nothing persisted; the engine raises an incident at the fork"
+   :scenario [[:start {"ca" false "cb" false "cc" false}]
+              [:incident "fork"] [:status :active] [:tokens ["fork"]]]
+   :path ["start" "fork"]}
+
+  {:id :default-used
+   :model "inc-02-default" :confidence :high :camunda-confirmed true
+   :note "no condition true: the default flow is taken"
+   :scenario [[:start {"ca" false "cb" false}]
+              [:tokens ["d"]]
+              [:complete "d"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "d" "join" "after" "end"]}
+
+  {:id :default-skipped
+   :model "inc-02-default" :confidence :high :camunda-confirmed true
+   :note "a condition is true: the default flow is not taken"
+   :scenario [[:start {"ca" true "cb" false}]
+              [:tokens ["a"]]
+              [:complete "a"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "join" "after" "end"]}
+
+  {:id :default-skipped-both
+   :model "inc-02-default" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" true "cb" true}]
+              [:tokens ["a" "b"]]
+              [:complete "b"] [:complete "a"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "join" "after" "end"]}
+
+  {:id :branch-ends-elsewhere
+   :model "inc-03-branch-ends" :confidence :high :camunda-confirmed true
+   :note "token c can never reach the join, so it is not waited for; the run ends when c does"
+   :scenario [[:start {}]
+              [:tokens ["a" "b" "c"]]
+              [:complete "a"] [:tokens ["b" "c" "join"]]
+              [:complete "b"] [:tokens ["after" "c"]]
+              [:complete "c"] [:tokens ["after"]] [:status :active]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "c" "join" "after" "end" "endc"]}
+
+  {:id :branch-ends-elsewhere-first
+   :model "inc-03-branch-ends" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "c"] [:tokens ["a" "b"]]
+              [:complete "b"] [:tokens ["a" "join"]]
+              [:complete "a"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "c" "join" "after" "end" "endc"]}
+
+  {:id :late-branch
+   :model "inc-04-late-branch" :confidence :high :camunda-confirmed true
+   :note "b still has a step to go before the join, so the join keeps waiting after a arrives"
+   :scenario [[:start {}]
+              [:complete "b"] [:tokens ["a" "x"]]
+              [:complete "a"] [:tokens ["join" "x"]]
+              [:complete "x"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "x" "join" "after" "end"]}
+
+  {:id :late-branch-arrives-last
+   :model "inc-04-late-branch" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "b"] [:complete "x"] [:tokens ["a" "join"]]
+              [:complete "a"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "x" "join" "after" "end"]}
+
+  {:id :join-conditions-true-at-fire
+   :model "inc-05-join-conditions" :confidence :medium :camunda-confirmed true
+   :note "conditions on the join's outgoing flows are evaluated when the join fires, with the variables of the last arrival"
+   :scenario [[:start {}]
+              [:complete "a" {"go" false}] [:tokens ["b" "join"]]
+              [:complete "b" {"go" true}] [:tokens ["after1"]]
+              [:complete "after1"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "join" "after1" "end"]}
+
+  {:id :join-conditions-false-default
+   :model "inc-05-join-conditions" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "a" {"go" true}]
+              [:complete "b" {"go" false}] [:tokens ["after2"]]
+              [:complete "after2"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "join" "after2" "end"]}
+
+  {:id :join-conditions-false-no-default
+   :model "inc-05b-join-nodefault" :confidence :low :camunda-confirmed true :divergence :incident
+   :note "join with no outgoing condition true and no default: Camunda throws when b completes and rolls that completion back (b stays waiting); the engine records the arrival and raises an incident at the join"
+   :scenario [[:start {"go" false}]
+              [:complete "a"] [:complete "b"]
+              [:incident "join"] [:status :active] [:tokens ["join"]]]
+   :path ["start" "fork" "a" "b" "join"]}
+
+  {:id :two-flows-both
+   :model "inc-06-two-flows" :confidence :medium :camunda-confirmed true
+   :note "two flows from the fork straight into the join: one join, not two"
+   :scenario [[:start {"ca" true "cb" true}]
+              [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "join" "after" "end"]}
+
+  {:id :two-flows-one
+   :model "inc-06-two-flows" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" false "cb" true}]
+              [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "join" "after" "end"]}
+
+  {:id :loop-second-round-narrower
+   :model "inc-07-loop" :confidence :high :camunda-confirmed true
+   :note "second round selects only b; the join fires on b alone and holds no state from round one"
+   :scenario [[:start {"ca" true "cb" true "repeat" true}]
+              [:tokens ["a" "b"]]
+              [:complete "a"] [:complete "b"] [:tokens ["check"]]
+              [:complete "check" {"ca" false}] [:tokens ["b"]]
+              [:complete "b"] [:tokens ["check"]]
+              [:complete "check" {"repeat" false}] [:status :completed]]
+   :path ["start" "entry" "fork" "a" "b" "join" "check" "again" "entry" "fork" "b" "join" "check" "again" "end"]}
+
+  {:id :loop-both-rounds-full
+   :model "inc-07-loop" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" true "cb" true "repeat" true}]
+              [:complete "b"] [:complete "a"] [:complete "check"] [:tokens ["a" "b"]]
+              [:complete "a"] [:tokens ["b" "join"]]
+              [:complete "b"] [:complete "check" {"repeat" false}] [:status :completed]]
+   :path ["start" "entry" "fork" "a" "b" "join" "check" "again" "entry" "fork" "a" "b" "join" "check" "again" "end"]}
+
+  {:id :revisit-after-pass
+   :model "inc-08-revisit" :confidence :medium :camunda-confirmed true
+   :note "the join fired once with both arrivals; a later token comes back to it alone (via the loop) and fires at once, nothing else can reach the join"
+   :scenario [[:start {}]
+              [:tokens ["u1" "u2"]]
+              [:complete "u1"] [:tokens ["j" "u2"]]
+              [:complete "u2"] [:tokens ["u3"]]
+              [:complete "u3" {"again" true}] [:tokens ["u2"]]
+              [:complete "u2"] [:tokens ["u3"]]
+              [:complete "u3" {"again" false}] [:status :completed]]
+   :path ["start" "p" "u1" "u2" "j" "u3" "x" "u2" "j" "u3" "x" "end"]}
+
+  {:id :revisit-other-order
+   :model "inc-08-revisit" :confidence :medium :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "u2"] [:tokens ["j" "u1"]]
+              [:complete "u1"] [:tokens ["u3"]]
+              [:complete "u3" {"again" false}] [:status :completed]]
+   :path ["start" "p" "u1" "u2" "j" "u3" "x" "end"]}
+
+  {:id :nested-all
+   :model "inc-09-nested" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" true "cb" true "c1" true "c2" true}]
+              [:tokens ["a1" "a2" "b"]]
+              [:complete "b"] [:tokens ["a1" "a2" "j1"]]
+              [:complete "a1"] [:tokens ["a2" "j1" "j2"]]
+              [:complete "a2"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "f1" "f2" "a1" "a2" "b" "j2" "j1" "after" "end"]}
+
+  {:id :nested-inner-first
+   :model "inc-09-nested" :confidence :high :camunda-confirmed true
+   :note "inner join fires and arrives at the outer join, which waits for b"
+   :scenario [[:start {"ca" true "cb" true "c1" true "c2" true}]
+              [:complete "a1"] [:complete "a2"] [:tokens ["b" "j1"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "f1" "f2" "a1" "a2" "b" "j2" "j1" "after" "end"]}
+
+  {:id :nested-inner-single
+   :model "inc-09-nested" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" true "cb" true "c1" true "c2" false}]
+              [:tokens ["a1" "b"]]
+              [:complete "a1"] [:tokens ["b" "j1"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "f1" "f2" "a1" "b" "j2" "j1" "after" "end"]}
+
+  {:id :nested-outer-single
+   :model "inc-09-nested" :confidence :high :camunda-confirmed true
+   :note "outer takes only the inner pair: the outer join has one arrival"
+   :scenario [[:start {"ca" true "cb" false "c1" true "c2" true}]
+              [:tokens ["a1" "a2"]]
+              [:complete "a2"] [:complete "a1"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "f1" "f2" "a1" "a2" "j2" "j1" "after" "end"]}
+
+  {:id :nested-outer-other-only
+   :model "inc-09-nested" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" false "cb" true "c1" true "c2" true}]
+              [:tokens ["b"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "f1" "b" "j1" "after" "end"]}
+
+  {:id :subprocess-branch
+   :model "inc-10-subprocess" :confidence :medium :camunda-confirmed true
+   :note "a token inside a subprocess counts as the subprocess token, which can reach the join; risk: confirm how Camunda treats executions below a scope execution"
+   :scenario [[:start {}]
+              [:tokens ["a" "sp" "su"]]
+              [:complete "a"] [:tokens ["join" "sp" "su"]]
+              [:complete "su"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "sp" "sstart" "su" "send" "join" "after" "end"]}
+
+  {:id :boundary-fires
+   :model "inc-11-boundary" :confidence :medium :camunda-confirmed true
+   :note "the interrupting timer boundary of a leads to the join; the join waits for it while a is open"
+   :scenario [[:start {}]
+              [:tokens ["a" "b" "bt"]]
+              [:complete "b"] [:tokens ["a" "bt" "join"]]
+              [:fire-timer "bt"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "bt" "join" "after" "end"]}
+
+  {:id :boundary-not-fired
+   :model "inc-11-boundary" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "a"] [:tokens ["b" "join"]]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "bt" "join" "after" "end"]}
+
+  {:id :catch-branch
+   :model "inc-12-catch" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:tokens ["a" "m"]]
+              [:complete "a"] [:tokens ["join" "m"]]
+              [:correlate "go"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "m" "join" "after" "end"]}
+
+  {:id :chained-joins
+   :model "inc-13-chain" :confidence :medium :camunda-confirmed true
+   :note "j2 is parked while a and b can still reach it through j1 and d; parked joins do not block each other"
+   :scenario [[:start {}]
+              [:tokens ["a" "b" "c"]]
+              [:complete "c"] [:tokens ["a" "b" "j2"]]
+              [:complete "a"] [:tokens ["b" "j1" "j2"]]
+              [:complete "b"] [:tokens ["d" "j2"]]
+              [:complete "d"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "fork" "a" "b" "c" "j1" "d" "j2" "after" "end"]}
+
+  {:id :exclusive-split-inclusive-merge
+   :model "inc-14-xor-merge" :confidence :high :camunda-confirmed true
+   :note "only one token ever arrives at the two-flow join: it fires at once"
+   :scenario [[:start {"c1" true}]
+              [:tokens ["a"]]
+              [:complete "a"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "x" "a" "join" "after" "end"]}
+
+  {:id :exclusive-split-default-branch
+   :model "inc-14-xor-merge" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"c1" false}]
+              [:complete "b"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "x" "b" "join" "after" "end"]}
+
+  {:id :parallel-fork
+   :model "inc-15-par-fork" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "a"] [:complete "b"] [:tokens ["c" "join"]]
+              [:complete "c"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "p" "a" "b" "c" "join" "after" "end"]}
+
+  {:id :join-forks-both
+   :model "inc-16-join-fork" :confidence :high :camunda-confirmed true
+   :note "the join also forks by condition"
+   :scenario [[:start {"cx" true "cy" true}]
+              [:complete "a"] [:complete "b"] [:tokens ["x" "y"]]
+              [:complete "x"] [:complete "y"] [:status :completed]]
+   :path ["start" "p" "a" "b" "join" "x" "y" "end" "end"]}
+
+  {:id :join-forks-one
+   :model "inc-16-join-fork" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"cx" true "cy" false}]
+              [:complete "a"] [:complete "b"] [:tokens ["x"]]
+              [:complete "x"] [:status :completed]]
+   :path ["start" "p" "a" "b" "join" "x" "end"]}
+
+  {:id :join-forks-default
+   :model "inc-16-join-fork" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"cx" false "cy" false}]
+              [:complete "a"] [:complete "b"] [:tokens ["z"]]
+              [:complete "z"] [:status :completed]]
+   :path ["start" "p" "a" "b" "join" "z" "end"]}
+
+  {:id :sequential-pairs
+   :model "inc-17-sequence" :confidence :high :camunda-confirmed true
+   :scenario [[:start {"ca" true "cb" false "cc" true "cd" true}]
+              [:tokens ["a"]]
+              [:complete "a"] [:tokens ["c" "d"]]
+              [:complete "d"] [:tokens ["c" "j2"]]
+              [:complete "c"] [:status :completed]]
+   :path ["start" "f1" "a" "j1" "f2" "c" "d" "j2" "end"]}
+
+  {:id :terminate-after-join
+   :model "inc-18-terminate" :confidence :high :camunda-confirmed true
+   :note "b ends at a terminate event so it cannot reach the join; the join fires on a, then b terminates the scope and cancels after"
+   :scenario [[:start {}]
+              [:complete "a"] [:tokens ["after" "b"]]
+              [:complete "b"] [:status :completed] [:tokens []]]
+   :path ["start" "fork" "a" "b" "join" "after" "t"]}
+
+  {:id :terminate-first
+   :model "inc-18-terminate" :confidence :high :camunda-confirmed true
+   :scenario [[:start {}]
+              [:complete "b"] [:status :completed] [:tokens []]]
+   :path ["start" "fork" "a" "b" "t"]}
+
+  {:id :two-forks-one-join
+   :model "inc-19-two-forks" :confidence :medium :camunda-confirmed true
+   :note "four tokens from two forks arrive at one join: it fires once, after the last"
+   :scenario [[:start {}]
+              [:tokens ["a" "b" "c" "d"]]
+              [:complete "a"] [:complete "b"] [:tokens ["c" "d" "join"]]
+              [:complete "c"] [:tokens ["d" "join"]]
+              [:complete "d"] [:tokens ["after"]]
+              [:complete "after"] [:status :completed]]
+   :path ["start" "p" "f1" "f2" "a" "b" "c" "d" "join" "after" "end"]}
+
+  {:id :late-token-reaches-fork
+   :model "inc-20-late-token" :confidence :medium :camunda-confirmed true
+   :note "a and b meet the join's incoming flow count while t2 can still reach it; Camunda fires at once without a reachability check, then fires again for the second a and b"
+   :camunda ["start" "p" "b" "e" "t2" "e" "fork" "join" "a" "chk" "fork" "a" "end" "join" "b" "join" "join" "chk" "end"]
+   :camunda-note "Camunda fires a join once waiting tokens equal its incoming flow count, without checking reachability: it fires after the first a and b while t2 is open, then again for the second pair (two chk, two end)"
+   :scenario [[:start {"ca" true "cb" true}]
+              [:tokens ["a" "b" "t2"]]
+              [:complete "a"] [:complete "b"] [:tokens ["chk" "t2"]]
+              [:complete "chk"] [:complete "t2"] [:tokens ["a" "b"]]
+              [:complete "a"] [:complete "b"] [:tokens ["chk"]]
+              [:complete "chk"] [:status :completed]]
+   :path ["start" "p" "e" "fork" "a" "b" "t2" "e" "fork" "a" "b" "join" "join" "chk" "chk" "end" "end"]}]}

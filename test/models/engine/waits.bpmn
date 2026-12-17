@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="waits" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:userTask id="ut" name="Approve"/>
+    <bpmn:receiveTask id="rt" messageRef="M"/>
+    <bpmn:intermediateCatchEvent id="timer"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="msg"><bpmn:messageEventDefinition messageRef="M"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="sig"><bpmn:signalEventDefinition signalRef="S"/></bpmn:intermediateCatchEvent>
+    <bpmn:manualTask id="man"/>
+    <bpmn:task id="undef"/>
+    <bpmn:serviceTask id="svc" camunda:type="external" camunda:topic="charge"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="ut"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="ut" targetRef="rt"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="rt" targetRef="timer"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="timer" targetRef="msg"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="msg" targetRef="sig"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="sig" targetRef="man"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="man" targetRef="undef"/>
+    <bpmn:sequenceFlow id="f8" sourceRef="undef" targetRef="svc"/>
+    <bpmn:sequenceFlow id="f9" sourceRef="svc" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:message id="M" name="order-paid"/><bpmn:signal id="S" name="go"/>
+</bpmn:definitions>

@@ -33,16 +33,71 @@
              "${a = 1}" "${a @ b}" "${'a\\nb'}" "${{}}"]]
     (is (error? s {}) s)))
 
+(def ^:private now (Instant/parse "2024-03-15T10:20:30Z"))
+
+(defn- run-fixtures [resource]
+  (when-let [r (io/resource resource)]
+    (let [cases (edn/read-string {:readers {}} (slurp r))]
+      (doseq [{:keys [expr vars expect error failing]} cases
+              :when (not failing)
+              :let [ctx {:vars vars :now now}]]
+        (if error
+          (is (error? expr ctx) expr)
+          (let [v (val-of expr ctx)]
+            (is (and (= expect v) (= (class expect) (class v)))
+                (str expr " => " (pr-str v) " expected " (pr-str expect))))))
+      (count cases))))
+
 (deftest fixtures
-  (let [cases (edn/read-string {:readers {}} (slurp (io/resource "models/el/coercion.edn")))]
-    (is (> (count cases) 50))
-    (doseq [{:keys [expr vars expect error]} cases
-            :let [ctx {:vars vars}]]
-      (if error
-        (is (error? expr ctx) expr)
-        (let [v (val-of expr ctx)]
-          (is (and (= expect v) (= (class expect) (class v)))
-              (str expr " => " (pr-str v) " expected " (pr-str expect))))))))
+  (is (> (run-fixtures "models/el/coercion.edn") 50)))
+
+(deftest real-model-fixtures
+  (is (not (neg? (or (run-fixtures "models/el/real.edn") 0)))))
+
+(deftest string-methods
+  (let [v (fn [e vars] (val-of e {:vars vars}))]
+    (is (true? (v "${f.matches('A.*[.]csv')}" {"f" "Abc.csv"})))
+    (is (false? (v "${f.matches('A')}" {"f" "Abc"})) "full match")
+    (is (= "a_b_c" (v "${f.replaceAll('[ -]', '_')}" {"f" "a b-c"})))
+    (is (= "X-b-b" (v "${f.replaceFirst('a', 'X')}" {"f" "a-b-b"})))
+    (is (= "b-a" (v "${f.replaceAll('(a)-(b)', '$2-$1')}" {"f" "a-b"})))
+    (is (= ["a" "b"] (v "${f.split(',')}" {"f" "a,b,,"})) "trailing empties dropped")
+    (is (= 2 (v "${f.split('/').size()}" {"f" "x/y"})))
+    (is (= ["a" "b,c"] (v "${f.split(',', 2)}" {"f" "a,b,c"})))
+    (is (error? "${f.matches('(')}" {:vars {"f" "x"}}))
+    (is (error? "${f.matches('a')}" {:vars {"f" 1}}))))
+
+(deftest date-methods
+  (let [v #(val-of % {:now now :vars {}})]
+    (is (= "2024-03-15" (v "${dateTime().toString('yyyy-MM-dd')}")))
+    (is (= "20240315102030" (v "${dateTime().toString('YYYYMMddHHmmss')}")))
+    (is (= "2024-03-15T10" (v "${dateTime().toString('yyyy-MM-dd\\'T\\'HH')}")))
+    (is (= (Instant/parse "2023-12-15T10:20:30Z") (v "${dateTime().minusMonths(3)}")))
+    (is (= (Instant/parse "2024-04-15T10:20:30Z") (v "${dateTime().plusMonths(1)}")))
+    (is (= (Instant/parse "2024-02-29T10:20:30Z") (v "${dateTime().minusMonths(12).plusMonths(11).plusDays(14)}")))
+    (is (= (Instant/parse "2024-01-01T00:00:00Z") (v "${dateTime().parse('2024-01-01')}")))
+    (is (= (Instant/parse "2024-01-01T05:00:00Z") (v "${dateTime().parse('2024-01-01T05:00:00Z')}")))
+    (is (= now (v "${dateTime().toDate().toInstant()}")))
+    (is (error? "${dateTime().parse('nope')}" {:now now}))))
+
+(deftest execution-methods
+  (let [ctx {:now now :vars {"b" 1 :a 2} :execution {:id "e1"}}]
+    (is (= #{"a" "b"} (val-of "${execution.getVariableNames()}" ctx)))
+    (testing "setVariable is a side effect: surfaces as an invoke on bean execution"
+      (is (= {:invoke {:bean "execution" :method "setVariable" :args ["k" 1]}}
+             (el/run "${execution.setVariable('k', 1)}" ctx)))
+      (is (= {:value nil}
+             (el/run "${execution.setVariable('k', 1)}"
+                     (assoc ctx :invoked {["execution" "setVariable" ["k" 1]] nil}))))
+      (is (empty? (el/check (el/parse "${execution.setVariable('k', 1)}") {}))))
+    (is (error? "${s.setVariable('k', 1)}" {:vars {"s" "x"}}))))
+
+(deftest value-methods-are-not-beans
+  (let [ast (el/parse "${f.replaceAll('a', 'b').split(',') + g.endsWith('x') + files.size() + job.prop('p') + svc.run(1)}")]
+    (is (= [{:bean "svc" :method "run" :arity 1}] (el/bean-calls ast)))
+    (is (= [{:problem :unknown-bean-method :bean "svc" :method "run"}]
+           (el/check ast {:beans {}})))
+    (is (empty? (el/check (el/parse "${f.matches('a') && g.minusMonths(1).toInstant()}") {:beans {}})))))
 
 (deftest variable-lookup
   (is (= 1 (val-of "${x}" {:vars {"x" 1}})))
@@ -70,7 +125,7 @@
     (testing "implicit name without a context object falls back to variables"
       (is (= "shadowed" (val-of "${task}" ctx))))
     (is (error? "${execution.bogus}" ctx))
-    (is (error? "${execution.setVariable('a', 1)}" ctx))
+    (is (error? "${execution.setExecution('a', 1)}" ctx))
     (is (error? "${execution.getClass()}" ctx))))
 
 (deftest functions

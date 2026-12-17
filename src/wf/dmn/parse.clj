@@ -12,6 +12,7 @@
 (def ^:private dmn-nss
   {"http://www.omg.org/spec/DMN/20151101/dmn.xml"   "1.1"
    "http://www.omg.org/spec/DMN/20151101/dmn11.xsd" "1.1"
+   "http://www.omg.org/spec/DMN/20151101/dmn.xsd"   "1.1"
    "http://www.omg.org/spec/DMN/20180521/MODEL/"    "1.2"
    "http://www.omg.org/spec/DMN/20191111/MODEL/"    "1.3"
    "https://www.omg.org/spec/DMN/20191111/MODEL/"   "1.3"})

@@ -1,0 +1,240 @@
+(ns wf.http.commands
+  "POST /api/commands (DESIGN 8.4). `requests` are the request schemas; engine commands are built
+  from them and checked against wf.schema.command. Later phases add their commands here."
+  (:require [malli.core :as m]
+            [malli.error :as me]
+            [wf.http.format :as fmt]
+            [wf.id :as id]
+            [wf.query.coerce :as coerce]
+            [wf.schema.command :as schema]
+            [wf.schema.value :as v]
+            [wf.service.command :as cmd]
+            [wf.service.correlate :as correlate]
+            [wf.service.definition :as definition]
+            [wf.service.deploy :as deploy]
+            [wf.service.signal :as signal])
+  (:import (java.util Base64 Date UUID)))
+
+;;; Schemas
+
+(def ^:private Definition
+  [:and
+   [:map {:closed true}
+    [:id {:optional true} :uuid]
+    [:key {:optional true} :string]
+    [:version {:optional true} [:int {:min 1}]]]
+   [:fn {:error/message "needs :id or :key"} #(boolean (or (:id %) (:key %)))]])
+
+(def ^:private Vars [:map-of :string v/Value])
+
+(defn- request [t & fields]
+  [t (into [:map {:closed true} [:command [:= t]]] fields)])
+
+(def requests
+  (into
+   [:multi {:dispatch :command}]
+   [(request :run/start
+             [:definition Definition]
+             [:business-key {:optional true} [:maybe :string]]
+             [:start-element {:optional true} :string]
+             [:variables {:optional true} Vars])
+    (request :run/cancel [:run-id :uuid] [:reason {:optional true} :string])
+    (request :run/suspend [:run-id :uuid])
+    (request :run/activate [:run-id :uuid])
+    (request :variables/set
+             [:run-id :uuid]
+             [:scope {:optional true} :uuid]
+             [:local? {:optional true} :boolean]
+             [:variables {:optional true} Vars]
+             [:remove {:optional true} [:vector :string]])
+    (request :message/correlate
+             [:name :string]
+             [:business-key {:optional true} :string]
+             [:run-id {:optional true} :uuid]
+             [:correlation-keys {:optional true} Vars]
+             [:local-keys {:optional true} Vars]
+             [:variables {:optional true} Vars]
+             [:all? {:optional true} :boolean])
+    (request :signal/deliver
+             [:name :string]
+             [:step-id {:optional true} :uuid]
+             [:variables {:optional true} Vars])
+    (request :conditions/evaluate
+             [:variables {:optional true} Vars]
+             [:business-key {:optional true} :string]
+             [:definition {:optional true} Definition])
+    (request :definition/suspend [:definition Definition] [:include-instances? {:optional true} :boolean])
+    (request :definition/activate [:definition Definition] [:include-instances? {:optional true} :boolean])
+    (request :definition/delete [:definition Definition] [:cascade? {:optional true} :boolean])
+    (request :deployment/delete [:deployment-id :uuid] [:cascade? {:optional true} :boolean])]))
+
+(def types (mapv first (drop 2 requests)))
+
+(def ^:private valid-request? (m/validator requests))
+
+;;; Input coercion
+
+(def ^:private value-keys
+  #{:type :value :raw :format :class :filename :mime :ref :size :encoding})
+
+(defn- uuid-in [x]
+  (if (string? x) (or (parse-uuid x) x) x))
+
+(defn- kw-in [x] (if (string? x) (keyword x) x))
+
+(defn- keywords [m] (update-keys m kw-in))
+
+(defn- typed-form
+  "x as a typed value map when it is written as one, else nil."
+  [x]
+  (when (map? x)
+    (let [t (keywords x)
+          type (kw-in (:type t))]
+      (when (and (some #{type} v/types)
+                 (every? value-keys (keys t))
+                 (or (contains? t :value) (#{:null :file :object} type)))
+        (assoc t :type type)))))
+
+(defn- coerce-typed [{:keys [type value] :as t}]
+  (case type
+    :null (assoc t :value nil)
+    :date (assoc t :value (or (coerce/->instant value) value))
+    :bytes (cond-> t (string? value)
+                   (assoc :value (try (.decode (Base64/getDecoder) ^String value)
+                                      (catch IllegalArgumentException _ value))))
+    :double (cond-> t (number? value) (assoc :value (double value)))
+    (:short :integer :long) (cond-> t (int? value) (assoc :value (long value)))
+    :file (update t :ref uuid-in)
+    t))
+
+(defn- value-in
+  "Typed value from a typed or a plain one."
+  [x]
+  (cond
+    (typed-form x) (coerce-typed (typed-form x))
+    (nil? x) {:type :null :value nil}
+    (string? x) {:type :string :value x}
+    (boolean? x) {:type :boolean :value x}
+    (integer? x) (cond (<= Integer/MIN_VALUE x Integer/MAX_VALUE) {:type :integer :value (long x)}
+                       (<= Long/MIN_VALUE x Long/MAX_VALUE) {:type :long :value (long x)}
+                       :else x)
+    (number? x) {:type :double :value (double x)}
+    (or (inst? x) (instance? Date x)) {:type :date :value (coerce/->instant x)}
+    (or (map? x) (vector? x)) {:type :json :value x}
+    :else x))
+
+(defn- vars-in [m]
+  (if (map? m)
+    (into {} (map (fn [[k x]] [(if (keyword? k) (subs (str k) 1) k) (value-in x)])) m)
+    m))
+
+(def ^:private coercions
+  {:command kw-in
+   :run-id uuid-in :step-id uuid-in :scope uuid-in :deployment-id uuid-in
+   :definition #(if (map? %)
+                  (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in)))
+                  %)
+   :variables vars-in :correlation-keys vars-in :local-keys vars-in})
+
+(defn parse
+  "Validated request from decoded EDN or JSON."
+  [body]
+  (when-not (map? body) (fmt/fail 400 :command/invalid "A command is a map"))
+  (let [c (reduce (fn [c [k f]] (if (contains? c k) (update c k f) c)) (keywords body) coercions)]
+    (when-not (some #{(:command c)} types)
+      (fmt/fail 400 :command/unknown (str "Unknown command " (pr-str (:command c)))
+                {:command [(str "one of " types)]}))
+    (when-not (valid-request? c)
+      (fmt/fail 400 :command/invalid "Invalid command" (me/humanize (m/explain requests c))))
+    c))
+
+;;; Execution
+
+(defn- definitions-of
+  "Definition rows for a reference; a key alone means every version, latest first."
+  [{:keys [definitions]} {i :id k :key n :version :as ref}]
+  (let [rows (cond->> (if i
+                        (some-> (definition/get-definition definitions (str i)) vector)
+                        (definition/versions definitions k))
+               k (filter #(= k (:model-key %)))
+               n (filter #(= n (:version %))))]
+    (when (empty? rows)
+      (fmt/fail 404 :definition/not-found (str "No such definition: " (pr-str ref))))
+    (vec rows)))
+
+(defn- engine! [{:keys [command]} run-id c actor]
+  (let [c (cond-> c actor (assoc :actor actor))]
+    (when-not (schema/valid? c)
+      (fmt/fail 400 :command/invalid "Invalid command" (schema/explain c)))
+    (let [r (cmd/execute! command run-id c)]
+      {:op-id (:op-id r) :run {:run-id (:run-id r) :status (:run/status (:state r))}})))
+
+(defn- result [r]
+  (-> r
+      (dissoc :variables :key :version :ended?)
+      (cond-> (contains? r :ended?) (assoc :ended (:ended? r)))))
+
+(defmulti ^:private perform (fn [_ c _] (:command c)))
+
+(defmethod perform :run/start [svc {:keys [definition business-key start-element variables]} actor]
+  (let [{:keys [definition-id suspended text]} (first (definitions-of svc definition))]
+    (when suspended
+      (fmt/fail 409 :definition/suspended (str "Definition " text " is suspended")))
+    (engine! svc nil (cond-> {:type :run/start :definition-id definition-id}
+                       business-key (assoc :business-key business-key)
+                       start-element (assoc :start-element start-element)
+                       (seq variables) (assoc :variables variables))
+             actor)))
+
+(defmethod perform :run/cancel [svc {:keys [run-id reason]} actor]
+  (engine! svc run-id (cond-> {:type :run/cancel} reason (assoc :reason reason)) actor))
+
+(defmethod perform :run/suspend [svc {:keys [run-id]} actor]
+  (engine! svc run-id {:type :run/suspend} actor))
+
+(defmethod perform :run/activate [svc {:keys [run-id]} actor]
+  (engine! svc run-id {:type :run/activate} actor))
+
+(defmethod perform :variables/set [svc {:keys [run-id scope local? variables] rm :remove} actor]
+  (engine! svc run-id (cond-> {:type :variables/set :variables (or variables {})}
+                        scope (assoc :scope scope)
+                        local? (assoc :local? true)
+                        (seq rm) (assoc :remove rm))
+           actor))
+
+(defmethod perform :message/correlate [{:keys [correlate]} {:keys [run-id] :as c} _]
+  {:results (mapv result (:results (correlate/correlate!
+                                    correlate
+                                    (cond-> (dissoc c :command)
+                                      run-id (assoc :run-id-text (str run-id))))))})
+
+(defmethod perform :signal/deliver [{:keys [correlate]} {n :name :keys [step-id variables]} _]
+  {:results (mapv result (signal/signal! correlate {:name n :variables variables
+                                                    :execution-id (some-> ^UUID step-id id/uuid->text)}))})
+
+(defmethod perform :conditions/evaluate [{:keys [correlate] :as svc} {:keys [variables business-key] d :definition} _]
+  (let [row (when d (first (definitions-of svc d)))]
+    {:results (mapv result (signal/evaluate-conditions!
+                            correlate {:variables (or variables {}) :business-key business-key
+                                       :definition-id (:definition-id row)
+                                       :definition-text (:text row)}))}))
+
+(defn- suspend! [{:keys [definitions] :as svc} c suspended? actor]
+  {:definitions (definition/set-suspended! definitions (definitions-of svc (:definition c)) suspended?
+                                           {:include-instances? (:include-instances? c) :actor actor})})
+
+(defmethod perform :definition/suspend [svc c actor] (suspend! svc c true actor))
+(defmethod perform :definition/activate [svc c actor] (suspend! svc c false actor))
+
+(defmethod perform :definition/delete [{:keys [definitions] :as svc} c actor]
+  {:definitions (definition/delete! definitions (definitions-of svc (:definition c))
+                                    {:cascade? (:cascade? c) :actor actor})})
+
+(defmethod perform :deployment/delete [{:keys [deploy]} {:keys [deployment-id cascade?]} actor]
+  (let [r (deploy/delete! deploy deployment-id {:cascade? cascade? :actor actor})]
+    {:op-id (:op-id r) :deployment-id deployment-id}))
+
+(defn execute!
+  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy services."
+  [svc c actor]
+  (perform svc c actor))

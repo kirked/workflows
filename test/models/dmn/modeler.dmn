@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xsd" id="m" name="Modeler" namespace="urn:m">
+  <decision id="plan" name="Plan">
+    <decisionTable hitPolicy="UNIQUE">
+      <input id="i"><inputExpression id="ie" expressionLanguage="juel"><text>${fileName}</text></inputExpression></input>
+      <output id="o" name="plan"/>
+      <rule id="r1">
+        <inputEntry id="e1" expressionLanguage="juel"><text>${cellValue.matches('A.*')}</text></inputEntry>
+        <outputEntry id="e2"><text>"alpha"</text></outputEntry>
+      </rule>
+      <rule id="r2">
+        <inputEntry id="e3"><text>"B"</text></inputEntry>
+        <outputEntry id="e4"><text>"beta"</text></outputEntry>
+      </rule>
+      <rule id="r3">
+        <inputEntry id="e5" expressionLanguage="juel"><text>${planSvc.known(cellValue)}</text></inputEntry>
+        <outputEntry id="e6" expressionLanguage="juel"><text>${planSvc.title(cellValue)}</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>

@@ -129,3 +129,17 @@
       (is (some? (call (parse s))) s))
     (doseq [s ["abs(-1)" "date and time(\"2026-01-01T00:00:00\")" "x.y + 1"]]
       (is (nil? (call (parse s))) s))))
+
+(deftest phase1-defects
+  (let [r (run "" "phase1-defects.bpmn")]
+    (testing "multi-instance sub-process and no-op scripts"
+      (is (not-any? #(= :unsupported/unknown-element (:code %)) (:errors r)))
+      (is (has? r :warnings :script/noop "noop"))
+      (is (has? r :warnings :script/noop "blank"))
+      (is (has? r :errors :unsupported/non-feel-script "real"))
+      (is (not (has? r :errors :unsupported/non-feel-script "noop"))))
+    (testing "exclusive gateway with all-bare flows is an error; one bare flow is a warning"
+      (is (has? r :errors :gateway/no-conditions "g2"))
+      (is (not-any? #(= :gateway/missing-condition (:code %)) (filter #(= "bare2" (:process %)) (:warnings r))))
+      (is (has? r :warnings :gateway/missing-condition "c2"))
+      (is (not (has? r :errors :gateway/no-conditions "g4"))))))

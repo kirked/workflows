@@ -1,0 +1,93 @@
+(ns wf.store.events
+  "Event log access for the command service: transaction id, root lock, stream load and insert.
+  Stored events are plain maps with the header keys wf.audit.chain hashes, plus :data (decoded),
+  :data-json, :data-salt, :data-hash, :prev-hash, :hash, :event-id and :period."
+  (:require [wf.codec :as codec]
+            [wf.store.dialect :as dialect]
+            [wf.store.sql :as sql])
+  (:import (java.sql Date Timestamp)
+           (java.time Instant LocalDate OffsetDateTime ZoneOffset)
+           (java.util.concurrent.locks ReentrantReadWriteLock)))
+
+(set! *warn-on-reflection* true)
+
+(def ^:private statements (memoize sql/load-statements))
+
+(defn store
+  "Statement map and kind for the dialect."
+  [kind]
+  {:kind kind :stmts (statements kind)})
+
+;; H2 only: commands hold the read side for their whole transaction; a sealer takes the write side
+;; to know that no command is mid-flight (the stand-in for txid_current ordering, DESIGN 6.5).
+(defonce commit-lock (ReentrantReadWriteLock.))
+
+(defn call-with-commit-lock
+  "Calls (f). On the single-node dialect, under the shared side of `commit-lock`."
+  [{:keys [kind]} f]
+  (if (dialect/single-node? kind)
+    (let [l (.readLock ^ReentrantReadWriteLock commit-lock)]
+      (.lock l)
+      (try (f) (finally (.unlock l))))
+    (f)))
+
+(defn- ->instant ^Instant [t]
+  (cond (nil? t) nil
+        (instance? Instant t) t
+        (instance? Timestamp t) (.toInstant ^Timestamp t)
+        (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
+        :else (throw (ex-info "unexpected timestamp class" {:class (class t)}))))
+
+(defn- ->date ^LocalDate [d]
+  (if (instance? Date d) (.toLocalDate ^Date d) d))
+
+(defn- ->odt [^Instant t] (some-> t (.atOffset ZoneOffset/UTC)))
+
+(defn- kw->text ^String [k] (subs (str k) 1))
+
+(defn txid!
+  "Transaction id (nil on H2). Call before drawing any event id."
+  [{:keys [stmts]} tx]
+  (:txid (sql/call stmts :txid tx {})))
+
+(defn find-run
+  "{:run-id :open :period :root-id} of the run's row, open first, or nil."
+  [{:keys [stmts]} tx run-id]
+  (when-let [r (sql/call stmts :find-run tx {:run-id run-id})]
+    {:run-id (:run_id r) :open (:open r) :period (->date (:period r)) :root-id (:root_id r)}))
+
+(defn lock-root!
+  "Locks the open row of the root run; {:run-id :period} or nil when no open row exists."
+  [{:keys [stmts]} tx root-id]
+  (when-let [r (sql/call stmts :lock-run tx {:run-id root-id})]
+    {:run-id (:run_id r) :period (->date (:period r))}))
+
+(defn- row->event [r]
+  (let [type (keyword (:type r))
+        text (:data r)]
+    (cond-> {:stream/kind (keyword (:stream_kind r)) :stream/id (:stream_id r) :seq (:seq r)
+             :root-id (:root_id r) :subject-id (:subject_id r) :tenant-id (:tenant_id r)
+             :type type :version (long (:version r))
+             :at (->instant (:at r)) :recorded-at (->instant (:recorded_at r))
+             :actor (:actor r) :op-id (:op_id r) :period (->date (:period r))
+             :event-id (:event_id r)
+             :data-json text :data-salt (:data_salt r) :data-hash (:data_hash r)
+             :prev-hash (:prev_hash r) :hash (:hash r)}
+      text (assoc :data (codec/decode-data type (:version r) text :json)))))
+
+(defn stream-events
+  "Events of one stream in seq order, decoded and upgraded."
+  [{:keys [stmts]} tx period stream-id]
+  (mapv row->event (sql/call stmts :stream-events tx {:period period :stream-id stream-id})))
+
+(defn insert-event!
+  "Inserts one chained event (see wf.audit.chain/chain-event); returns it with :event-id and :period."
+  [{:keys [stmts]} tx period e]
+  (let [r (sql/call stmts :insert-event tx
+                    {:period period :stream-kind (kw->text (:stream/kind e)) :stream-id (:stream/id e)
+                     :seq (:seq e) :root-id (:root-id e) :subject-id (:subject-id e)
+                     :tenant-id (:tenant-id e) :type (kw->text (:type e)) :version (:version e)
+                     :at (->odt (:at e)) :recorded-at (->odt (:recorded-at e)) :actor (:actor e)
+                     :op-id (:op-id e) :data (:data-json e) :data-salt (:data-salt e)
+                     :data-hash (:data-hash e) :prev-hash (:prev-hash e) :hash (:hash e)})]
+    (assoc e :event-id (:event_id r) :period period)))

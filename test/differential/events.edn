@@ -1,0 +1,147 @@
+;; Message, signal, condition and event subscription scenarios; format as in scenarios.edn.
+;; Runs are started by message so that only these endpoints are needed.
+[{:id :message-correlation
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-ev-msg"}
+                       :files [["a" "ev-msg.bpmn" "test/differential/models/ev-msg.bpmn"]]}
+           :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
+           :save {:dep [:body "id"]}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-nope"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-nope" :all true}}
+          {:method :post :path "/engine-rest/message" :body {}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-nope" :tenantId "t" :withoutTenantId true}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-nope" :variablesInResultEnabled true}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg-start" :businessKey "d1" :resultEnabled true}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg-start" :businessKey "d2"
+                  :processVariables {:cust {:value "Z" :type "String"}}}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg-start" :businessKey "d3" :resultEnabled true
+                  :variablesInResultEnabled true :processVariables {:n {:value 7}}}}
+          {:method :get :path "/engine-rest/event-subscription"
+           :query {:eventName "diff-ev-msg" :sortBy "created" :sortOrder "asc"}}
+          {:method :get :path "/engine-rest/event-subscription/count" :query {:eventName "diff-ev-msg"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ev-msg"}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :businessKey "none"}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :correlationKeys {:cust {:value "Y" :type "String"}}}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :correlationKeys {:cust {:value "Z" :type "String"}}
+                  :processVariables {:w {:value 3}} :resultEnabled true :variablesInResultEnabled true}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :processVariables {:v {:value "x" :type "Integer"}}}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :processVariables {:v {:value 1 :type "Bogus"}}}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :processVariables {:v {:value {:a 1} :type "Json"}}}}
+          {:method :post :path "/engine-rest/message"
+           :body {:messageName "diff-ev-msg" :all true :resultEnabled true}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ev-msg"}}
+          {:method :delete :path "/engine-rest/deployment/${dep}" :query {:cascade "true"}}]}
+
+ {:id :signal
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-ev-sig"}
+                       :files [["a" "ev-sig.bpmn" "test/differential/models/ev-sig.bpmn"]]}
+           :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
+           :save {:dep [:body "id"]}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ev-sig-start"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ev-sig-start"}}
+          {:method :get :path "/engine-rest/event-subscription"
+           :query {:eventName "diff-ev-sig" :sortBy "created" :sortOrder "asc"}
+           :save {:exec [:body 0 "executionId"]}}
+          {:method :post :path "/engine-rest/signal" :body {}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-nobody"}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-ev-sig" :executionId "abc"}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-other" :executionId "${exec}"}}
+          {:method :post :path "/engine-rest/signal"
+           :body {:name "diff-ev-sig" :executionId "abc" :tenantId "t"}}
+          {:method :post :path "/engine-rest/signal"
+           :body {:name "diff-ev-sig" :variables {:v {:value "x" :type "Integer"}}}}
+          {:method :post :path "/engine-rest/signal"
+           :body {:name "diff-ev-sig" :variables {:v {:value 1 :type "Bogus"}}}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-ev-sig" :executionId "${exec}"}}
+          {:method :get :path "/engine-rest/event-subscription/count" :query {:eventName "diff-ev-sig"}}
+          {:method :post :path "/engine-rest/signal"
+           :body {:name "diff-ev-sig" :variables {:q {:value 1}}}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ev-sig"}}
+          {:method :delete :path "/engine-rest/deployment/${dep}" :query {:cascade "true"}}]}
+
+ {:id :condition
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-ev-cond"}
+                       :files [["a" "ev-cond.bpmn" "test/differential/models/ev-cond.bpmn"]]}
+           :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
+           :save {:dep [:body "id"]}}
+          {:method :post :path "/engine-rest/condition" :body {}}
+          {:method :post :path "/engine-rest/condition" :body {:variables {:diffAmount {:value 5}}}}
+          {:method :post :path "/engine-rest/condition" :body {:variables {:other {:value 50}}}}
+          {:method :post :path "/engine-rest/condition"
+           :body {:variables {:diffAmount {:value 50}} :businessKey "ck"}}
+          {:method :post :path "/engine-rest/condition"
+           :body {:variables {:diffAmount {:value "abc"}}} :ignore [[:body "message"]]}
+          {:method :post :path "/engine-rest/condition" :body {:processDefinitionId "nope"}}
+          {:method :post :path "/engine-rest/condition" :body {:tenantId "t" :withoutTenantId true}}
+          {:method :delete :path "/engine-rest/deployment/${dep}" :query {:cascade "true"}}]}
+
+ {:id :start-subscriptions
+  :steps [{:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-ev-start"}
+                       :files [["a" "ev-start.bpmn" "test/differential/models/ev-start.bpmn"]]}
+           :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
+           :save {:v1 [:body "id"]}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg-2"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig-2"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg"}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/process-instance/count" :query {:processDefinitionKey "diffEv-start"}}
+          {:method :put :path "/engine-rest/process-definition/key/diffEv-start/suspended" :body {:suspended true}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg-2"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig-2"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg" :all true :resultEnabled true}}
+          {:method :post :path "/engine-rest/signal" :body {:name "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/process-instance/count" :query {:processDefinitionKey "diffEv-start"}}
+          {:method :put :path "/engine-rest/process-definition/key/diffEv-start/suspended" :body {:suspended false}}
+          {:method :post :path "/engine-rest/deployment/create"
+           :multipart {:fields {:deployment-name "diff-ev-start"}
+                       :files [["a" "ev-start.bpmn" "test/differential/models/ev-start-v2.bpmn"]]}
+           :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
+           :save {:v2 [:body "id"]}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg-2"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig-2"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg-2"}}
+          {:method :delete :path "/engine-rest/deployment/${v2}" :query {:cascade "true"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg-2"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig-2"}}
+          {:method :post :path "/engine-rest/message" :body {:messageName "diff-ss-msg"}}
+          {:method :delete :path "/engine-rest/deployment/${v1}" :query {:cascade "true"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-msg-2"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventName "diff-ss-sig-2"}}]}
+
+ {:id :event-subscription-queries
+  :steps [{:method :get :path "/engine-rest/event-subscription" :query {:sortBy "foo" :sortOrder "asc"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:sortBy "created" :sortOrder "up"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:sortBy "created"}}
+          {:method :get :path "/engine-rest/event-subscription/count" :query {:sortBy "created"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:firstResult "x"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:withoutTenantId "abc"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:maxResults "-1"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:eventType "bogus"}}
+          {:method :get :path "/engine-rest/event-subscription" :query {:executionId "nope"}}
+          {:method :get :path "/engine-rest/event-subscription/count" :query {:eventName "diff-nope"}}]}]

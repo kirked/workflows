@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="boundary-task" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:userTask id="work"/>
+    <bpmn:userTask id="done"/>
+    <bpmn:boundaryEvent id="bt" attachedToRef="work"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="bm" cancelActivity="false" attachedToRef="work"><bpmn:messageEventDefinition messageRef="M"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="bs" attachedToRef="work"><bpmn:signalEventDefinition signalRef="S"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="bc" cancelActivity="false" attachedToRef="work"><bpmn:timerEventDefinition><bpmn:timeCycle>R3/PT10M</bpmn:timeCycle></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:userTask id="late"/><bpmn:userTask id="notify"/><bpmn:userTask id="aborted"/><bpmn:userTask id="remind"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="work"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="work" targetRef="done"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="done" targetRef="end"/>
+    <bpmn:sequenceFlow id="b1" sourceRef="bt" targetRef="late"/>
+    <bpmn:sequenceFlow id="b2" sourceRef="bm" targetRef="notify"/>
+    <bpmn:sequenceFlow id="b3" sourceRef="bs" targetRef="aborted"/>
+    <bpmn:sequenceFlow id="b4" sourceRef="bc" targetRef="remind"/>
+    <bpmn:sequenceFlow id="e1" sourceRef="late" targetRef="end"/>
+    <bpmn:sequenceFlow id="e2" sourceRef="notify" targetRef="end"/>
+    <bpmn:sequenceFlow id="e3" sourceRef="aborted" targetRef="end"/>
+    <bpmn:sequenceFlow id="e4" sourceRef="remind" targetRef="end"/>
+  </bpmn:process>
+  <bpmn:message id="M" name="ping"/><bpmn:signal id="S" name="abort"/>
+</bpmn:definitions>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="inc-20-late-token" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:parallelGateway id="p"/>
+    <bpmn:userTask id="t2"/>
+    <bpmn:exclusiveGateway id="e"/>
+    <bpmn:inclusiveGateway id="fork"/>
+    <bpmn:userTask id="a"/>
+    <bpmn:userTask id="b"/>
+    <bpmn:inclusiveGateway id="join"/>
+    <bpmn:userTask id="chk"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="s" sourceRef="start" targetRef="p"/>
+    <bpmn:sequenceFlow id="p1" sourceRef="p" targetRef="e"/>
+    <bpmn:sequenceFlow id="p2" sourceRef="p" targetRef="t2"/>
+    <bpmn:sequenceFlow id="t2e" sourceRef="t2" targetRef="e"/>
+    <bpmn:sequenceFlow id="ef" sourceRef="e" targetRef="fork"/>
+    <bpmn:sequenceFlow id="fa" sourceRef="fork" targetRef="a"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${ca}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="fb" sourceRef="fork" targetRef="b"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${cb}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="ja" sourceRef="a" targetRef="join"/>
+    <bpmn:sequenceFlow id="jb" sourceRef="b" targetRef="join"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="join" targetRef="chk"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="chk" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

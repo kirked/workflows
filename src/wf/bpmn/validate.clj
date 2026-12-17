@@ -103,7 +103,10 @@
     (coll? x) (mapcat exprs x)))
 
 (defn- check-script [owner s]
-  (when (= :feel (:language s))
+  (cond
+    (:noop? s)
+    [(warn :script/noop owner (str "script has no format and no code (no-op) in " (at owner)))]
+    (= :feel (:language s))
     (cond
       (:text s) (check-feel owner (:text s))
       (:resource s) [(warn :script/resource-unchecked owner
@@ -220,12 +223,17 @@
           finding
           (case (:type g)
             (:exclusive-gateway :inclusive-gateway)
-            (concat
-             (when (empty? out) [(warn :gateway/no-outgoing g (str label " has no outgoing flow"))])
-             (when (> (count out) 1)
-               (for [f out :when (and (nil? (:condition f)) (not= (:id f) (:default g)))]
-                 (warn :gateway/missing-condition f
-                       (str label ": outgoing flow " (at f) " has no condition and is not the default")))))
+            (let [all-bare? (and (= :exclusive-gateway (:type g)) (> (count out) 1) (nil? (:default g))
+                                 (every? #(nil? (:condition %)) out))]
+              (concat
+               (when (empty? out) [(warn :gateway/no-outgoing g (str label " has no outgoing flow"))])
+               (when all-bare?
+                 [(err :gateway/no-conditions g
+                       (str label " has " (count out) " outgoing flows without conditions and no default"))])
+               (when (and (> (count out) 1) (not all-bare?))
+                 (for [f out :when (and (nil? (:condition f)) (not= (:id f) (:default g)))]
+                   (warn :gateway/missing-condition f
+                         (str label ": outgoing flow " (at f) " has no condition and is not the default"))))))
             :parallel-gateway
             (concat
              (when (empty? out) [(warn :gateway/no-outgoing g (str label " has no outgoing flow"))])

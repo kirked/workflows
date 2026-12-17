@@ -104,8 +104,10 @@
   (let [n 1000]
     (with-server [port adapter {:concurrency-limit (+ n 100)}]
       (let [c      (client)
-            parked (doall (for [_ (range n)]
-                            (.sendAsync c (req port "/wait?ms=2000") (HttpResponse$BodyHandlers/ofString))))
+            ;; Ramp connects: a burst overflows the OS listen backlog (macOS caps it at 128).
+            parked (doall (for [i (range n)]
+                            (do (when (and (pos? i) (zero? (mod i 50))) (Thread/sleep 50))
+                                (.sendAsync c (req port "/wait?ms=2000") (HttpResponse$BodyHandlers/ofString)))))
             t0     (System/nanoTime)]
         (Thread/sleep 500)
         (is (= [200 "pong"] (take 2 (get-str (client) port "/ping"))))

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="inc-09-nested" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:inclusiveGateway id="f1"/>
+    <bpmn:inclusiveGateway id="f2"/>
+    <bpmn:userTask id="a1"/>
+    <bpmn:userTask id="a2"/>
+    <bpmn:userTask id="b"/>
+    <bpmn:inclusiveGateway id="j2"/>
+    <bpmn:inclusiveGateway id="j1"/>
+    <bpmn:userTask id="after"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="s" sourceRef="start" targetRef="f1"/>
+    <bpmn:sequenceFlow id="fA" sourceRef="f1" targetRef="f2"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${ca}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="fB" sourceRef="f1" targetRef="b"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${cb}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="fa1" sourceRef="f2" targetRef="a1"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${c1}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="fa2" sourceRef="f2" targetRef="a2"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${c2}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="x1" sourceRef="a1" targetRef="j2"/>
+    <bpmn:sequenceFlow id="x2" sourceRef="a2" targetRef="j2"/>
+    <bpmn:sequenceFlow id="x3" sourceRef="j2" targetRef="j1"/>
+    <bpmn:sequenceFlow id="x4" sourceRef="b" targetRef="j1"/>
+    <bpmn:sequenceFlow id="x5" sourceRef="j1" targetRef="after"/>
+    <bpmn:sequenceFlow id="x6" sourceRef="after" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -11,7 +11,7 @@
 (defn- kinds [ms k] (set (map :kind (get ms k))))
 
 (deftest all-fixtures-validate
-  (doseq [n ["discount.dmn" "policies.dmn" "languages.dmn" "broken.dmn"]]
+  (doseq [n ["discount.dmn" "policies.dmn" "languages.dmn" "broken.dmn" "modeler.dmn"]]
     (testing n (is (nil? (schema/explain (load-model n)))))))
 
 (deftest discount
@@ -77,3 +77,13 @@
                         (p/parse (.getBytes "<definitions xmlns=\"urn:x\"/>"))))
   (is (= :dtd (:reason (ex-data (try (p/parse (.getBytes "<!DOCTYPE a><a/>"))
                                      (catch clojure.lang.ExceptionInfo e e)))))))
+
+(deftest modeler-namespace
+  (let [m (load-model "modeler.dmn")
+        t (get-in m [:decisions "plan" :table])]
+    (is (= "1.1" (:dmn/version m)))
+    (is (empty? (:errors m)))
+    (is (empty? (:unsupported m)))
+    (is (= :unique (:hit-policy t)))
+    (is (= 3 (count (:rules t))))
+    (is (= :juel (-> t :rules first :inputs first :lang)))))

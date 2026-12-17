@@ -68,8 +68,16 @@
          (cond-> {:kind kind :id (some-> node (attr "id")) :loc (:loc node)}
            detail (assoc :detail detail))))
 
-(defn- script-lang! [ctx node lang]
-  (when-not (= :feel (lang-kw lang))
+(defn- noop-script?
+  "No scriptFormat and nothing but blank lines and comments: Camunda deploys it and nothing runs."
+  [lang body]
+  (and (str/blank? lang)
+       (str/blank? (-> (or body "")
+                       (str/replace #"(?s)/\*.*?\*/" "")
+                       (str/replace #"(?m)//.*$" "")))))
+
+(defn- script-lang! [ctx node lang body]
+  (when-not (or (= :feel (lang-kw lang)) (noop-script? lang body))
     (note! ctx :non-feel-script node (str "script language: " (or lang "none")))))
 
 ;;; extension elements
@@ -88,8 +96,9 @@
 (defn- script-node [ctx n]
   (let [lang (attr n "scriptFormat")
         resource (attr n "resource")]
-    (script-lang! ctx n lang)
+    (script-lang! ctx n lang (text n))
     (cond-> {:kind :script :language (lang-kw lang) :format lang}
+      (noop-script? lang (text n)) (assoc :noop? true)
       (text n) (assoc :text (text n))
       resource (assoc :resource resource))))
 
@@ -112,7 +121,7 @@
     (ckid p "script")
     (let [s (ckid p "script")
           lang (attr s "scriptFormat")]
-      (script-lang! ctx s lang)
+      (script-lang! ctx s lang (text s))
       (if-let [r (attr s "resource")]
         [:el/raw (lang-kw lang) (str "resource:" r)]
         [:el/raw (lang-kw lang) (or (text s) "")]))
@@ -309,7 +318,8 @@
   #{"documentation" "extensionElements" "laneSet" "dataObject" "dataObjectReference"
     "dataStoreReference" "textAnnotation" "association" "group" "auditing" "monitoring"
     "property" "resourceRole" "ioSpecification" "dataInputAssociation"
-    "dataOutputAssociation" "incoming" "outgoing" "category" "categoryValue"})
+    "dataOutputAssociation" "incoming" "outgoing" "category" "categoryValue"
+    "multiInstanceLoopCharacteristics" "standardLoopCharacteristics"})
 
 (declare parse-scope!)
 
@@ -381,8 +391,9 @@
             :script-task
             (let [lang (attr n "scriptFormat")
                   sn (bkid n "script")]
-              (script-lang! ctx n lang)
+              (script-lang! ctx n lang (text sn))
               (assoc e :impl (cond-> {:kind :script :language (lang-kw lang) :format lang}
+                               (and (noop-script? lang (text sn)) (not (cattr n "resource"))) (assoc :noop? true)
                                (text sn) (assoc :text (text sn))
                                (cattr n "resource") (assoc :resource (cattr n "resource")))))
             :user-task (cond-> e (user-props n) (assoc :user (user-props n)))
