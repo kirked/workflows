@@ -278,10 +278,13 @@ VALUES (:subscription-id, :kind, :name, :definition-id, :process-step-id, :creat
 DELETE FROM wf.subscriptions WHERE definition_id = :definition-id AND run_id IS NULL
 
 -- :name insert-decision :! :n
-INSERT INTO wf.decisions (period, decision_id, run_id, root_id, definition_id, stream_id, seq,
-                          user_id, evaluated_at)
-VALUES (:period, :decision-id, :run-id, :root-id, :definition-id, :stream-id, :seq,
-        :user-id, :evaluated-at)
+INSERT INTO wf.decisions (period, decision_id, parent_id, run_id, root_id, definition_id,
+                          step_id, process_step_id, stream_id, seq, user_id, evaluated_at)
+VALUES (:period, :decision-id, :parent-id, :run-id, :root-id, :definition-id,
+        :step-id, :process-step-id, :stream-id, :seq, :user-id, :evaluated-at)
+
+-- :name set-definition-time-to-live :! :n
+UPDATE wf.definitions SET time_to_live = :time-to-live WHERE definition_id = :definition-id
 
 -- :name delete-decisions-by-seqs :! :n
 DELETE FROM wf.decisions WHERE stream_id = :stream-id AND seq IN (:v*:seqs)

@@ -95,17 +95,18 @@
     (is (empty? (codec/embedded-values (hdr :variable/set {:name "x" :scope id1 :value val}))))
     (is (empty? (codec/embedded-values
                  (hdr :decision/evaluated {:decision-key "d" :definition-id id1
-                                           :inputs {"a" val} :outputs [{"b" val}]}))))
+                                           :inputs [{:id "a" :value val}]
+                                           :outputs [{:name "b" :value val}]}))))
     (testing "flags a value outside its home"
       (is (= [[:data :value]]
              (codec/embedded-values (hdr :variable/removed {:name "x" :scope id1 :value val}))))
       (is (= [[:data :extra :x]]
              (codec/embedded-values (hdr :variable/set {:name "x" :scope id1 :value val
                                                         :extra {:x val}}))))
-      (is (= [[:data :matched-rules 0]]
+      (is (= [[:data :extra 0]]
              (codec/embedded-values (hdr :decision/evaluated {:decision-key "d" :definition-id id1
-                                                              :inputs {} :outputs []
-                                                              :matched-rules [val]}))))
+                                                              :inputs [] :outputs []
+                                                              :extra [val]}))))
       (is (= :step/started (:type (codec/check-no-embedded-values
                                    (hdr :step/started {:step-id id1 :process-step "p" :scope id1
                                                        :v val}))))))))

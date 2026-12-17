@@ -219,6 +219,10 @@
    :deployment {:read [(on :deployment :read "dp.deployment_id")]}
    :process-definition
    {:read [(on :process-definition :read "d.model_key" :type :text)]}
+   :decision-definition
+   {:read [(on :decision-definition :read "d.model_key" :type :text)]}
+   :decision-requirements-definition
+   {:read [(on :decision-requirements-definition :read "d.model_key" :type :text)]}
    :definition
    {:read (vec (for [[kind resource] [["process" :process-definition]
                                       ["decision" :decision-definition]

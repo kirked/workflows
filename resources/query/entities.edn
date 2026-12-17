@@ -142,6 +142,89 @@
           "versionTag" :version-tag "tenantId" :tenant-id}
   :order [[:model-key :asc] [:version :asc] [:definition-id :asc]]}
 
+ :decision-definition
+ {:extends [:_tenant-filters]
+  :from "wf.definitions d"
+  :pk ["d.definition_id"]
+  :where ["d.kind = 'decision'" "NOT d.hidden"]
+  :columns {:definition-id {:expr "d.definition_id" :type :uuid :camel "id"}
+            :model-key {:expr "d.model_key" :type :text :camel "key"}
+            :category {:expr "d.category" :type :text}
+            :name {:expr "d.name" :type :text}
+            :version {:expr "d.version" :type :int}
+            :version-tag {:expr "d.version_tag" :type :text}
+            :deployment-id {:expr "d.deployment_id" :type :uuid}
+            :time-to-live {:expr "d.time_to_live" :type :text :camel "historyTimeToLive"}
+            :requirements-id {:expr "d.parent_id" :type :uuid :camel "decisionRequirementsDefinitionId"}
+            :requirements-key {:expr "p.model_key" :type :text :join "p"
+                               :camel "decisionRequirementsDefinitionKey"}
+            :requirements-version {:expr "p.version" :type :int :join "p"}
+            :resource {:expr "f.name" :type :text :join "f"}
+            :created-at {:expr "dp.created_at" :type :instant :join "dp" :hidden true}}
+  :joins [{:alias "dp" :sql "JOIN wf.deployments dp ON dp.deployment_id = d.deployment_id"}
+          {:alias "f" :sql "LEFT JOIN wf.files f ON f.file_id = d.file_id AND f.period = DATE '1970-01-01'"}
+          {:alias "p" :sql "LEFT JOIN wf.definitions p ON p.definition_id = d.parent_id"}]
+  :filters {"decisionDefinitionId" {:column :definition-id :op :eq}
+            "decisionDefinitionIdIn" {:column :definition-id :op :in}
+            "name" {:column :name :op :eq}
+            "nameLike" {:column :name :op :like}
+            "deploymentId" {:column :deployment-id :op :eq}
+            "deployedAfter" {:column :created-at :op :gt}
+            "deployedAt" {:column :created-at :op :eq}
+            "key" {:column :model-key :op :eq}
+            "keyLike" {:column :model-key :op :like}
+            "category" {:column :category :op :eq}
+            "categoryLike" {:column :category :op :like}
+            "version" {:column :version :op :eq}
+            "versionTag" {:column :version-tag :op :eq}
+            "versionTagLike" {:column :version-tag :op :like}
+            "resourceName" {:column :resource :op :eq}
+            "resourceNameLike" {:column :resource :op :like}
+            "decisionRequirementsDefinitionId" {:column :requirements-id :op :eq}
+            "decisionRequirementsDefinitionKey" {:column :requirements-key :op :eq}
+            "withoutDecisionRequirementsDefinition" {:kind :raw :sql "d.parent_id IS NULL"}
+            "latestVersion"
+            {:kind :raw
+             :sql "d.version = (SELECT MAX(l.version) FROM wf.definitions l WHERE l.kind = d.kind AND l.model_key = d.model_key AND l.tenant_id IS NOT DISTINCT FROM d.tenant_id AND NOT l.hidden)"}
+            "includeDecisionDefinitionsWithoutTenantId" {:kind :ignore}}
+  :sorts {"category" :category "key" :model-key "id" :definition-id "name" :name
+          "version" :version "deploymentId" :deployment-id "deployTime" :created-at
+          "versionTag" :version-tag "tenantId" :model-key}
+  :order [[:model-key :asc] [:version :asc] [:definition-id :asc]]}
+
+ :decision-requirements-definition
+ {:extends [:_tenant-filters]
+  :from "wf.definitions d"
+  :pk ["d.definition_id"]
+  :where ["d.kind = 'requirements'" "NOT d.hidden"]
+  :columns {:definition-id {:expr "d.definition_id" :type :uuid :camel "id"}
+            :model-key {:expr "d.model_key" :type :text :camel "key"}
+            :category {:expr "d.category" :type :text}
+            :name {:expr "d.name" :type :text}
+            :version {:expr "d.version" :type :int}
+            :deployment-id {:expr "d.deployment_id" :type :uuid}
+            :resource {:expr "f.name" :type :text :join "f"}}
+  :joins [{:alias "f" :sql "LEFT JOIN wf.files f ON f.file_id = d.file_id AND f.period = DATE '1970-01-01'"}]
+  :filters {"decisionRequirementsDefinitionId" {:column :definition-id :op :eq}
+            "decisionRequirementsDefinitionIdIn" {:column :definition-id :op :in}
+            "name" {:column :name :op :eq}
+            "nameLike" {:column :name :op :like}
+            "deploymentId" {:column :deployment-id :op :eq}
+            "key" {:column :model-key :op :eq}
+            "keyLike" {:column :model-key :op :like}
+            "category" {:column :category :op :eq}
+            "categoryLike" {:column :category :op :like}
+            "version" {:column :version :op :eq}
+            "resourceName" {:column :resource :op :eq}
+            "resourceNameLike" {:column :resource :op :like}
+            "latestVersion"
+            {:kind :raw
+             :sql "d.version = (SELECT MAX(l.version) FROM wf.definitions l WHERE l.kind = d.kind AND l.model_key = d.model_key AND l.tenant_id IS NOT DISTINCT FROM d.tenant_id AND NOT l.hidden)"}
+            "includeDecisionRequirementsDefinitionsWithoutTenantId" {:kind :ignore}}
+  :sorts {"category" :category "key" :model-key "id" :definition-id "name" :name
+          "version" :version "deploymentId" :deployment-id "tenantId" :model-key}
+  :order [[:model-key :asc] [:version :asc] [:definition-id :asc]]}
+
  :process-instance
  {:extends [:_tenant-filters]
   :from "wf.runs r"

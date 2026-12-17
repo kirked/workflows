@@ -31,8 +31,8 @@
   (.getBytes
    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\" xmlns:camunda=\"http://camunda.org/schema/1.0/dmn\" id=\"graph\" name=\"Graph\" namespace=\"urn:g\">
-  <decision id=\"a\" name=\"A\" camunda:historyTimeToLive=\"P30D\"><literalExpression><text>1</text></literalExpression></decision>
-  <decision id=\"b\" name=\"B\"><literalExpression><text>2</text></literalExpression></decision>
+  <decision id=\"a\" name=\"A\" camunda:historyTimeToLive=\"P30D\"><variable name=\"a\"/><literalExpression><text>1</text></literalExpression></decision>
+  <decision id=\"b\" name=\"B\"><variable name=\"b\"/><literalExpression><text>2</text></literalExpression></decision>
 </definitions>" "UTF-8"))
 
 (defn- service-ds

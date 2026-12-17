@@ -69,6 +69,51 @@
 (defn- on-definition [command]
   (by-definition (fn [_ _ d] (authz/check! command {:definition-key (:model-key d)}))))
 
+;;; Decisions
+
+(defn- on-decision
+  "Policy for a \"decision\" or \"requirements\" definition. By key, one the caller may not read
+  is missing; `command`, when given, is checked too, and is all that the id form needs."
+  [kind command]
+  (let [[read-command noun] ({"decision" [:decision-definition/read "decision definition"]
+                              "requirements" [:decision-requirements/read
+                                              "decision requirements definition"]}
+                             kind)]
+    (fn [{:keys [definitions]} req]
+      (let [k (path req :key)
+            d (if k
+                (definition/latest-of definitions kind k)
+                (definition/get-of definitions kind (path req :id)))]
+        (when d
+          (let [ids {:definition-key (:model-key d)}]
+            (if (and k (not (authz/permitted? read-command ids)))
+              (not-found "RestException" (str "No matching " noun " with key: " k " and no tenant-id") nil)
+              (authz/check! (or command read-command) ids))))))))
+
+(def ^:private decisions
+  (into
+   {}
+   (mapcat (fn [[base kind]]
+             (let [seen {:get (on-decision kind nil)}]
+               (concat
+                [[base {:get :filtered}]
+                 [(str base "/count") {:get :filtered}]]
+                (for [root ["/key/{key}" "/{id}"], suffix ["" "/xml" "/diagram"]]
+                  [(str base root suffix) seen])
+                ;; always 404 or 400
+                (for [suffix ["" "/xml" "/diagram"]]
+                  [(str base "/key/{key}/tenant-id/{tenant}" suffix) {:get :authenticated}])))))
+   [["/decision-definition" "decision"] ["/decision-requirements-definition" "requirements"]]))
+
+(def ^:private decision-actions
+  (into {}
+        (for [[suffix method command] [["/evaluate" :post :decision/evaluate]
+                                       ["/history-time-to-live" :put :decision-definition/update]]
+              [root policy] [["/key/{key}" (on-decision "decision" command)]
+                             ["/{id}" (on-decision "decision" command)]
+                             ["/key/{key}/tenant-id/{tenant}" :authenticated]]]
+          [(str "/decision-definition" root suffix) {method policy}])))
+
 ;;; Runs and executions
 
 (defn- execution-of [{:keys [instances]} req]
@@ -170,6 +215,8 @@
 (def ^:private compatible
   (merge
    tenant-definition
+   decisions
+   decision-actions
    (variables "/process-instance/{id}/variables")
    (variables "/execution/{id}/localVariables")
    {"/version" {:get :authenticated}

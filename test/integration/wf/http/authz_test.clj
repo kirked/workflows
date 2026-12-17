@@ -24,6 +24,13 @@
 (def ^:private roles {\A "wf-admin" \O "wf-operator" \D "wf-deployer"
                       \W "wf-worker" \U "wf-user" \V "wf-viewer"})
 
+(def ^:private decisions
+  (str "<definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\" id=\"authz-g\""
+       " name=\"g\" namespace=\"t\"><decision id=\"authz-d\" name=\"d\">"
+       "<variable name=\"d\"/><literalExpression><text>1</text></literalExpression></decision>"
+       "<decision id=\"authz-e\" name=\"e\"><variable name=\"e\"/><literalExpression><text>2</text></literalExpression>"
+       "</decision></definitions>"))
+
 (def ^:private group-map (zipmap (vals roles) (vals roles)))
 
 (def ^:private models
@@ -157,7 +164,8 @@
 (defn- rule! [env] (get (POST env "/engine-rest/authorization/create" (rule-body env)) "id"))
 
 (defn- shared! [env]
-  (let [d (deploy! env (for [[n xml] models] [(str n ".bpmn") xml]))
+  (let [d (deploy! env (concat [["authz.dmn" decisions]]
+                                (for [[n xml] models] [(str n ".bpmn") xml])))
         pd (get-in (GET env "/engine-rest/process-definition" "key=diffInst") [0 "id"])
         pi (instance! env)
         var-id (->> (GET env "/engine-rest/variable-instance" (str "processInstanceIdIn=" pi))
@@ -165,6 +173,9 @@
         [u g] (member! env)
         dep (get d "id")]
     {:dep dep :pd pd :pi pi :var var-id :user u :group g :rule (rule! env)
+     :decision (get-in (GET env "/engine-rest/decision-definition" "key=authz-d") [0 "id"])
+     :requirements (get-in (GET env "/engine-rest/decision-requirements-definition" "key=authz-g")
+                           [0 "id"])
      :resource (get-in (GET env (str "/engine-rest/deployment/" dep "/resources")) [0 "id"])}))
 
 (defn- external!
@@ -261,6 +272,31 @@
        (fn [e _] (req :delete (str "/process-definition/" (:definition (definition! e)))))]
       [[:delete "/process-definition/key/{key}"] admin
        (fn [e _] (req :delete (str "/process-definition/key/" (:key (definition! e)))))]])))
+
+(defn- decision-rows []
+  (concat
+   (for [[base k id-of] [["/decision-definition" "authz-d" :decision]
+                         ["/decision-requirements-definition" "authz-g" :requirements]]
+         row (concat
+              (for [suffix ["" "/count"]]
+                [[:get (str base suffix)] def-read (fn [_ _] (req :get (str base suffix)))])
+              (for [suffix ["" "/xml" "/diagram"], by [:id :key]]
+                [[:get (str base (if (= :id by) "/{id}" "/key/{key}") suffix)] def-read
+                 (fn [_ s] (req :get (str base "/" (if (= :id by) (id-of s) (str "key/" k)) suffix)))
+                 :status-only])
+              (for [suffix ["" "/xml" "/diagram"]]
+                [[:get (str base "/key/{key}/tenant-id/{tenant}" suffix)] ""
+                 (fn [_ _] (req :get (str base "/key/" k "/tenant-id/t" suffix)))
+                 :nothing-there]))]
+     row)
+   (for [[method suffix body] [[:post "/evaluate" {}]
+                               [:put "/history-time-to-live" {:historyTimeToLive 5}]]
+         [template path allowed] [["/{id}" #(:decision %) admin]
+                                  ["/key/{key}" (fn [_] "key/authz-d") admin]
+                                  ["/key/{key}/tenant-id/{tenant}" (fn [_] "key/authz-d/tenant-id/t") ""]]]
+     (cond-> [[method (str "/decision-definition" template suffix)] allowed
+              (fn [_ s] (req method (str "/decision-definition/" (path s) suffix) body))]
+       (= "" allowed) (conj :nothing-there)))))
 
 (defn- tenant-rows []
   (for [[method suffix] [[:get ""] [:delete ""] [:get "/xml"] [:get "/diagram"] [:get "/statistics"]
@@ -447,6 +483,9 @@
     (command "conditions/evaluate" starters (fn [_ _] {:variables {:diffAmount 20}}))
     (command "definition/suspend" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
     (command "definition/activate" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
+    (command "decision/evaluate" admin (fn [_ _] {:definition {:key "authz-d"}}))
+    (command "decision/set-history-time-to-live" admin
+             (fn [_ _] {:definition {:key "authz-d"} :days 5}))
     (command "definition/delete" admin (fn [e _] {:definition {:key (:key (definition! e))}}))
     (command "deployment/delete" admin (fn [e _] {:deployment-id (:deployment (definition! e))}))
     (command "job/set-retries" run-write (fn [e _] {:job-id (:id (job! e false)) :retries 1}))
@@ -569,7 +608,7 @@
      (fn [_ s] {:method :get :uri (str "/api/runs/" (:pi s) "/events")})]]))
 
 (defn- matrix []
-  (vec (concat (definition-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
+  (vec (concat (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
                (command-rows) (native-rows) (external-rows) (job-rows))))
 
 (defn- empty-result? [body]

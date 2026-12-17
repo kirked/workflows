@@ -60,8 +60,8 @@
       (decided! drv :task/assigned {:task-id task :assignee a :action action} task)
       (flush!))
     (decided! drv :decision/evaluated
-              {:decision-key "d1" :definition-id (:definition-id drv) :inputs {"a" (d/->value 1)}
-               :outputs [{"b" (d/->value "x")}]})
+              {:decision-key "d1" :definition-id (:definition-id drv) :inputs [{:id "a" :value (d/->value 1)}]
+               :outputs [{:name "b" :value (d/->value "x")}]})
     (flush!)
     (step! "ut")
     (step! "rt")

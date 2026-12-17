@@ -1,28 +1,34 @@
--- Call activity binding (wf.service.command).
+-- Binding of call activities (wf.service.command) and business rule tasks (wf.service.decision).
 
 -- :name calling-definition :? :1
 SELECT model_key, version, deployment_id FROM wf.definitions WHERE definition_id = :definition-id
 
 -- :name called-latest :? :*
 SELECT definition_id FROM wf.definitions
-WHERE kind = 'process' AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
+WHERE kind = :kind AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
 ORDER BY version DESC
 LIMIT 1
 
 -- :name called-version :? :*
 SELECT definition_id FROM wf.definitions
-WHERE kind = 'process' AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
+WHERE kind = :kind AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
   AND version = :version
 
 -- :name called-version-tag :? :*
 SELECT definition_id FROM wf.definitions
-WHERE kind = 'process' AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
+WHERE kind = :kind AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
   AND version_tag = :version-tag
 
 -- :name called-deployment :? :*
 SELECT definition_id FROM wf.definitions
-WHERE kind = 'process' AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
+WHERE kind = :kind AND model_key = :model-key AND tenant_id IS NULL AND NOT hidden
   AND deployment_id = :deployment-id
+
+-- :name sibling-decisions :? :*
+SELECT s.model_key, s.definition_id
+FROM wf.definitions d
+JOIN wf.definitions s ON s.file_id = d.file_id AND s.deployment_id = d.deployment_id
+WHERE d.definition_id = :definition-id AND s.kind = 'decision'
 
 -- :name signal-runs :? :*
 SELECT DISTINCT run_id FROM wf.subscriptions

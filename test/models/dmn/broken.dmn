@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xml" id="defs-b" name="Broken" namespace="urn:b">
-  <decision id="a" name="A">
+  <decision id="a" name="A"><variable name="a"/>
     <informationRequirement><requiredDecision href="#b"/></informationRequirement>
     <informationRequirement><requiredDecision href="#nope"/></informationRequirement>
     <literalExpression><text>1 +</text></literalExpression>
@@ -17,5 +17,5 @@
       <rule id="r2"><inputEntry id="e3"><text>1</text></inputEntry></rule>
     </decisionTable>
   </decision>
-  <decision id="e" name="E"><literalExpression expressionLanguage="juel"><text>${a +}</text></literalExpression></decision>
+  <decision id="e" name="E"><variable name="e"/><literalExpression expressionLanguage="juel"><text>${a +}</text></literalExpression></decision>
 </definitions>

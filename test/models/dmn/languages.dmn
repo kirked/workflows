@@ -10,7 +10,7 @@
       </rule>
     </decisionTable>
   </decision>
-  <decision id="lit" name="Lit"><literalExpression expressionLanguage="javascript"><text>1</text></literalExpression></decision>
+  <decision id="lit" name="Lit"><variable name="lit"/><literalExpression expressionLanguage="javascript"><text>1</text></literalExpression></decision>
   <decision id="ctx" name="Ctx"><context id="c"/></decision>
   <businessKnowledgeModel id="bkm" name="B"/>
 </definitions>

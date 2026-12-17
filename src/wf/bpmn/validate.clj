@@ -5,6 +5,7 @@
   handler registry is)."
   (:require [clojure.string :as str]
             [wf.bpmn.parse :as parse]
+            [wf.dmn.eval :as dmn-eval]
             [wf.el :as el]
             [wf.lang :as lang]))
 
@@ -501,11 +502,26 @@
       (and (= "version" binding) (not version)) (conj (bad :call/binding "has no calledElementVersion"))
       (and (= "versionTag" binding) (not version-tag)) (conj (bad :call/binding "has no calledElementVersionTag")))))
 
+(defn- decision-findings [e]
+  (let [{:keys [kind binding version version-tag map-decision-result]} (:impl e)
+        bad (fn [code what] (err code e (str (name (:type e)) " " (at e) " " what)))]
+    (when (= :dmn kind)
+      (cond-> []
+        (not (contains? #{nil "latest" "deployment" "version" "versionTag"} binding))
+        (conj (bad :decision/binding (str "has unknown decisionRefBinding " binding)))
+        (and (= "version" binding) (not version))
+        (conj (bad :decision/binding "has no decisionRefVersion"))
+        (and (= "versionTag" binding) (not version-tag))
+        (conj (bad :decision/binding "has no decisionRefVersionTag"))
+        (and map-decision-result (not (dmn-eval/mappers map-decision-result)))
+        (conj (bad :decision/mapper (str "has unknown mapDecisionResult " map-decision-result)))))))
+
 (defn- activity-findings [model]
   (for [e (vals (:elements model))
         finding
         (concat
          (loop-findings e)
+         (decision-findings e)
          (case (:type e)
           (:service-task :send-task :business-rule-task)
           (when (nil? (:impl e))

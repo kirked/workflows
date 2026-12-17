@@ -1,5 +1,5 @@
 (ns wf.service.definition
-  "Process definition operations behind the compatible API (DESIGN 8.1): lookup, resources,
+  "Definition operations behind the compatible API (DESIGN 8.1): lookup, resources,
   suspension and deletion. Reads of lists go through wf.query; this ns holds what changes state
   and the few lookups the command side needs.
 
@@ -9,6 +9,10 @@
   :run/activate through the command service. Starting a suspended definition is refused here.
   Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
   the history of every run of the definition is deleted in :hide mode, as for a deployment.
+
+  Decision and decision requirements definitions are looked up by kind. A standalone decision
+  evaluation is one :decision stream holding a :decision/evaluated per decision evaluated; a
+  history time to live change is a :definition/time-to-live-set on the definition's stream.
 
   Config (`service`): :ds :kind :command (wf.service.command) and as wf.service.deploy:
   :project! :notify! :clock :ids.
@@ -23,10 +27,13 @@
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
+            [wf.dmn.eval :as dmn-eval]
             [wf.id :as id]
             [wf.projection :as proj]
+            [wf.projection.row :as proj-row]
             [wf.schema.event :as ev]
             [wf.service.command :as cmd]
+            [wf.service.decision :as decision]
             [wf.service.deploy :as deploy]
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
@@ -87,15 +94,34 @@
   [svc key]
   (first (versions svc key)))
 
+(defn get-of
+  "Row of a \"decision\" or \"requirements\" definition from API id text, or nil."
+  [{:keys [ds] :as svc} kind id-text]
+  (let [{:keys [id] :as p} (id/parse-definition id-text)
+        r (when id
+            (row (q svc ds :get-definition-of-kind {:definition-id id :kind kind :period base})))]
+    (when (and r (id/prefix-ok? p {:key (:model-key r) :version (:version r)}))
+      r)))
+
+(defn versions-of
+  "Rows of every version of a decision or requirements key, latest first."
+  [{:keys [ds] :as svc} kind key]
+  (mapv row (q svc ds :definitions-of-kind-by-key {:key key :kind kind :period base})))
+
+(defn latest-of
+  "Row of the latest version of a decision or requirements key, or nil."
+  [svc kind key]
+  (first (versions-of svc kind key)))
+
 (defn xml
-  "Bytes of the BPMN resource of a definition, or nil."
+  "Bytes of the BPMN or DMN resource of a definition, or nil."
   [{:keys [ds] :as svc} {:keys [file-id]}]
   (:content (q svc ds :get-definition-file {:file-id file-id :period base})))
 
 (def ^:private diagram-suffixes ["png" "jpg" "gif" "svg"])
 
 (defn- stem [resource]
-  (str/replace resource #"\.(bpmn20\.xml|bpmn)$" ""))
+  (str/replace resource #"\.(bpmn20\.xml|bpmn|dmn11\.xml|dmn)$" ""))
 
 (defn diagram-name
   "Name of the diagram resource among `names` for a BPMN resource and process key, by Camunda's
@@ -197,6 +223,37 @@
                                per-definition)]
               (when (seq stored) (project! tx {:events stored}))
               {:op-id op-id :events stored}))))
+
+;;; Decisions
+
+(defn evaluate!
+  "Evaluates a decision definition row against {name value} and records it. Returns
+  {:op-id :result rows :decision-ids}. Throws ex-info :type :dmn/error."
+  [{:keys [clock ids project! command store] :as svc} {:keys [definition-id model-key]} variables
+   {:keys [actor]}]
+  (authz/check! :decision/evaluate {:definition-key model-key})
+  (-> (run-tx svc
+              (fn [tx]
+                (let [r (decision/evaluate-definition store tx definition-id variables
+                                                      {:languages (:languages command)})
+                      now (micros (clock))
+                      op-id (ids)
+                      history (dmn-eval/history r ids nil)
+                      stored (append! svc tx {:kind :decision :id (ids) :period (proj-row/month-start now)}
+                                      (mapv (fn [[id data]] (ev/decided :decision/evaluated data id))
+                                            history)
+                                      {:now now :actor actor :op-id op-id})]
+                  (project! tx {:events stored})
+                  {:op-id op-id :events stored :result (:result r) :decision-ids (mapv first history)})))
+      (dissoc :events)))
+
+(defn set-time-to-live!
+  "Sets the history time to live in days of a decision definition row."
+  [svc {:keys [definition-id model-key]} days {:keys [actor]}]
+  (authz/check! :decision-definition/update {:definition-key model-key})
+  (event-tx! svc actor [[definition-id [(ev/decided :definition/time-to-live-set
+                                                    {:time-to-live (str days)})]]])
+  nil)
 
 ;;; Suspension
 

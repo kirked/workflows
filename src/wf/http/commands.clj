@@ -81,6 +81,8 @@
     (request :definition/suspend [:definition Definition] [:include-instances? {:optional true} :boolean])
     (request :definition/activate [:definition Definition] [:include-instances? {:optional true} :boolean])
     (request :definition/delete [:definition Definition] [:cascade? {:optional true} :boolean])
+    (request :decision/evaluate [:definition Definition] [:variables {:optional true} Vars])
+    (request :decision/set-history-time-to-live [:definition Definition] [:days [:int {:min 0}]])
     (request :deployment/delete [:deployment-id :uuid] [:cascade? {:optional true} :boolean])
     (request :job/set-retries [:job-id :uuid] [:retries [:int {:min 0 :max 100}]])
     (request :job/set-due-date [:job-id :uuid] [:due inst?])
@@ -218,6 +220,16 @@
       (fmt/fail 404 :definition/not-found (str "No such definition: " (pr-str ref))))
     (vec rows)))
 
+(defn- decision-definition
+  "The row for a reference to a decision definition; a key alone means the latest version."
+  [{:keys [definitions]} {i :id k :key n :version :as ref}]
+  (or (first (cond->> (if i
+                        (some->> (definition/get-of definitions "decision" (str i)) vector)
+                        (definition/versions-of definitions "decision" k))
+               k (filter #(= k (:model-key %)))
+               n (filter #(= n (:version %)))))
+      (fmt/fail 404 :definition/not-found (str "No such definition: " (pr-str ref)))))
+
 (defn- engine! [{:keys [command]} run-id c actor]
   (let [c (cond-> c actor (assoc :actor actor))]
     (when-not (schema/valid? c)
@@ -286,6 +298,18 @@
 (defmethod perform :definition/delete [{:keys [definitions] :as svc} c actor]
   {:definitions (definition/delete! definitions (definitions-of svc (:definition c))
                                     {:cascade? (:cascade? c) :actor actor})})
+
+(defmethod perform :decision/evaluate [{:keys [definitions] :as svc} {:keys [variables] d :definition} actor]
+  (let [r (definition/evaluate! definitions (decision-definition svc d)
+                                (update-vals variables :value) {:actor actor})]
+    (-> r
+        (select-keys [:op-id :decision-ids])
+        (assoc :result (mapv (fn [row] (into {} (map (fn [[n t]] [(str (or n "null")) (:value t)])) row))
+                             (:result r))))))
+
+(defmethod perform :decision/set-history-time-to-live [{:keys [definitions] :as svc} {:keys [days] d :definition} actor]
+  (definition/set-time-to-live! definitions (decision-definition svc d) days {:actor actor})
+  {})
 
 (defmethod perform :deployment/delete [{:keys [deploy]} {:keys [deployment-id cascade?]} actor]
   (let [r (deploy/delete! deploy deployment-id {:cascade? cascade? :actor actor})]

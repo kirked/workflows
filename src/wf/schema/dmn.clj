@@ -31,7 +31,8 @@
    [:id Id] [:label [:maybe :string]] [:loc Loc]
    [:expr Cell]
    [:type-ref {:optional true} :string]
-   [:allowed-values {:optional true} :string]])
+   [:allowed-values {:optional true} :string]
+   [:input-variable {:optional true} :string]])
 
 (def Output
   [:map

@@ -44,6 +44,7 @@
             [wf.id :as id]
             [wf.job-definition :as jobdef]
             [wf.schema.state :as state]
+            [wf.service.decision :as decision]
             [wf.service.identity :as identity]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
@@ -160,13 +161,17 @@
                  :created-at (.atOffset ^Instant now ZoneOffset/UTC)}))))
 
 (defn- decide-loop
-  [{:keys [invoke-handler beans ids languages]} model st vs command now next-seq overrides invoked
-   caught-by-caller?]
+  [{:keys [invoke-handler beans ids languages store]} tx model st vs command now next-seq overrides
+   invoked caught-by-caller?]
   (let [ctx {:now now :new-id ids :scoped-vars vs :next-seq next-seq :languages languages
              :job-overrides overrides :caught-by-caller? caught-by-caller?
              :beans (update-vals beans #(zipmap (keys %) (keys %)))}]
     (decide/decide-invoking model st command ctx
-                            #(invoke-handler % {:run-id (:run/id st) :state st :now now})
+                            (fn [invoke]
+                              (if (= :decision (:kind invoke))
+                                (decision/evaluate-ref store tx (:definition/id st) invoke
+                                                       {:languages languages})
+                                (invoke-handler invoke {:run-id (:run/id st) :state st :now now})))
                             invoked)))
 
 (defn- append!
@@ -222,7 +227,7 @@
           op-id (ids)
           [command files] (extract-files svc command)
           parent (if new? (:parent command) (:run/parent st))
-          decided (decide-loop svc model st vs command now (inc (count prior))
+          decided (decide-loop svc tx model st vs command now (inc (count prior))
                                (jobdef/overrides tx (:definition/id st)) invoked
                                (when parent #(caught-by-caller? svc tx parent %1 %2)))
           stored (append! svc tx t prior decided
@@ -293,7 +298,8 @@
                   "versionTag" :called-version-tag
                   "deployment" :called-deployment
                   (fail (str "unknown binding " (pr-str binding))))
-                {:model-key model-key
+                {:kind "process"
+                 :model-key model-key
                  :version (some-> version str/trim parse-long)
                  :version-tag version-tag
                  :deployment-id deployment_id})]

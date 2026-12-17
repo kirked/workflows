@@ -7,7 +7,8 @@
     (waiting d \"approve\") ;=> token ids
     (complete! d (first (waiting d \"approve\")) {\"ok\" true})
     (state d) (events d) (assert-replay! d)"
-  (:require [wf.engine.decide :as decide]
+  (:require [wf.dmn.eval :as dmn-eval]
+            [wf.engine.decide :as decide]
             [wf.engine.evolve :as evolve]
             [wf.engine.expr :as expr]
             [wf.handlers :as handlers]
@@ -31,13 +32,14 @@
 (defn driver
   "opts: :beans {bean {method fn}} (called with evaluated args), :delegates (as in wf.handlers),
   :connector (fn [invoke] response),
-  :handler (fn [invoke] result) taking precedence, :now Instant, :ids generator fn, :definition-id, :languages (settings)."
+  :handler (fn [invoke] result) taking precedence, :decisions {key parsed-dmn-model}, :now Instant, :ids generator fn, :definition-id, :languages (settings)."
   ([model] (driver model nil))
-  ([model {:keys [beans delegates connector handler now ids definition-id languages]}]
+  ([model {:keys [beans delegates decisions connector handler now ids definition-id languages]}]
    (let [ids (or ids (id-generator))]
      {:model model
       :beans beans
       :delegates delegates
+      :decisions decisions
       :connector connector
       :handler handler
       :languages (atom languages)
@@ -80,6 +82,9 @@
 (defn- invoke [d req]
   (cond
     (:handler d) ((:handler d) req)
+    (= :decision (:kind req)) (let [k (get-in req [:decision :key])]
+                                (try (dmn-eval/evaluate (get (:decisions d) k) k (:variables req))
+                                     (catch clojure.lang.ExceptionInfo e {:error (ex-message e)})))
     (= :connector (:kind req)) ((:connector d) req)
     :else (handlers/call d req)))
 

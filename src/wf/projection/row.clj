@@ -288,6 +288,8 @@
                         :decision-id (or subject-id (derived-id "decision" (:stream/id e) seq))
                         :run-id (:run-id ctx) :root-id (:root-id ctx)
                         :definition-id (:definition-id data)
+                        :parent-id (:parent-id data) :step-id (:step-id data)
+                        :process-step-id (:process-step data)
                         :stream-id (:stream/id e) :seq seq
                         :user-id (when-not run? actor) :evaluated-at at}]]))
 
@@ -316,6 +318,10 @@
 
 (defmethod project-event :definition/hidden [_ e]
   [[:hide-definition {:definition-id (:stream/id e)}]])
+
+(defmethod project-event :definition/time-to-live-set [_ {:keys [data] :as e}]
+  [[:set-definition-time-to-live {:definition-id (:stream/id e)
+                                  :time-to-live (:time-to-live data)}]])
 
 (defmethod project-event :definition/suspension-set [_ {:keys [data] :as e}]
   (let [p {:definition-id (:stream/id e) :suspended (boolean (:suspended data))}]

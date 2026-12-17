@@ -101,3 +101,15 @@ As in Camunda's default `authorizationCheckRevokes: auto`, a global rule that la
 - Camunda's activity instance tree shows only some of the scopes around the handlers of a nested compensation; those scenarios omit the tree.
 
 Not compared: connectors (Camunda Run lacks them), Java delegate field injection, user task completion and `complete` task listeners (no `/task` API yet), form content, the `exclusive` flag.
+
+## Decisions and business rule tasks
+
+`decision_test.clj` (inline models) compares Camunda's decision evaluate endpoint with `wf.dmn.eval`, compares date variables as decision inputs, runs business rule tasks on both sides and compares the `/decision-definition` and `/decision-requirements-definition` endpoints. Only the endpoint test uses `TARGET_START` (or `TARGET_URL`). The date input test always starts its own Camunda, so it needs `CAMUNDA_DIST` or the image. With `CAMUNDA_DIST` it also reads the invoice example's decisions from the distribution. A `CAMUNDA_URL` server needs `camunda.bpm.default-serialization-format=application/json`, the job executor off and no deployments. Left different:
+
+- A failing decision (binding, evaluation or mapping) leaves an incident; Camunda answers 500 and rolls back.
+- An unauthorized read of a decision or requirements definition by id is 403; Camunda answers 500.
+- A history time to live set for an unknown decision definition id is 404; Camunda answers 500.
+- An evaluation failure carries our message after Camunda's "Cannot evaluate decision <id>: ".
+- Unknown bindings and expression syntax errors are rejected at deployment.
+- Outside the mapped result variable, a whole number that fits is an `Integer` here (DESIGN 5.4).
+- Date-valued results of a business rule task are date variables; Camunda stores a Java object, which its JSON serialization cannot write.

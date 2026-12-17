@@ -8,6 +8,7 @@
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
+  :definition/time-to-live-set
   :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
   access-rule streams :identity/user-created -updated -deleted -unlocked,
   :identity/password-changed, :identity/group-created -updated -deleted,
@@ -73,6 +74,17 @@
        [:resource-type :string]
        [:resource-id :string]
        [:permissions [:vector {:gen/max 3} :string]]))
+
+(def ^:private DecisionInput
+  (obj [:id :string] [:label {:optional true} :string] [:value v/Value]))
+
+(def ^:private DecisionOutput
+  (obj [:id {:optional true} :string]
+       [:label {:optional true} :string]
+       [:name {:optional true} :string]
+       [:rule-id {:optional true} :string]
+       [:rule-order {:optional true} :int]
+       [:value v/Value]))
 
 (def registry
   {:run/started
@@ -196,10 +208,15 @@
    {:version 1
     :data (obj [:decision-key :string]
                [:definition-id Id]
+               [:decision-name {:optional true} :string]
                [:hit-policy {:optional true} :string]
-               [:inputs [:map-of {:gen/max 3} :string v/Value]]
-               [:outputs [:vector {:gen/max 3} [:map-of {:gen/max 3} :string v/Value]]]
-               [:matched-rules {:optional true} [:vector {:gen/max 3} :string]])}
+               [:aggregation {:optional true} :string]
+               [:collect-result {:optional true} :double]
+               [:step-id {:optional true} Id]
+               [:process-step {:optional true} :string]
+               [:parent-id {:optional true} Id]
+               [:inputs [:vector {:gen/max 3} DecisionInput]]
+               [:outputs [:vector {:gen/max 3} DecisionOutput]])}
    :run/modified
    {:version 1
     :data (obj [:instructions [:vector {:gen/max 3} ModifyInstruction]])}
@@ -269,6 +286,9 @@
    :definition/hidden
    {:version 1
     :data (obj [:deployment-id Id])}
+   :definition/time-to-live-set
+   {:version 1
+    :data (obj [:time-to-live :string])}
    :definition/suspension-set
    {:version 1
     :data (obj [:suspended :boolean])}

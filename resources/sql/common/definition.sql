@@ -40,3 +40,16 @@ ORDER BY s.process_step_id
 SELECT job_definition_id FROM wf.job_definitions
 WHERE definition_id = :definition-id AND suspended <> :suspended
 LIMIT 1
+
+-- Decision and decision requirements definitions; :kind is decision or requirements.
+
+-- :name get-definition-of-kind :? :1
+SELECT d.definition_id, d.model_key, d.version, d.deployment_id, d.file_id, f.name AS resource
+FROM wf.definitions d JOIN wf.files f ON f.file_id = d.file_id AND f.period = :period
+WHERE d.definition_id = :definition-id AND d.kind = :kind AND NOT d.hidden
+
+-- :name definitions-of-kind-by-key :? :*
+SELECT d.definition_id, d.model_key, d.version, d.deployment_id, d.file_id, f.name AS resource
+FROM wf.definitions d JOIN wf.files f ON f.file_id = d.file_id AND f.period = :period
+WHERE d.model_key = :key AND d.kind = :kind AND d.tenant_id IS NULL AND NOT d.hidden
+ORDER BY d.version DESC

@@ -97,6 +97,16 @@
 (defn- date-plus [unit sign]
   (fn [d [n]] (.plus (->instant d) (Duration/ofSeconds (* sign (c/to-long n) unit)))))
 
+(defn- single-result [r]
+  (when (next (->coll r)) (c/el-error "more than one decision result" {}))
+  (first (->coll r)))
+
+(defn- single-entry [r]
+  (when r
+    (let [m (if (map? r) r (single-result r))]
+      (when (next m) (c/el-error "more than one entry in the decision result" {}))
+      (some-> (first m) val))))
+
 ;; name -> {:arity #{..} :f (fn [recv args ctx])}. Receiver type is checked inside f.
 (defn- str-recv [r m]
   (if (string? r) r (c/el-error (str m " needs a string") {:method m})))
@@ -187,6 +197,15 @@
    "minusMonths" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.minusMonths ^java.time.ZonedDateTime %1 %2)))}
    "plusYears" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.plusYears ^java.time.ZonedDateTime %1 %2)))}
    "minusYears" {:arity #{1} :f (fn [r [n] _] (date-cal r n #(.minusYears ^java.time.ZonedDateTime %1 %2)))}
+   ;; DmnDecisionResult and its entry maps
+   "getSingleResult" {:arity #{0} :f (fn [r _ _] (single-result r))}
+   "getFirstResult" {:arity #{0} :f (fn [r _ _] (first (->coll r)))}
+   "getResultList" {:arity #{0} :f (fn [r _ _] r)}
+   "getSingleEntry" {:arity #{0} :f (fn [r _ _] (single-entry r))}
+   "getFirstEntry" {:arity #{0} :f (fn [r _ _] (first (vals (if (map? r) r (first (->coll r))))))}
+   "getEntry" {:arity #{1} :f (fn [r [a] _] (index-get r a))}
+   "getEntryMap" {:arity #{0} :f (fn [r _ _] r)}
+   "collectEntries" {:arity #{1} :f (fn [r [a] _] (vec (keep #(index-get % a) (->coll r))))}
    "getVariableNames" {:arity #{0} :f (fn [r _ ctx] (exec-recv r "getVariableNames")
                                          (into (sorted-set) (map #(if (keyword? %) (name %) (str %))) (keys (:vars ctx))))}
    ;; side effect: surfaces as an :invoke on bean "execution"; the engine applies it and re-runs

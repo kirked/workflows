@@ -74,7 +74,7 @@
             (err! ctx :feel-parse node :message (:message e) :position (:position e) :text text)))
 
         :juel
-        (try (el/parse text)
+        (try (el/parse (if (el/expression? text) text (str "${" text "}")))
              (catch clojure.lang.ExceptionInfo e
                (err! ctx :el-parse node :message (ex-message e) :text text)))
 
@@ -106,19 +106,27 @@
 (defn- allowed [n tag]
   (some-> (kid n tag) (kid "text") text))
 
+(defn- require-id! [ctx n]
+  (when (str/blank? (attr n "id"))
+    (err! ctx :missing-id n :element (lname n))))
+
 (defn- parse-input [ctx dflt n]
+  (require-id! ctx n)
   (let [ie (kid n "inputExpression")]
     (cond-> {:id (attr n "id") :label (attr n "label") :loc (:loc n)
              :expr (if ie (cell ctx ie dflt :expr) {:text nil :lang :feel :loc (:loc n)})}
       (and ie (type-ref ie)) (assoc :type-ref (type-ref ie))
-      (allowed n "inputValues") (assoc :allowed-values (allowed n "inputValues")))))
+      (allowed n "inputValues") (assoc :allowed-values (allowed n "inputValues"))
+      (not-empty (cattr n "inputVariable")) (assoc :input-variable (cattr n "inputVariable")))))
 
-(defn- parse-output [n]
+(defn- parse-output [ctx n]
+  (require-id! ctx n)
   (cond-> {:id (attr n "id") :label (attr n "label") :name (attr n "name") :loc (:loc n)}
     (type-ref n) (assoc :type-ref (type-ref n))
     (allowed n "outputValues") (assoc :allowed-values (allowed n "outputValues"))))
 
 (defn- parse-rule [ctx dflt n]
+  (require-id! ctx n)
   {:id (attr n "id") :loc (:loc n)
    :description (text (kid n "description"))
    :inputs (mapv #(cell ctx % dflt :tests) (kids n "inputEntry"))
@@ -130,7 +138,7 @@
         agg-raw (attr n "aggregation")
         agg (some-> agg-raw str/trim str/upper-case aggregations)
         inputs (mapv #(parse-input ctx dflt %) (kids n "input"))
-        outputs (mapv parse-output (kids n "output"))
+        outputs (mapv #(parse-output ctx %) (kids n "output"))
         rules (mapv #(parse-rule ctx dflt %) (kids n "rule"))]
     (when-not hp (err! ctx :hit-policy n :value raw :decision (attr dn "id")))
     (when (contains? unsupported-policies hp)
@@ -161,6 +169,7 @@
   ["context" "relation" "list" "invocation" "functionDefinition" "conditional" "filter" "for" "some" "every"])
 
 (defn- parse-decision [ctx dflt n]
+  (require-id! ctx n)
   (let [tbl (kid n "decisionTable")
         lit (kid n "literalExpression")
         other (some #(when (kid n %) %) other-logic)
@@ -174,7 +183,9 @@
                (cattr n "versionTag") (assoc :version-tag (cattr n "versionTag")))]
     (cond
       tbl (assoc base :kind :table :table (parse-table ctx dflt n tbl))
-      lit (assoc base :kind :literal :literal (cell ctx lit dflt :expr))
+      lit (do (when-not (:name (:variable base))
+                (err! ctx :variable n :message "a literal expression needs a named variable"))
+              (assoc base :kind :literal :literal (cell ctx lit dflt :expr)))
       other (do (unsup! ctx :decision-logic n :element other)
                 (assoc base :kind :unsupported))
       :else (do (err! ctx :no-decision-logic n)

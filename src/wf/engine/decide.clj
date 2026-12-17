@@ -103,6 +103,7 @@
   escalation boundaries. A link throw stands for the link catch of its name."
   (:require [clojure.string :as str]
             [wf.bpmn.multi-instance :as mi]
+            [wf.dmn.eval :as dmn-eval]
             [wf.engine.evolve :as evo]
             [wf.engine.expr :as expr]
             [wf.engine.timer :as timer]
@@ -117,10 +118,13 @@
 (defn- token [env id] (get-in (st env) [:tokens id]))
 (defn- new-id [env] ((get-in env [:ctx :new-id])))
 
-(defn- emit! [env type data]
-  (let [e (ev/decided type data (when (= "job" (namespace type)) (:job-id data)))]
-    (vswap! (:v env) (fn [m] (-> m (update :events conj e) (update :state evo/evolve e))))
-    e))
+(defn- emit!
+  ([env type data]
+   (emit! env type data (when (= "job" (namespace type)) (:job-id data))))
+  ([env type data subject-id]
+   (let [e (ev/decided type data subject-id)]
+     (vswap! (:v env) (fn [m] (-> m (update :events conj e) (update :state evo/evolve e))))
+     e)))
 
 (defn- run-id [env] (:run/id (st env)))
 
@@ -1158,10 +1162,50 @@
       (raise-error! env tid (:code error) (:message error))
       (leave! env tid))))
 
+(defn- decision!
+  "Rows of the referenced decision, asking the shell for them when not yet known."
+  [env {:keys [decision-ref binding version version-tag]}]
+  (let [s (site env)
+        k [:decision]
+        known (get-in env [:ctx :invoked s])]
+    (if (contains? known k)
+      (get known k)
+      (let [text (fn [x] (when x (some-> (eval-expr env x) str)))
+            ref (cond-> {:key (text decision-ref) :binding (or binding "latest")}
+                  version (assoc :version (text version))
+                  version-tag (assoc :version-tag (text version-tag)))]
+        (throw (ex-info "invoke"
+                        {::expr/invoke {:kind :decision :step-id (:current @(:v env)) :decision ref
+                                        :variables (visible env (eval-scope env)) :site s}}))))))
+
+(defn- rule-task!
+  "Business rule task with a decisionRef. Output mappings see the rows as decisionResult."
+  [env tid {:keys [impl result-variable] :as e}]
+  (at-site
+   env tid [tid :task] nil nil
+   (fn []
+     (let [{:keys [result error] :as evaluation} (decision! env impl)
+           fail (fn [msg] (throw (ex-info msg {::expr/error msg})))]
+       (when error (fail error))
+       (when-not (str/blank? result-variable)
+         (when (= "decisionResult" result-variable)
+           (fail "decisionResult cannot be used as result variable"))
+         (put! env (eval-scope env) result-variable
+               (try (dmn-eval/map-result (:map-decision-result impl) result)
+                    (catch clojure.lang.ExceptionInfo ex
+                      (if (= :dmn/error (:type (ex-data ex))) (fail (ex-message ex)) (throw ex))))))
+       (vswap! (:v env) assoc :extra {"decisionResult" (dmn-eval/plain-rows result)})
+       (doseq [[id data] (dmn-eval/history evaluation #(new-id env)
+                                           {:step-id tid :process-step (:id e)})]
+         (emit! env :decision/evaluated data id)))))
+  (try (leave! env tid)
+       (finally (vswap! (:v env) dissoc :extra))))
+
 (defn- run-impl! [env tid e]
   (case (get-in e [:impl :kind])
     :external (external-task! env tid e)
     (:class :delegate-expression :expression :connector) (delegate! env tid e)
+    :dmn (rule-task! env tid e)
     nil))
 
 (defn- message-impl? [e]
@@ -1915,6 +1959,7 @@
 
 (defn- invoke-key [{:keys [kind id name bean method args]}]
   (case kind
+    :decision [:decision]
     :handler [:handler name]
     :connector [:connector id]
     [bean method args]))

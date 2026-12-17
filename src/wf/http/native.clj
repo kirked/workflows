@@ -62,6 +62,7 @@
    :deploy/duplicate-start [409 :deployment/duplicate-start]
    :deploy/invalid [400 :deployment/invalid]
    :deploy/bad-request [400 :deployment/bad-request]
+   :dmn/error [400 :decision/failed]
    :correlate/mismatch [409 :message/mismatch]
    :correlate/invalid [400 :message/invalid]
    :signal/not-found [404 :step/not-found]
@@ -177,6 +178,18 @@
            :jobs (:items jobs)
            :incidents (all-open svc :incident u))))
 
+(defn- decision-detail
+  "Inputs and outputs are held only by the event the row points to."
+  [{:keys [ds command]} {:keys [decision-id] :as decision}]
+  (let [r (jdbc/execute-one! ds ["SELECT period, stream_id, seq FROM wf.decisions WHERE decision_id = ?"
+                                 decision-id]
+                             {:builder-fn rs/as-unqualified-kebab-maps})
+        period (let [p (:period r)] (if (instance? java.sql.Date p) (.toLocalDate ^java.sql.Date p) p))
+        e (first (filter #(= (:seq r) (:seq %))
+                         (events/stream-events (:store command) ds period (:stream-id r))))]
+    (merge decision (select-keys (:data e) [:decision-key :decision-name :hit-policy :aggregation
+                                            :collect-result :inputs :outputs]))))
+
 (defn- read-one [svc resource req]
   (let [u (if (:text? resource)
             (get-in req [:path-params :id])
@@ -185,6 +198,7 @@
               (fmt/fail 404 :resource/not-found (str "Not found: " u)))]
     (case (:entity resource)
       :process-instance (run-detail svc r)
+      :decision (decision-detail svc r)
       :deployment (assoc r :resources (deploy/resources (:deploy svc) u))
       (first (rule-permissions svc (:entity resource) [r])))))
 
