@@ -67,7 +67,10 @@
                                                   [(query-param "open" {:type "boolean"})])
                                                 filters paging)))}]
      [(str "/api/" segment "/{id}")
-      {:get (operation (str "Read one of " segment) item :parameters id-param)}]]))
+      {:get (operation (str "Read one of " segment) item
+                       :parameters (if (#{:user :group} entity)
+                                     [{:name "id" :in "path" :required true :schema (column-schema :text)}]
+                                     id-param))}]]))
 
 (defn document [engine resources]
   (let [[command components] (hoist (js/transform commands/requests))

@@ -1,0 +1,309 @@
+(ns wf.http.authz
+  "Authorization of HTTP requests (DESIGN 9.2). `policy` has one entry per route and method, and a
+  route without one is refused. An entry is a check run before the handler, returning nil or the
+  response to send instead, or a keyword saying why none is needed:
+    :open           no login
+    :authenticated  any principal
+    :filtered       the handler restricts its query (wf.authz.context/scoped)
+    :service        the service it calls checks (wf.authz.context/check!)
+    :handler        the handler checks
+  Writes are also checked by their services. Where Camunda reads the object through an authorized
+  query first, a hidden one is reported as missing."
+  (:require [reitit.ring :as ring]
+            [wf.authz.context :as authz]
+            [wf.http.errors :as errors]
+            [wf.http.format :as fmt]
+            [wf.id :as id]
+            [wf.service.definition :as definition]
+            [wf.service.identity :as identity]
+            [wf.service.instance :as instance]
+            [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]))
+
+(def ^:private prefixes #"^/engine-rest(/engine/default)?")
+
+(defn- path [req k] (get-in req [:path-params k]))
+
+(defn- not-found
+  ([message] (not-found "InvalidRequestException" message nil))
+  ([type message code]
+   (assoc-in (errors/error-response 404 type message 0) [:body :code] code)))
+
+;;; Definitions
+
+(defn- definition-of [{:keys [definitions]} req]
+  (if-let [k (path req :key)]
+    (definition/latest definitions k)
+    (definition/get-definition definitions (path req :id))))
+
+(defn- readable? [d] (authz/permitted? :process-definition/read {:definition-key (:model-key d)}))
+
+(defn- hidden-definition [req]
+  (if-let [k (path req :key)]
+    (not-found "RestException" (str "No matching process definition with key: " k " and no tenant-id") nil)
+    (not-found "InvalidRequestException" (str "No matching definition with id " (path req :id)) 0)))
+
+(defn- by-definition
+  "Calls (f env req row) when the definition exists; the handler reports a missing one."
+  [f]
+  (fn [env req]
+    (when-let [d (definition-of env req)]
+      (f env req d))))
+
+(def ^:private definition-visible
+  (by-definition (fn [_ req d] (when-not (readable? d) (hidden-definition req)))))
+
+(def ^:private definition-content
+  (by-definition (fn [_ req d]
+                   (cond
+                     (readable? d) nil
+                     (path req :key) (hidden-definition req)
+                     :else (authz/check! :process-definition/read {:definition-key (:model-key d)})))))
+
+(def ^:private start
+  (by-definition (fn [_ req d]
+                   (cond
+                     (and (path req :key) (not (readable? d))) (hidden-definition req)
+                     :else (authz/check! :run/start {:definition-key (:model-key d)})))))
+
+(defn- on-definition [command]
+  (by-definition (fn [_ _ d] (authz/check! command {:definition-key (:model-key d)}))))
+
+;;; Runs and executions
+
+(defn- execution-of [{:keys [instances]} req]
+  (instance/execution instances (id/text->uuid (path req :id))))
+
+(defn- run-ids [{:keys [ds]} run-id]
+  (assoc (authz/run-ids ds run-id) :run-id (id/uuid->text run-id)))
+
+(defn- on-execution
+  "Checks `command` against the run of the execution in the path."
+  [command]
+  (fn [env req]
+    (when-let [x (execution-of env req)]
+      (authz/check! command (run-ids env (:run-id x))))))
+
+(defn- visible-execution [label]
+  (fn [env req]
+    (when-let [x (execution-of env req)]
+      (when-not (authz/permitted? :run/read (run-ids env (:run-id x)))
+        (not-found (str label " with id " (path req :id) " does not exist"))))))
+
+(defn- suspend-instances
+  "By definition, the permission is needed on all of its instances."
+  [{:keys [definitions] :as env} req]
+  (let [{:keys [suspended processDefinitionId processDefinitionKey processInstanceIds]} (:body-params req)
+        k (or processDefinitionKey
+              (some->> processDefinitionId (definition/get-definition definitions) :model-key))]
+    (when (and (empty? processInstanceIds) k)
+      (authz/check! (if (true? suspended) :run/suspend :run/activate)
+                    {:run-id "*" :definition-key k}))))
+
+(defn- visible-variable [{:keys [instances] :as env} req]
+  (when-let [v (instance/variable instances (id/text->uuid (path req :id)))]
+    (when-not (or (authz/permitted? :variables/read (run-ids env (:run-id v)))
+                  (and (:task-id v)
+                       (authz/allowed? :task :read (id/uuid->text (:task-id v)))))
+      (not-found (str "Variable instance with Id '" (path req :id) "' does not exist.")))))
+
+;;; Deployments and files
+
+(defn- deployment-id [req] (id/uuid->text (id/text->uuid (path req :id))))
+
+(defn- deployment-visible [message]
+  (fn [_ req]
+    (when-not (authz/permitted? :deployment/read {:deployment-id (deployment-id req)})
+      (not-found (message (path req :id))))))
+
+(defn- deployment-content [_ req]
+  (authz/check! :deployment/read {:deployment-id (deployment-id req)}))
+
+(defn- file [{:keys [ds] :as env} req]
+  (when-let [u (parse-uuid (path req :id))]
+    (when-let [owner (:owner-id (jdbc/execute-one! ds ["SELECT owner_id FROM wf.files WHERE file_id = ?" u]
+                                                   {:builder-fn rs/as-unqualified-kebab-maps}))]
+      (if (authz/run-info ds owner)
+        (authz/check! :variables/read (run-ids env owner))
+        (authz/check! :deployment/read {:deployment-id (id/uuid->text owner)})))))
+
+(defn- run-events [{:keys [ds] :as env} req]
+  (when-let [u (parse-uuid (path req :id))]
+    (when-let [{:keys [open]} (authz/run-info ds u)]
+      (authz/check! (if open :run/read :history/read) (run-ids env u)))))
+
+;;; Identity
+
+(defn- hidden-user [{:keys [identity]} req]
+  (let [u (path req :id)]
+    (when-not (and (identity/user-exists? identity u) (authz/permitted? :user/read {:user-id u}))
+      (not-found (str "User with id " u " does not exist")))))
+
+(defn- hidden-group [{:keys [identity]} req]
+  (let [g (path req :id)]
+    (when-not (and (identity/get-group identity g) (authz/permitted? :group/read {:group-id g}))
+      (not-found (str "Group with id " g " does not exist")))))
+
+(defn- hidden-rule [{:keys [identity]} req]
+  (let [r (parse-uuid (path req :id))]
+    (when-not (and r (identity/get-rule identity r)
+                   (authz/permitted? :authorization/read {:authorization-id (str r)}))
+      (not-found (str "Authorization with id " (path req :id) " does not exist.")))))
+
+;;; Policy
+
+(def ^:private variable-read {:get (on-execution :variables/read)})
+
+(defn- variables [base]
+  {(str base) {:get (on-execution :variables/read) :post (on-execution :variables/set)}
+   (str base "/{name}") {:get (on-execution :variables/read) :put (on-execution :variables/set)
+                         :delete (on-execution :variables/set)}
+   (str base "/{name}/data") variable-read})
+
+(def ^:private tenant-definition
+  (into {} (for [[suffix methods] {"" [:get :delete] "/xml" [:get] "/diagram" [:get]
+                                   "/statistics" [:get] "/startForm" [:get] "/start" [:post]
+                                   "/suspended" [:put]}]
+             ;; always 404 or 400
+             [(str "/process-definition/key/{key}/tenant-id/{tenant}" suffix)
+              (zipmap methods (repeat :authenticated))])))
+
+(def ^:private compatible
+  (merge
+   tenant-definition
+   (variables "/process-instance/{id}/variables")
+   (variables "/execution/{id}/localVariables")
+   {"/version" {:get :authenticated}
+    "/engine" {:get :authenticated}
+
+    "/process-definition" {:get :filtered}
+    "/process-definition/count" {:get :filtered}
+    "/process-definition/suspended" {:put :service}
+    "/process-definition/key/{key}" {:get definition-visible
+                                     :delete (on-definition :process-definition/delete)}
+    "/process-definition/key/{key}/xml" {:get definition-content}
+    "/process-definition/key/{key}/diagram" {:get definition-content}
+    "/process-definition/key/{key}/statistics" {:get definition-content}
+    "/process-definition/key/{key}/startForm" {:get definition-content}
+    "/process-definition/key/{key}/start" {:post start}
+    "/process-definition/key/{key}/suspended" {:put (on-definition :process-definition/suspend)}
+    "/process-definition/{id}" {:get definition-visible
+                                :delete (on-definition :process-definition/delete)}
+    "/process-definition/{id}/xml" {:get definition-content}
+    "/process-definition/{id}/diagram" {:get definition-content}
+    "/process-definition/{id}/statistics" {:get definition-content}
+    "/process-definition/{id}/startForm" {:get definition-content}
+    "/process-definition/{id}/start" {:post start}
+    "/process-definition/{id}/suspended" {:put (on-definition :process-definition/suspend)}
+
+    "/process-instance" {:get :filtered :post :filtered}
+    "/process-instance/count" {:get :filtered :post :filtered}
+    "/process-instance/suspended" {:put suspend-instances}
+    "/process-instance/{id}" {:get (visible-execution "Process instance")
+                              :delete (on-execution :run/cancel)}
+    "/process-instance/{id}/suspended" {:put (on-execution :run/suspend)}
+    "/process-instance/{id}/activity-instances" {:get (on-execution :run/read)}
+
+    "/execution" {:get :filtered :post :filtered}
+    "/execution/count" {:get :filtered :post :filtered}
+    "/execution/{id}" {:get (visible-execution "Execution")}
+
+    "/variable-instance" {:get :filtered :post :filtered}
+    "/variable-instance/count" {:get :filtered :post :filtered}
+    "/variable-instance/{id}" {:get visible-variable}
+    "/variable-instance/{id}/data" {:get visible-variable}
+
+    "/event-subscription" {:get :filtered}
+    "/event-subscription/count" {:get :filtered}
+    "/message" {:post :service}
+    "/signal" {:post :service}
+    "/condition" {:post :service}
+
+    "/deployment" {:get :filtered}
+    "/deployment/count" {:get :filtered}
+    "/deployment/create" {:post :service}
+    "/deployment/{id}" {:get (deployment-visible #(str "Deployment with id '" % "' does not exist"))
+                        :delete (deployment-visible #(str "Deployment with id '" % "' do not exist"))}
+    "/deployment/{id}/resources" {:get deployment-content}
+    "/deployment/{id}/resources/{rid}" {:get deployment-content}
+    "/deployment/{id}/resources/{rid}/data" {:get deployment-content}
+
+    "/user" {:get :filtered :options :handler}
+    "/user/count" {:get :filtered}
+    "/user/create" {:post :service}
+    "/user/{id}" {:delete :service :options :handler}
+    "/user/{id}/profile" {:get hidden-user
+                          :put (fn [env req]
+                                 (or (hidden-user env req)
+                                     (authz/check! :user/update {:user-id (path req :id)})))}
+    "/user/{id}/credentials" {:put (fn [env req]
+                                     (or (hidden-user env req)
+                                         (authz/check! :user/update {:user-id (path req :id)})))}
+    "/user/{id}/unlock" {:post :handler}
+
+    "/group" {:get :filtered :post :filtered :options :handler}
+    "/group/count" {:get :filtered :post :filtered}
+    "/group/create" {:post :service}
+    "/group/{id}" {:get hidden-group :put hidden-group :delete :handler :options :handler}
+    "/group/{id}/members" {:options :handler}
+    "/group/{id}/members/{userId}" {:put :handler :delete :service}
+
+    "/authorization" {:get :filtered :options :handler}
+    "/authorization/count" {:get :filtered}
+    "/authorization/check" {:get :handler}
+    "/authorization/create" {:post :service}
+    "/authorization/{id}" {:get hidden-rule :put hidden-rule :delete hidden-rule :options :handler}
+
+    "/identity/groups" {:get :filtered}
+    "/identity/verify" {:post :handler}
+    "/tenant" {:get :authenticated}
+    "/tenant/count" {:get :authenticated}
+    "/tenant/{id}" {:get :authenticated}}))
+
+(def ^:private native
+  {"/api/status/live" {:get :open}
+   "/api/status/ready" {:get :open}
+   "/api/commands" {:post :service}
+   "/api/schema" {:get :authenticated}
+   "/api/files/{id}" {:get file}
+   "/api/runs/{id}/events" {:get run-events}
+   "/api/deployments" {:get :filtered :post :service}
+   "/api/{resource}" {:get :filtered}
+   "/api/{resource}/{id}" {:get :filtered}})
+
+(defn entry
+  "The policy of a route template and method, or nil."
+  [template method]
+  (get-in (if (re-find prefixes template) compatible native)
+          [(clojure.string/replace template prefixes "") method]))
+
+(defn- denied [req e]
+  (if (.startsWith ^String (:uri req) "/api/")
+    (fmt/response req 403 {:error :authorization/denied :message (ex-message e)})
+    (errors/denied e)))
+
+(defn middleware
+  "Reitit middleware applying `policy`; `env` has :ds :definitions :instances :identity."
+  [env]
+  (fn [handler]
+    (fn [req]
+      (if-not authz/*authz*
+        (handler req)
+        (let [e (entry (:template (ring/get-match req)) (:request-method req))
+              refusal (try
+                        (cond
+                          (fn? e) (e env req)
+                          (nil? e) (authz/deny! [{:resource :application :permission :access}]))
+                        (catch clojure.lang.ExceptionInfo ex
+                          (if (= :authz/denied (:type (ex-data ex))) (denied req ex) (throw ex))))]
+          (or refusal (handler req)))))))
+
+(defn wrap
+  "Binds the principal's rules, read for each request so that changes apply at once."
+  [handler identity]
+  (fn [req]
+    (if-let [{:keys [user-id groups] :as principal} (:wf/principal req)]
+      (binding [authz/*authz* {:principal principal
+                               :rules (identity/rules identity user-id groups)}]
+        (handler req))
+      (handler req))))

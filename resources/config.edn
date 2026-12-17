@@ -20,6 +20,8 @@
  :auth/mode  #keyword #or [#env WF_AUTH_MODE "direct"]
  :auth/basic {:enabled? true}
 
+ :authorization/enabled #boolean #or [#env WF_AUTHORIZATION_ENABLED "true"]
+
  :history/deletion {:mode :hide}
  :history/ttl      {:enforce?  false
                     :window    {:start "22:00" :end "06:00"}

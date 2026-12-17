@@ -9,6 +9,7 @@
             [ring.middleware.multipart-params :as multipart]
             [ring.middleware.multipart-params.byte-array :as byte-array-store]
             [ring.middleware.params :as params]
+            [wf.authz.context :as authz]
             [wf.codec :as codec]
             [wf.http.commands :as commands]
             [wf.http.deployments :as deployments]
@@ -20,6 +21,7 @@
             [wf.service.correlate :as correlate]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
+            [wf.service.identity :as identity]
             [wf.service.instance :as instance]
             [wf.store.events :as events])
   (:import (java.io ByteArrayInputStream)
@@ -38,7 +40,10 @@
    "incidents" {:entity :incident :id "incident-id"}
    "notes" {:entity :note :id "note-id"}
    "decisions" {:entity :decision :id "decision-id"}
-   "jobs" {:entity :job :id "job-id"}))
+   "jobs" {:entity :job :id "job-id"}
+   "users" {:entity :user :id "user-id" :text? true}
+   "groups" {:entity :group :id "group-id" :text? true}
+   "access-rules" {:entity :access-rule :id "access-rule-id"}))
 
 ;;; Errors
 
@@ -60,7 +65,11 @@
    :signal/not-subscribed [409 :signal/not-subscribed]
    :condition/no-start [409 :condition/no-start]
    :condition/not-found [404 :definition/not-found]
-   :condition/failed [500 :condition/failed]})
+   :condition/failed [500 :condition/failed]
+   :authz/denied [403 :authorization/denied]
+   :identity/bad-request [400 :identity/bad-request]
+   :identity/not-found [404 :identity/not-found]
+   :identity/exists [409 :identity/exists]})
 
 (defn- error-of [^clojure.lang.ExceptionInfo e]
   (let [{t :type :as d} (ex-data e)]
@@ -106,30 +115,35 @@
     (or (resources n)
         (fmt/fail 404 :resource/not-found (str "No such resource: " n)))))
 
-(defn- list-rows [{:keys [ds engine]} {:keys [entity]} req]
+(defn- rule-permissions [{:keys [identity]} entity rows]
+  (if (= :access-rule entity)
+    (mapv #(assoc % :permissions (:permissions (identity/get-rule identity (:access-rule-id %)))) rows)
+    rows))
+
+(defn- list-rows [{:keys [ds engine] :as svc} {:keys [entity]} req]
   (let [qp (:query-params req)
         open (case (get qp "open")
                nil :any
                "true" true
                "false" false
                (fmt/fail 400 :query/invalid "open must be true or false"))
-        r (q/fetch! ds engine {:entity entity :style :native :open open
-                               :filter (dissoc qp "open" "limit" "after")
-                               :limit (get qp "limit") :after (get qp "after")})]
-    (cond-> {:items (present entity (:items r))}
+        r (q/fetch! ds engine (authz/scoped {:entity entity :style :native :open open
+                                             :filter (dissoc qp "open" "limit" "after")
+                                             :limit (get qp "limit") :after (get qp "after")}))]
+    (cond-> {:items (rule-permissions svc entity (present entity (:items r)))}
       (:next r) (assoc :next (:next r)))))
 
 (defn- uuid! [req what]
   (let [s (get-in req [:path-params :id])]
     (or (parse-uuid s) (fmt/fail 404 what (str "No such id: " s)))))
 
-(defn- row [{:keys [ds engine]} {:keys [entity] k :id} ^UUID u]
-  (first (present entity (:items (q/fetch! ds engine {:entity entity :style :native :open :any
-                                                      :filter {k u} :limit 1})))))
+(defn- row [{:keys [ds engine]} {:keys [entity] k :id} u]
+  (first (present entity (:items (q/fetch! ds engine (authz/scoped {:entity entity :style :native :open :any
+                                                                    :filter {k u} :limit 1}))))))
 
 (defn- all-open [{:keys [ds engine]} entity run-id]
-  (:items (q/fetch! ds engine {:entity entity :style :native :open true
-                               :filter {"run-id" run-id} :limit build/max-limit})))
+  (:items (q/fetch! ds engine (authz/scoped {:entity entity :style :native :open true
+                                             :filter {"run-id" run-id} :limit build/max-limit}))))
 
 (defn- scopes [{:keys [ds]} run-id]
   (let [r (jdbc/execute-one! ds ["SELECT CAST(state AS VARCHAR) AS state FROM wf.runs WHERE run_id = ? AND open"
@@ -141,8 +155,9 @@
 
 (defn- run-detail [svc run]
   (let [u (:run-id run)
-        jobs (q/fetch! (:ds svc) (:engine svc) {:entity :job :style :native :filter {"run-id" u}
-                                                :limit build/max-limit})]
+        jobs (q/fetch! (:ds svc) (:engine svc)
+                       (authz/scoped {:entity :job :style :native :filter {"run-id" u}
+                                      :limit build/max-limit}))]
     (assoc run
            :scopes (scopes svc u)
            :steps (all-open svc :execution u)
@@ -151,13 +166,15 @@
            :incidents (all-open svc :incident u))))
 
 (defn- read-one [svc resource req]
-  (let [u (uuid! req :resource/not-found)
+  (let [u (if (:text? resource)
+            (get-in req [:path-params :id])
+            (uuid! req :resource/not-found))
         r (or (row svc resource u)
               (fmt/fail 404 :resource/not-found (str "Not found: " u)))]
     (case (:entity resource)
       :process-instance (run-detail svc r)
       :deployment (assoc r :resources (deploy/resources (:deploy svc) u))
-      r)))
+      (first (rule-permissions svc (:entity resource) [r])))))
 
 ;;; Events
 
@@ -197,7 +214,7 @@
         r (deploy/deploy! (:deploy svc)
                           {:name (field "name")
                            :source (field "source")
-                           :actor (get-in req [:wf/principal :id])
+                           :actor (get-in req [:wf/principal :user-id])
                            :enable-duplicate-filtering (flag "enable-duplicate-filtering")
                            :deploy-changed-only (flag "deploy-changed-only")
                            :activation-time (deployments/parse-activation (field "activation-time"))
@@ -222,14 +239,15 @@
 
 (defn routes
   "Reitit route data below /api; `svc` is a wf.service.deploy service with a :command."
-  [{:keys [kind] :as deploy-svc}]
+  [{:keys [kind] :as deploy-svc} identity-svc]
   (let [cfg (select-keys deploy-svc [:ds :kind :command])
         svc (assoc cfg
                    :engine (q/engine kind)
                    :deploy deploy-svc
                    :definitions (definition/service cfg)
                    :instances (instance/service cfg)
-                   :correlate (correlate/service cfg))
+                   :correlate (correlate/service cfg)
+                   :identity identity-svc)
         ok (fn [req body] (fmt/response req 200 body))
         document (delay (openapi/document (:engine svc) resources))
         multi #(multipart/wrap-multipart-params % {:store (byte-array-store/byte-array-store)})]
@@ -237,7 +255,7 @@
      ["/commands"
       {:post {:handler (fn [req]
                          (ok req (commands/execute! svc (commands/parse (fmt/read-body req))
-                                                    (get-in req [:wf/principal :id]))))}}]
+                                                    (get-in req [:wf/principal :user-id]))))}}]
      ["/schema" {:get {:handler (fn [req] (ok req @document))}}]
      ["/files/{id}" {:get {:handler (fn [req] (file svc req))}}]
      ["/runs/{id}/events" {:get {:handler (fn [req] (ok req (run-events svc req)))}}]

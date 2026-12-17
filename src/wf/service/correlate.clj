@@ -20,6 +20,7 @@
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
+            [wf.authz.context :as authz]
             [wf.engine.evolve :as evolve]
             [wf.engine.expr :as expr]
             [wf.id :as id]
@@ -206,13 +207,22 @@
   (let [r (start-run! svc target business-key variables)]
     (with-vars svc (start-result target business-key r) variables-in-result?)))
 
+(defn- check-delivery! [{:keys [ds]} subs]
+  (when authz/*authz*
+    (doseq [run-id (distinct (map :run-id subs))]
+      (authz/check! :message/correlate (authz/run-ids ds run-id)))))
+
+(defn- check-starts! [targets]
+  (doseq [t targets]
+    (authz/check! :run/start {:definition-key (:key t)})))
+
 (defn correlate!
   "See the namespace doc."
   [svc {:keys [name all?] :as req}]
   (let [subs (waiting svc req)]
     (cond
       (seq subs)
-      (if all?
+      (if (do (check-delivery! svc subs) all?)
         {:results (vec (keep #(deliver! svc req %) subs))}
         (if (> (count subs) 1)
           (many! req "execution" (count subs))
@@ -225,4 +235,6 @@
         (cond
           (empty? targets) (if all? {:results []} (none! name))
           (and (not all?) (> (count targets) 1)) (many! req "process definition" (count targets))
-          :else {:results (mapv #(start! svc req %) (if all? targets [(first targets)]))})))))
+          :else (let [targets (if all? targets [(first targets)])]
+                  (check-starts! targets)
+                  {:results (mapv #(start! svc req %) targets)}))))))

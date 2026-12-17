@@ -2,20 +2,29 @@
   "Ring handler. A pure function of its explicit dependencies map:
     :ready?        (fn [] bool), readiness; false once shutdown begins
     :deploy        wf.service.deploy service; mounts the deployment endpoints
+    :auth          wf.auth.core authenticator; without it requests are anonymous
+    :identity      wf.service.identity service; mounts the identity endpoints and enforces
+                   authorization (wf.http.authz) on authenticated requests
+    :authorize?    false turns enforcement off
     :extra-routes  reitit route data appended to the compatible API"
   (:require [charred.api :as json]
             [clojure.string :as str]
             [reitit.coercion.malli :as malli]
             [reitit.ring :as ring]
             [reitit.ring.coercion :as rrc]
+            [wf.auth.core :as auth]
+            [wf.http.authz :as authz]
             [wf.http.conditions :as conditions]
             [wf.http.deployments :as deployments]
             [wf.http.errors :as errors]
+            [wf.http.identity :as identity]
             [wf.http.messages :as messages]
             [wf.http.native :as native]
             [wf.http.runtime :as runtime]
             [wf.http.signals :as signals]
-            [wf.http.subscriptions :as subscriptions])
+            [wf.http.subscriptions :as subscriptions]
+            [wf.service.definition :as definition]
+            [wf.service.instance :as instance])
   (:import (java.io InputStream)))
 
 (def camunda-version "7.24.0")
@@ -57,14 +66,14 @@
 
 (def ^:private engine-prefixes ["/engine-rest" "/engine-rest/engine/default"])
 
-(defn routes [{:keys [ready? extra-routes deploy] :or {ready? (constantly true)}}]
+(defn routes [{:keys [ready? extra-routes deploy] identity-svc :identity :or {ready? (constantly true)}}]
   [["/api/status/live"  {:get {:responses {200 {:body status-body}}
                                :handler   (fn [_] {:status 200 :body {:status "UP"}})}}]
    ["/api/status/ready" {:get {:responses {200 {:body status-body} 503 {:body status-body}}
                                :handler   (fn [_] (if (ready?)
                                                     {:status 200 :body {:status "UP"}}
                                                     {:status 503 :body {:status "DOWN"}}))}}]
-   (when (:command deploy) (native/routes deploy))
+   (when (:command deploy) (native/routes deploy identity-svc))
    (compat-routes "/engine-rest")
    (compat-routes "/engine-rest/engine/default")
    (when deploy (mapv #(deployments/routes deploy %) engine-prefixes))
@@ -73,19 +82,33 @@
    (when (:command deploy) (mapv #(conditions/routes deploy %) engine-prefixes))
    (when deploy (mapv #(subscriptions/routes deploy %) engine-prefixes))
    (when (:command deploy) (mapv #(runtime/routes deploy %) engine-prefixes))
+   (when identity-svc (mapv #(identity/routes identity-svc %) engine-prefixes))
    extra-routes])
+
+(defn- policy-env [{:keys [deploy] identity-svc :identity}]
+  (let [cfg (select-keys (or deploy identity-svc) [:ds :kind :command])]
+    (cond-> (assoc cfg :identity identity-svc)
+      deploy (assoc :definitions (definition/service cfg)
+                    :instances (instance/service cfg)))))
+
+(defn router
+  "The reitit router of `handler`."
+  [{identity-svc :identity :as deps}]
+  (ring/router
+   (routes deps)
+   {:conflicts nil
+    :data {:coercion   malli/coercion
+           :middleware (cond-> []
+                         identity-svc (conj (authz/middleware (policy-env deps)))
+                         true (conj rrc/coerce-request-middleware
+                                    rrc/coerce-response-middleware))}}))
 
 (defn handler
   "Build the Ring handler from explicit dependencies."
-  [deps]
-  (-> (ring/ring-handler
-       (ring/router
-        (routes deps)
-        {:conflicts nil
-         :data {:coercion   malli/coercion
-                :middleware [rrc/coerce-request-middleware
-                             rrc/coerce-response-middleware]}})
-       (ring/create-default-handler errors/default-responses))
+  [{authenticator :auth identity-svc :identity :keys [authorize?] :or {authorize? true} :as deps}]
+  (-> (ring/ring-handler (router deps) (ring/create-default-handler errors/default-responses))
       wrap-parse-json
+      (cond-> (and identity-svc authorize?) (authz/wrap identity-svc))
+      (cond-> authenticator (auth/wrap authenticator))
       errors/middleware
       wrap-encode-json))

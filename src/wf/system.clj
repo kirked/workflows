@@ -35,6 +35,15 @@
 (defstate migrations
   :start ((resolve-fn 'wf.store.migrate/migrate! "migrations") (:db/kind cfg) datasource))
 
+(defn- identity-fn [n]
+  (resolve-fn (symbol "wf.service.identity" n) "identity service"))
+
+(defn- identity-service []
+  ((identity-fn "service") {:ds datasource :kind (:db/kind cfg)}))
+
+(defstate starting-groups
+  :start ((identity-fn "seed!") (identity-service)))
+
 ;; Placeholders until their phases land; each will take cfg and datasource.
 (defstate registries :start ::pending)
 (defstate definition-cache :start ::pending)
@@ -49,6 +58,14 @@
        (try (some? (jdbc/execute-one! datasource ["select 1"]))
             (catch Exception _ false))))
 
+(defn- accounts
+  "Local account functions for authentication, bound to the identity service."
+  [deps]
+  (let [f   (fn [n] (resolve-fn (symbol "wf.service.identity" n) "identity service"))
+        svc ((resolve-fn 'wf.service.identity/service "identity service") deps)]
+    (into {} (for [n ["verify-password" "user-groups" "user-exists?" "user-revision"]]
+               [(keyword n) (partial (f n) svc)]))))
+
 (defstate http-server
   :start (let [kind (:db/kind cfg)
                command ((resolve-fn 'wf.service.command/service "command service")
@@ -57,8 +74,12 @@
                          :project! @(resolve-fn 'wf.projection/project! "projection")})
                deploy ((resolve-fn 'wf.service.deploy/service "deployment service")
                        {:ds datasource :kind kind :command command})
+               identity ((identity-fn "service") {:ds datasource :kind kind})
+               auth ((resolve-fn 'wf.auth.core/authenticator "authentication")
+                     cfg (accounts {:ds datasource :kind kind}))
                handler ((resolve-fn 'wf.http.routes/handler "HTTP handler")
-                        {:ready? ready? :deploy deploy})]
+                        {:ready? ready? :deploy deploy :auth auth :identity identity
+                         :authorize? (:authorization/enabled cfg true)})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
   :stop (do (reset! accepting? false)
             (http-server)))
@@ -75,7 +96,7 @@
   (mount/stop))
 
 (def ^:private not-implemented
-  #{"import" "rebuild" "verify" "archive" "clean" "redact" "create-admin"})
+  #{"import" "rebuild" "verify" "archive" "clean" "redact"})
 
 (defn- serve []
   (start {})
@@ -87,15 +108,31 @@
   (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
   (mount/stop))
 
+(defn- read-password [[flag path :as args]]
+  (let [text (cond (empty? args) (slurp *in*)
+                   (and (= "--password-file" flag) path (= 2 (count args))) (slurp path))]
+    (some-> text (str/replace #"\r?\n\z" ""))))
+
+(defn- create-admin [[user-id & args]]
+  (if-let [password (when user-id (read-password args))]
+    (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+        (try (let [r ((identity-fn "create-admin!") (identity-service) user-id password)]
+               (println (str "administrator " user-id " " (name r)))
+               0)
+             (finally (mount/stop))))
+    (do (println "usage: wf create-admin <user-id> [--password-file <path>]  (default: stdin)")
+        64)))
+
 (defn run
   "Dispatches a subcommand (default serve); returns an exit code or blocks."
-  [[cmd & _args]]
+  [[cmd & args]]
   (let [cmd (or cmd "serve")]
     (cond
       (= cmd "serve")      (serve)
       (= cmd "migrate-db") (do (migrate-db) 0)
+      (= cmd "create-admin") (create-admin args)
       (not-implemented cmd) (do (println (str cmd ": not implemented")) 2)
-      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db"} not-implemented))) ">"))
+      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin"} not-implemented))) ">"))
                 64))))
 
 (defn main [args]

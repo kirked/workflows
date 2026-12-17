@@ -1,7 +1,8 @@
 (ns wf.http.errors
   "Camunda-style error bodies: {type, message, code}."
   (:require [com.brunobonacci.mulog :as mu]
-            [reitit.coercion :as coercion]))
+            [reitit.coercion :as coercion]
+            [wf.authz.context :as authz]))
 
 (defn error-response
   [status type message code]
@@ -25,10 +26,27 @@
                        (some-> ex ex-data :in first name))
                   0))
 
+(defn denied
+  "Camunda's 403 body for an :authz/denied exception."
+  [ex]
+  (let [{:keys [user-id missing]} (ex-data ex)
+        entry (fn [{:keys [permission resource id]}]
+                {:permissionName (authz/permission-name permission)
+                 :resourceName (authz/resource-name resource)
+                 :resourceId id})
+        one (when (= 1 (count missing)) (entry (first missing)))]
+    (assoc-in (error-response 403 "AuthorizationException" (ex-message ex) 0)
+              [:body]
+              {:type "AuthorizationException" :message (ex-message ex) :code 0 :userId user-id
+               :resourceName (:resourceName one) :resourceId (:resourceId one)
+               :permissionName (:permissionName one)
+               :missingAuthorizations (mapv entry missing)})))
+
 (defn- ->response [ex]
   (let [{:wf.http/keys [status type code] t :type} (ex-data ex)]
     (cond
       status                          (error-response status type (ex-message ex) (or code 0))
+      (= t :authz/denied)             (denied ex)
       (= t ::coercion/request-coercion) (invalid-request ex)
       :else                           (unexpected ex))))
 

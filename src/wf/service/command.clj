@@ -22,10 +22,12 @@
   (:require [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
+            [wf.authz.context :as authz]
             [wf.engine.decide :as decide]
             [wf.engine.evolve :as evolve]
             [wf.id :as id]
             [wf.schema.state :as state]
+            [wf.service.identity :as identity]
             [wf.store.events :as events])
   (:import (java.sql SQLException)
            (java.time Instant LocalDate ZoneOffset)
@@ -43,7 +45,8 @@
           :clock #(Instant/now)
           :ids id/uuid7}
          cfg
-         {:store (events/store kind)}))
+         {:store (events/store kind)
+          :identity (identity/service (select-keys cfg [:ds :kind :clock :ids]))}))
 
 (def ^:private ended? #{:completed :canceled :failed})
 
@@ -118,7 +121,7 @@
             e (events/insert-event! store tx period e)]
         (recur more e (conj out e))))))
 
-(defn- attempt [{:keys [ds store clock ids load-model project!] :as svc} run-id command]
+(defn- attempt [{:keys [ds store clock ids load-model project! identity] :as svc} run-id command]
   (jdbc/with-transaction [tx ds]
     (let [txid (events/txid! store tx)
           now (micros (clock))
@@ -133,6 +136,11 @@
       (when (ended? (:run/status st))
         (throw (failure :command/run-ended "run has ended" {:run-id run-id})))
       (let [model (load-model tx (:definition/id st))
+            _ (authz/check! (:type command) {:run-id (some-> (when-not (= :run/start (:type command))
+                                                               run-id)
+                                                             id/uuid->text)
+                                             :definition-key (:model/key model)
+                                             :task-id (some-> (:task-id command) id/uuid->text)})
             op-id (ids)
             decided (decide-loop svc model st vs command now (inc (count prior)))
             stored (append! svc tx t prior decided
@@ -140,7 +148,9 @@
             after (reduce evolve/evolve before stored)]
         (when (seq stored)
           (project! tx {:run-id run-id :root-id root-id :op-id op-id :period (:period t)
-                        :events stored :state-before before :state-after after}))
+                        :events stored :state-before before :state-after after})
+          (identity/task-grants! identity tx stored
+                                 {:now now :actor (:actor command) :op-id op-id}))
         {:run-id run-id :root-id root-id :op-id op-id :txid txid
          :events stored :state after}))))
 

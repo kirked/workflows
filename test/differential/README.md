@@ -45,3 +45,14 @@ The `:runtime` scenario covers definitions, instances and variables. By design t
 ## OpenAPI schemas
 
 `dev/wf/openapi.clj` generates Malli schemas (`resources/openapi/camunda-7.24.malli.edn`) from `resources/openapi/camunda-7.24.json`. Regenerate with `(wf.openapi/write!)`; `openapi_test.clj` fails if the file is stale.
+
+## Authorization
+
+`differential.authz` creates every rule combination of `differential.authz-matrix` in a Camunda 7.24 with authorization and REST authentication on, asks it for its decisions and records them in `recorded/authz-matrix.edn`. `wf.authz-test` replays the recording without Camunda. To record again, use a copy of the distribution with these added to `configuration/default.yml`, on a fresh database:
+
+    camunda.bpm.authorization.enabled: true
+    camunda.bpm.run.auth.enabled: true
+
+    CAMUNDA_URL=http://localhost:8080 clojure -M:dev:test -m differential.authz
+
+As in Camunda's default `authorizationCheckRevokes: auto`, a global rule that lacks a permission denies it only once the user or one of their groups has some revoke rule.

@@ -13,6 +13,67 @@
  {:filters {"tenantIdIn" {:kind :never}
             "withoutTenantId" {:kind :ignore}}}
 
+ :user
+ {:from "wf.identities u"
+  :pk ["u.identity_id"]
+  :where ["u.kind = 'user'"]
+  :columns {:user-id {:expr "u.identity_id" :type :text :camel "id"}
+            :first-name {:expr "u.first_name" :type :text}
+            :last-name {:expr "u.last_name" :type :text}
+            :email {:expr "u.email" :type :text}}
+  :filters {"id" {:column :user-id :op :eq}
+            "idIn" {:column :user-id :op :in}
+            "firstName" {:column :first-name :op :eq}
+            "firstNameLike" {:column :first-name :op :like}
+            "lastName" {:column :last-name :op :eq}
+            "lastNameLike" {:column :last-name :op :like}
+            "email" {:column :email :op :eq}
+            "emailLike" {:column :email :op :like}
+            "memberOfGroup"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.memberships m WHERE m.user_id = u.identity_id AND m.group_id = ?)"}
+            "memberOfTenant" {:kind :never}
+            "potentialStarter" {:kind :never}}
+  :sorts {"userId" :user-id "firstName" :first-name "lastName" :last-name "email" :email}
+  :order [[:user-id :asc]]}
+
+ :group
+ {:from "wf.identities g"
+  :pk ["g.identity_id"]
+  :where ["g.kind = 'group'"]
+  :columns {:group-id {:expr "g.identity_id" :type :text :camel "id"}
+            :name {:expr "g.name" :type :text}
+            :type {:expr "g.type" :type :text}}
+  :filters {"id" {:column :group-id :op :eq}
+            "idIn" {:column :group-id :op :in}
+            "name" {:column :name :op :eq}
+            "nameLike" {:column :name :op :like}
+            "type" {:column :type :op :eq}
+            "member"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.memberships m WHERE m.group_id = g.identity_id AND m.user_id = ?)"}
+            "memberOfTenant" {:kind :never}}
+  :sorts {"id" :group-id "name" :name "type" :type}
+  :order [[:group-id :asc]]}
+
+ :access-rule
+ {:from "wf.access_rules a"
+  :pk ["a.access_rule_id"]
+  :columns {:access-rule-id {:expr "a.access_rule_id" :type :uuid :camel "id"}
+            :effect {:expr "a.effect" :type :text :camel "type"}
+            :user-id {:expr "a.user_id" :type :text}
+            :group-id {:expr "a.group_id" :type :text}
+            :resource-type {:expr "a.resource_type" :type :text}
+            :resource-id {:expr "a.resource_id" :type :text}}
+  :filters {"id" {:column :access-rule-id :op :eq}
+            "type" {:column :effect :op :eq}
+            "userIdIn" {:column :user-id :op :in}
+            "groupIdIn" {:column :group-id :op :in}
+            "resourceType" {:column :resource-type :op :eq}
+            "resourceId" {:column :resource-id :op :eq}}
+  :sorts {"resourceType" :resource-type "resourceId" :resource-id}
+  :order [[:access-rule-id :asc]]}
+
  :deployment
  {:extends [:_tenant-filters]
   :from "wf.deployments dp"

@@ -3,6 +3,7 @@
   Table, column and join text comes from the registry and snippets only;
   user input is reduced to bind parameters or to a registry lookup."
   (:require [clojure.string :as str]
+            [wf.authz.sql :as authz]
             [wf.query.coerce :as coerce]
             [wf.query.cursor :as cursor]
             [wf.query.error :as err]
@@ -251,7 +252,13 @@
                     (sn/frag snippets (if (= dir :asc) :after-asc :after-desc)
                              {:cols (mapv #(get-in e [:columns (first %) :expr]) (:order e))
                               :vals vals})))
-        where   (vec (concat fixed (when open [open]) fsqls (when after [after])))]
+        allowed (when (contains? spec :authz)
+                  (authz/predicate (:authz spec) (:entity spec)
+                                   (if (contains? spec :open)
+                                     (if (nil? (:open spec)) :any (:open spec))
+                                     true)))
+        where   (vec (concat fixed (when open [open]) fsqls (when allowed [allowed])
+                             (when after [after])))]
     {:entity e :style style :where where :types types
      :filter-joins fjoins :sort-joins sort-j
      :select-joins (->> (:columns e) vals (remove :hidden) (keep :join))

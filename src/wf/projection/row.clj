@@ -275,6 +275,55 @@
 (defmethod project-event :definition/unsubscribed [_ e]
   [[:delete-start-subscriptions {:definition-id (:stream/id e)}]])
 
+;;; identity and access
+
+(defn- identity-row [{:keys [stream/id seq]} kind identity-id]
+  {:kind kind :identity-id identity-id :stream-id id :revision seq
+   :name nil :type nil :first-name nil :last-name nil :email nil})
+
+(defn- user-row [{:keys [data] :as e}]
+  [[:upsert-identity (merge (identity-row e "user" (:user-id data))
+                            (select-keys data [:first-name :last-name :email]))]])
+
+(defmethod project-event :identity/user-created [_ e] (user-row e))
+(defmethod project-event :identity/user-updated [_ e] (user-row e))
+
+(defn- group-row [{:keys [data] :as e}]
+  [[:upsert-identity (assoc (identity-row e "group" (:group-id data))
+                            :name (:name data) :type (:group-type data))]])
+
+(defmethod project-event :identity/group-created [_ e] (group-row e))
+(defmethod project-event :identity/group-updated [_ e] (group-row e))
+
+(defmethod project-event :identity/password-changed [_ {:keys [data seq]}]
+  [[:set-identity-revision {:kind "user" :identity-id (:user-id data) :revision seq}]])
+
+(defmethod project-event :identity/user-deleted [_ {:keys [data]}]
+  [[:delete-identity {:kind "user" :identity-id (:user-id data)}]])
+
+(defmethod project-event :identity/group-deleted [_ {:keys [data]}]
+  [[:delete-identity {:kind "group" :identity-id (:group-id data)}]])
+
+(defmethod project-event :identity/membership-added [_ {:keys [data]}]
+  (let [m (select-keys data [:user-id :group-id])]
+    [[:delete-membership m] [:insert-membership m]]))
+
+(defmethod project-event :identity/membership-removed [_ {:keys [data]}]
+  [[:delete-membership (select-keys data [:user-id :group-id])]])
+
+(defn- rule-row [{:keys [data stream/id]}]
+  [[:upsert-rule {:access-rule-id id :effect (name (:effect data))
+                  :user-id (:user-id data) :group-id (:group-id data)
+                  :resource-type (:resource-type data) :resource-id (:resource-id data)
+                  :resource-uuid (parse-uuid (:resource-id data))
+                  :permissions (into-array String (:permissions data))}]])
+
+(defmethod project-event :access-rule/created [_ e] (rule-row e))
+(defmethod project-event :access-rule/updated [_ e] (rule-row e))
+
+(defmethod project-event :access-rule/deleted [_ {:keys [stream/id]}]
+  [[:delete-rule {:access-rule-id id}]])
+
 ;;; deletion
 
 (defmethod project-event :history/deleted [_ {:keys [data]}]

@@ -18,6 +18,7 @@
     :condition/failed      an expression failed (500); a missing variable only makes it false"
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
+            [wf.authz.context :as authz]
             [wf.engine.expr :as expr]
             [wf.id :as id]
             [wf.query :as q]
@@ -55,6 +56,15 @@
       (when-not (#{:command/run-ended :command/not-found} (:type (ex-data e)))
         (throw e)))))
 
+(defn- check-targets!
+  "Every target is checked before the first delivery, as each has its own transaction."
+  [{:keys [ds]} run-ids starts]
+  (when authz/*authz*
+    (doseq [run-id run-ids]
+      (authz/check! :signal/deliver (authz/run-ids ds run-id)))
+    (doseq [t starts]
+      (authz/check! :run/start {:definition-key (:key t)}))))
+
 (defn signal!
   "See the namespace doc. {:name :execution-id (text) :variables {name typed}}; returns
   [{:run-id :op-id}] for the runs woken or started."
@@ -63,10 +73,12 @@
         (comp (remove nil?) (map #(select-keys % [:run-id :op-id])))
         (if execution-id
           (let [sub (resolve-step svc name execution-id)]
+            (check-targets! svc [(:run-id sub)] nil)
             [(deliver-run! svc name variables (:run-id sub) (:step-id sub))])
           (let [subs (correlate/subscriptions svc :signal-subscription {"signalName" name})
                 runs (distinct (map :run-id subs))
                 starts (correlate/start-targets svc :signal name)]
+            (check-targets! svc runs starts)
             (concat (mapv #(deliver-run! svc name variables % nil) runs)
                     (mapv #(correlate/start-run! svc % nil variables) starts))))))
 
@@ -97,6 +109,8 @@
         targets (correlate/start-events svc :conditional defs)]
     (when (empty? targets)
       (fail :condition/no-start "ENGINE-13043 No subscriptions were found during evaluation of the conditional start events."))
+    (doseq [t targets]
+      (authz/check! :run/start {:definition-key (:key t)}))
     (vec (for [t targets
                :when (holds? t variables)]
            (correlate/start-result t business-key (correlate/start-run! svc t business-key variables))))))

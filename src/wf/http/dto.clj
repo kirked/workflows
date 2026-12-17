@@ -1,7 +1,8 @@
 (ns wf.http.dto
   "Request handling shared by the definition, instance, execution and variable resources, and the
   mappings from wf.query rows to Camunda 7.24 DTOs."
-  (:require [wf.http.errors :as errors]
+  (:require [wf.authz.context :as authz]
+            [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
             [wf.query :as q]
@@ -36,7 +37,7 @@
 
 (defn path [req k] (get-in req [:path-params k]))
 (defn path-uuid [req k] (id/text->uuid (path req k)))
-(defn actor [req] (get-in req [:wf/principal :id]))
+(defn actor [req] (get-in req [:wf/principal :user-id]))
 (defn body [req] (or (:body-params req) {}))
 (defn query [req k] (get-in req [:query-params k]))
 (defn flag [req k] (vars/flag (query req k)))
@@ -77,9 +78,9 @@
 (defn- query-spec [{:keys [engine]} entity sorts req]
   (let [[params sort-items] (request-params req)
         names (set (q/filter-names engine entity :compat))]
-    {:entity entity
-     :filter (into {} (filter (fn [[k _]] (names k))) params)
-     :sort (not-empty (sorting sort-items sorts))}))
+    (authz/scoped {:entity entity
+                   :filter (into {} (filter (fn [[k _]] (names k))) params)
+                   :sort (not-empty (sorting sort-items sorts))})))
 
 (defn fetch [{:keys [ds engine]} spec]
   (:items (q/fetch! ds engine spec)))

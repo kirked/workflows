@@ -333,3 +333,117 @@ FROM wf.events WHERE type = 'history/deleted' AND data IS NOT NULL ORDER BY even
 SELECT period, stream_kind, stream_id, seq, root_id, subject_id, type, version, at, actor, op_id,
        CAST(data AS varchar) AS data
 FROM wf.events WHERE root_id = :root-id AND type = 'run/started' AND data IS NOT NULL
+
+-- Identity and access (wf.service.identity). password_hash, failed_logins and locked_until are
+-- not derived: only the service and rebuild write them.
+
+-- :name update-identity :! :n
+UPDATE wf.identities SET stream_id = :stream-id, name = :name, type = :type,
+  first_name = :first-name, last_name = :last-name, email = :email, revision = :revision
+WHERE kind = :kind AND identity_id = :identity-id
+
+-- :name insert-identity :! :n
+INSERT INTO wf.identities (kind, identity_id, stream_id, name, type, first_name, last_name, email,
+  revision)
+VALUES (:kind, :identity-id, :stream-id, :name, :type, :first-name, :last-name, :email, :revision)
+
+-- :name set-identity-revision :! :n
+UPDATE wf.identities SET revision = :revision WHERE kind = :kind AND identity_id = :identity-id
+
+-- :name delete-identity :! :n
+DELETE FROM wf.identities WHERE kind = :kind AND identity_id = :identity-id
+
+-- :name delete-membership :! :n
+DELETE FROM wf.memberships WHERE user_id = :user-id AND group_id = :group-id
+
+-- :name insert-membership :! :n
+INSERT INTO wf.memberships (user_id, group_id) VALUES (:user-id, :group-id)
+
+-- :name update-rule :! :n
+UPDATE wf.access_rules SET effect = :effect, user_id = :user-id, group_id = :group-id,
+  resource_type = :resource-type, resource_id = :resource-id, resource_uuid = :resource-uuid,
+  permissions = :permissions
+WHERE access_rule_id = :access-rule-id
+
+-- :name insert-rule :! :n
+INSERT INTO wf.access_rules (access_rule_id, effect, user_id, group_id, resource_type,
+  resource_id, resource_uuid, permissions)
+VALUES (:access-rule-id, :effect, :user-id, :group-id, :resource-type, :resource-id,
+  :resource-uuid, :permissions)
+
+-- :name delete-rule :! :n
+DELETE FROM wf.access_rules WHERE access_rule_id = :access-rule-id
+
+-- :name delete-stream-memberships :! :n
+DELETE FROM wf.memberships WHERE user_id IN
+  (SELECT identity_id FROM wf.identities WHERE kind = 'user' AND stream_id = :stream-id)
+
+-- :name delete-stream-identity :! :n
+DELETE FROM wf.identities WHERE stream_id = :stream-id
+
+-- :name clear-memberships :! :n
+DELETE FROM wf.memberships
+
+-- :name clear-access-rules :! :n
+DELETE FROM wf.access_rules
+
+-- :name select-identity-secrets :? :*
+SELECT kind, identity_id, password_hash, failed_logins, locked_until
+FROM wf.identities WHERE stream_id = :stream-id
+
+-- :name restore-identity-secrets :! :n
+UPDATE wf.identities SET password_hash = :password-hash, failed_logins = :failed-logins,
+  locked_until = :locked-until
+WHERE kind = :kind AND identity_id = :identity-id
+
+-- :name select-identity :? :1
+SELECT kind, identity_id, name, type, first_name, last_name, email, password_hash, failed_logins,
+  locked_until, revision
+FROM wf.identities WHERE kind = :kind AND identity_id = :identity-id
+
+-- :name set-password-hash :! :n
+UPDATE wf.identities SET password_hash = :password-hash
+WHERE kind = 'user' AND identity_id = :identity-id
+
+-- :name replace-password-hash :! :n
+UPDATE wf.identities SET password_hash = :password-hash
+WHERE kind = 'user' AND identity_id = :identity-id AND password_hash = :old
+
+-- :name record-failed-login :! :n
+UPDATE wf.identities SET failed_logins = failed_logins + 1, locked_until = :locked-until
+WHERE kind = 'user' AND identity_id = :identity-id
+
+-- :name reset-failed-logins :! :n
+UPDATE wf.identities SET failed_logins = 0, locked_until = NULL
+WHERE kind = 'user' AND identity_id = :identity-id
+
+-- :name select-membership :? :1
+SELECT user_id FROM wf.memberships WHERE user_id = :user-id AND group_id = :group-id
+
+-- :name select-user-groups :? :*
+SELECT group_id FROM wf.memberships WHERE user_id = :user-id ORDER BY group_id
+
+-- :name select-group-members :? :*
+SELECT user_id FROM wf.memberships WHERE group_id = :group-id ORDER BY user_id
+
+-- :name select-rule :? :1
+SELECT access_rule_id, effect, user_id, group_id, resource_type, resource_id, permissions
+FROM wf.access_rules WHERE access_rule_id = :access-rule-id
+
+-- :name select-rules :? :*
+SELECT access_rule_id, effect, user_id, group_id, resource_type, resource_id, permissions
+FROM wf.access_rules
+WHERE effect = 'global' OR user_id = :user-id OR group_id IN (:v*:group-ids)
+ORDER BY access_rule_id
+
+-- :name select-same-rule :? :1
+SELECT access_rule_id FROM wf.access_rules
+WHERE effect = :effect AND resource_type = :resource-type AND resource_id = :resource-id
+  AND (user_id = :user-id OR group_id = :group-id)
+
+-- :name select-resource-rules :? :*
+SELECT access_rule_id FROM wf.access_rules
+WHERE resource_type = :resource-type AND resource_id = :resource-id
+
+-- :name select-any-identity-event :? :1
+SELECT event_id FROM wf.events WHERE stream_kind IN ('identity', 'access-rule') LIMIT 1

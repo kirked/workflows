@@ -66,7 +66,10 @@
   (doseq [n run-row-deletes] (call stmts tx n {:run-id stream-id}))
   (doseq [n [:delete-task-stream-participants :delete-task-stream-task :delete-decision-stream]]
     (call stmts tx n {:stream-id stream-id}))
-  (call stmts tx :delete-start-subscriptions {:definition-id stream-id}))
+  (call stmts tx :delete-start-subscriptions {:definition-id stream-id})
+  (call stmts tx :delete-stream-memberships {:stream-id stream-id})
+  (call stmts tx :delete-stream-identity {:stream-id stream-id})
+  (call stmts tx :delete-rule {:access-rule-id stream-id}))
 
 (defn- delete-history! [stmts tx {:keys [target-stream-id seqs]}]
   (if (empty? seqs)
@@ -99,6 +102,8 @@
       :upsert-variable (upsert-variable! stmts tx p)
       :upsert-deployment (upsert! stmts tx :update-deployment :insert-deployment p)
       :upsert-definition (upsert! stmts tx :update-definition :insert-definition p)
+      :upsert-identity (upsert! stmts tx :update-identity :insert-identity p)
+      :upsert-rule (upsert! stmts tx :update-rule :insert-rule p)
       :delete-history (delete-history! stmts tx p)
       :migrate-open-rows (migrate-open-rows! tx p)
       :fn (p tx stmts)

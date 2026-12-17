@@ -5,6 +5,7 @@
   as it ignores them."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
+            [wf.authz.context :as authz]
             [wf.http.errors :as errors]
             [wf.query :as q]))
 
@@ -71,14 +72,16 @@
       (ok (if (and max-results (neg? max-results))
             []
             (mapv dto (:items (q/fetch! ds engine
-                                        (assoc spec
-                                               :first-result (some-> first-result (max 0))
-                                               :max-results max-results)))))))))
+                                        (authz/scoped
+                                         (assoc spec
+                                                :first-result (some-> first-result (max 0))
+                                                :max-results max-results))))))))))
 
 (defn- count-handler [{:keys [ds engine]}]
   (fn [{qp :query-params}]
     (sorting qp)
-    (ok {:count (q/count! ds engine {:entity :event-subscription :filter (filters engine qp)})})))
+    (ok {:count (q/count! ds engine (authz/scoped {:entity :event-subscription
+                                                   :filter (filters engine qp)}))})))
 
 (defn routes
   "Reitit route data below `prefix`; `svc` needs :ds and :kind."

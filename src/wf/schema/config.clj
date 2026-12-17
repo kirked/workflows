@@ -1,6 +1,7 @@
 (ns wf.schema.config
   "Malli schema for the application configuration."
-  (:require [malli.core :as m]
+  (:require [clojure.string :as str]
+            [malli.core :as m]
             [malli.error :as me]))
 
 (def ^:private hhmm [:re #"^([01]\d|2[0-3]):[0-5]\d$"])
@@ -20,7 +21,10 @@
            [:port [:int {:min 0 :max 65535}]]
            [:options {:optional true} :map]]]
    [:auth/mode [:enum :direct :upstream]]
-   [:auth/basic {:optional true} [:map [:enabled? :boolean]]]
+   [:auth/basic {:optional true}
+    [:map
+     [:enabled? :boolean]
+     [:cache-ttl {:optional true} [:int {:min 0 :max 3600}]]]]
    [:auth/oidc {:optional true}
     [:map
      [:issuer :string]
@@ -28,14 +32,22 @@
      [:user-claim [:vector :string]]
      [:groups-claim [:vector :string]]
      [:group-map {:optional true} [:map-of :string :string]]
-     [:link-accounts? {:optional true} :boolean]]]
+     [:link-accounts? {:optional true} :boolean]
+     [:algorithms {:optional true}
+      [:vector {:min 1} [:enum :rs256 :rs384 :rs512 :ps256 :ps384 :ps512 :es256 :es384 :es512]]]
+     [:clock-skew {:optional true} [:int {:min 0 :max 600}]]
+     [:jwks-min-refresh {:optional true} [:int {:min 0}]]
+     [:jwks-max-age {:optional true} [:int {:min 1}]]]]
    [:auth/upstream {:optional true}
     [:map
      [:user-header :string]
      [:groups-header {:optional true} :string]
      [:shared-secret-header {:optional true} :string]
      [:shared-secret {:optional true} :string]
-     [:trusted-proxies {:optional true} [:vector :string]]]]
+     [:trusted-proxies {:optional true} [:vector :string]]
+     [:group-map {:optional true} [:map-of :string :string]]
+     [:link-accounts? {:optional true} :boolean]]]
+   [:authorization/enabled {:optional true} :boolean]
    [:history/deletion [:map [:mode [:enum :hide :erase :purge]]]]
    [:history/ttl
     [:map
@@ -55,7 +67,7 @@
 (defn cross-checks
   "Rules a schema cannot express. Returns a seq of messages."
   [profile cfg]
-  (let [{:keys [db/kind auth/mode auth/upstream history/ttl]} cfg]
+  (let [{:keys [db/kind auth/mode auth/basic auth/oidc auth/upstream history/ttl]} cfg]
     (cond-> []
       (and (= profile :prod) (= kind :h2))
       (conj ":db/kind :h2 is not allowed in the prod profile")
@@ -67,12 +79,18 @@
       (conj ":db/url must be a jdbc:h2: url when :db/kind is :h2")
 
       (and (= mode :upstream)
-           (not (or (and (:shared-secret-header upstream) (:shared-secret upstream))
+           (not (or (and (:shared-secret-header upstream) (not (str/blank? (:shared-secret upstream))))
                     (seq (:trusted-proxies upstream)))))
       (conj ":auth/mode :upstream needs a shared secret header or :trusted-proxies in :auth/upstream")
 
       (and (= mode :upstream) (not (:user-header upstream)))
       (conj ":auth/mode :upstream needs :user-header in :auth/upstream")
+
+      (and (= mode :direct) (false? (:enabled? basic)) (not oidc))
+      (conj ":auth/mode :direct needs :auth/basic enabled or :auth/oidc")
+
+      (and (= profile :prod) oidc (not (str/starts-with? (:issuer oidc) "https://")))
+      (conj ":auth/oidc :issuer must be https in the prod profile")
 
       (and (:enforce? ttl) (not (:mode ttl)))
       (conj ":history/ttl enforcement is on but no :mode is given"))))

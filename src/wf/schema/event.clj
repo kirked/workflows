@@ -7,7 +7,11 @@
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
-  :definition/subscribed :definition/unsubscribed :run/suspension-set.
+  :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
+  access-rule streams :identity/user-created -updated -deleted -unlocked,
+  :identity/password-changed, :identity/group-created -updated -deleted,
+  :identity/membership-added -removed and :access-rule/created -updated -deleted. Identity events
+  never carry a password or hash.
   Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
   are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
   A deployment's deletion also appends :definition/hidden to each of its definition streams.
@@ -40,6 +44,29 @@
    [:start-after [:map [:kind [:= :start-after]] [:element-id :string] [:scope {:optional true} :uuid]]]
    [:start-transition [:map [:kind [:= :start-transition]] [:flow-id :string]]]
    [:cancel [:map [:kind [:= :cancel]] [:step-id :uuid]]]])
+
+(def ^:private user-data
+  (obj [:user-id :string]
+       [:first-name {:optional true} [:maybe :string]]
+       [:last-name {:optional true} [:maybe :string]]
+       [:email {:optional true} [:maybe :string]]))
+
+(def ^:private group-data
+  (obj [:group-id :string]
+       [:name {:optional true} [:maybe :string]]
+       [:group-type {:optional true} [:maybe :string]]))
+
+(def ^:private user-ref (obj [:user-id :string]))
+
+(def ^:private membership-data (obj [:user-id :string] [:group-id :string]))
+
+(def ^:private rule-data
+  (obj [:effect [:enum :global :grant :revoke]]
+       [:user-id [:maybe :string]]
+       [:group-id [:maybe :string]]
+       [:resource-type :string]
+       [:resource-id :string]
+       [:permissions [:vector {:gen/max 3} :string]]))
 
 (def registry
   {:run/started
@@ -202,6 +229,19 @@
    :run/suspension-set
    {:version 1
     :data (obj [:suspended :boolean])}
+   :identity/user-created {:version 1 :data user-data}
+   :identity/user-updated {:version 1 :data user-data}
+   :identity/user-deleted {:version 1 :data user-ref}
+   :identity/user-unlocked {:version 1 :data user-ref}
+   :identity/password-changed {:version 1 :data user-ref}
+   :identity/group-created {:version 1 :data group-data}
+   :identity/group-updated {:version 1 :data group-data}
+   :identity/group-deleted {:version 1 :data (obj [:group-id :string])}
+   :identity/membership-added {:version 1 :data membership-data}
+   :identity/membership-removed {:version 1 :data membership-data}
+   :access-rule/created {:version 1 :data rule-data}
+   :access-rule/updated {:version 1 :data rule-data}
+   :access-rule/deleted {:version 1 :data (obj)}
    :stream/purged
    {:version 1
     :data (obj [:mode [:enum :hide :erase]]

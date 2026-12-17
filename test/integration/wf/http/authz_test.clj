@@ -1,0 +1,551 @@
+(ns wf.http.authz-test
+  "Phase 4 exit: every route has an authorization entry, and each starting role may do exactly
+  what D9.2 lists, however the caller authenticates."
+  (:require [charred.api :as json]
+            [clojure.set :as set]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [reitit.core :as r]
+            [unit.wf.auth.support :as auth-support]
+            [wf.auth.core :as auth]
+            [wf.http.authz :as authz]
+            [wf.http.commands :as commands]
+            [wf.http.routes :as routes]
+            [wf.projection :as proj]
+            [wf.service.command :as cmd]
+            [wf.service.deploy :as deploy]
+            [wf.service.identity :as identity]
+            [wf.store.datasource :as datasource]
+            [wf.store.migrate :as migrate]
+            [wf.store.test-db :as test-db])
+  (:import (java.io ByteArrayInputStream)
+           (java.net URLDecoder)))
+
+(def ^:private roles {\A "wf-admin" \O "wf-operator" \D "wf-deployer"
+                      \W "wf-worker" \U "wf-user" \V "wf-viewer"})
+
+(def ^:private group-map (zipmap (vals roles) (vals roles)))
+
+(def ^:private models
+  (into {} (for [n ["inst" "ev-msg" "ev-sig" "ev-cond" "ev-start"]]
+             [n (slurp (str "test/differential/models/" n ".bpmn"))])))
+
+;;; Environment
+
+(defn- accounts [idn]
+  (into {} (for [[k f] {:verify-password identity/verify-password :user-groups identity/user-groups
+                        :user-exists? identity/user-exists? :user-revision identity/user-revision}]
+             [k (partial f idn)])))
+
+(defn- with-env [kind f]
+  (let [[cfg stop] (test-db/fresh-db kind)
+        key-pair (auth-support/key-pair "k1")
+        {:keys [url] stop-issuer :stop} (auth-support/issuer key-pair)]
+    (try
+      (with-open [admin-ds (datasource/open cfg)]
+        (migrate/migrate! kind admin-ds)
+        (with-open [ds (if (= :postgres kind)
+                         (doto (com.zaxxer.hikari.HikariDataSource.)
+                           (.setJdbcUrl (:db/url cfg)) (.setUsername (:db/user cfg))
+                           (.setPassword (:db/password cfg)) (.setMaximumPoolSize 8)
+                           (.setConnectionInitSql "SET ROLE wf_service"))
+                         (datasource/open (assoc cfg :db/pool {:max-size 8})))]
+          (let [command (cmd/service {:ds ds :kind kind :project! proj/project!
+                                      :load-model (deploy/model-loader kind)})
+                idn (identity/service {:ds ds :kind kind})
+                deps {:deploy (deploy/service {:ds ds :kind kind :command command}) :identity idn}
+                app (fn [config]
+                      (routes/handler (assoc deps :auth (auth/authenticator config (accounts idn)))))
+                direct (app {:auth/mode :direct
+                             :auth/basic {:enabled? true}
+                             :auth/oidc {:issuer url :audience "wf" :user-claim ["sub"]
+                                         :groups-claim ["groups"] :group-map group-map}})
+                upstream (app {:auth/mode :upstream
+                               :auth/upstream {:user-header "X-User" :groups-header "X-Groups"
+                                               :shared-secret-header "X-Proof"
+                                               :shared-secret "s3cret" :group-map group-map}})]
+            (identity/seed! idn)
+            (doseq [[c group] (assoc roles \R "wf-admin")]
+              (identity/create-user! idn {:user-id (str "basic-" c) :password "pw"})
+              (identity/add-membership! idn (str "basic-" c) group))
+            (f {:identity idn :deps deps :direct direct :upstream upstream :key key-pair :issuer url
+                :counter (atom 0)}))))
+      (finally (stop-issuer) (stop)))))
+
+(defn- credentials
+  "[handler headers] of the role's caller under the authentication method."
+  [{:keys [direct upstream key issuer]} method role]
+  (case method
+    :basic [direct {"authorization" (auth-support/basic (str "basic-" role) "pw")}]
+    :oidc [direct {"authorization"
+                   (str "Bearer "
+                        (auth-support/sign key {"iss" issuer "aud" "wf" "sub" (str "oidc-" role)
+                                                "exp" (+ 600 (quot (System/currentTimeMillis) 1000))
+                                                "groups" [(roles role)]}))}]
+    :upstream [upstream {"x-proof" "s3cret" "x-user" (str "up-" role) "x-groups" (roles role)}]))
+
+(defn- send! [handler headers {:keys [method uri query body content-type]}]
+  (let [text (cond (string? body) body body (json/write-json-str body))
+        resp (handler {:request-method method :uri uri :query-string query :scheme :http
+                       :server-name "localhost" :server-port 80 :remote-addr "10.0.0.1"
+                       :headers (cond-> headers
+                                  text (assoc "content-type" (or content-type "application/json")))
+                       :body (when text (ByteArrayInputStream. (.getBytes ^String text "UTF-8")))})
+        b (:body resp)
+        b (if (instance? java.io.InputStream b) (slurp b) b)]
+    {:status (:status resp)
+     :body (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b) b)}))
+
+;;; Fixtures, made by a local administrator who is none of the callers
+
+(defn- admin! [env request]
+  (let [[h headers] (credentials env :basic \R)
+        {:keys [status body] :as resp} (send! h headers request)]
+    (assert (< status 300) (pr-str request resp))
+    body))
+
+(defn- GET [env uri & [query]] (admin! env {:method :get :uri uri :query query}))
+(defn- POST [env uri body] (admin! env {:method :post :uri uri :body body}))
+(defn- fresh [{:keys [counter]} prefix] (str prefix (swap! counter inc)))
+
+(defn- multipart [uri files]
+  (let [b "xxBOUNDARYxx"]
+    {:method :post :uri uri :content-type (str "multipart/form-data; boundary=" b)
+     :body (str (str/join (for [[n content] files]
+                            (str "--" b "\r\nContent-Disposition: form-data; name=\"" n
+                                 "\"; filename=\"" n "\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                                 content "\r\n")))
+                "--" b "--\r\n")}))
+
+(defn- deploy! [env files]
+  (admin! env (multipart "/engine-rest/deployment/create" files)))
+
+(defn- definition!
+  "A deployment of its own: {:deployment :definition :key}."
+  [env]
+  (let [k (fresh env "own")
+        d (deploy! env [[(str k ".bpmn") (str/replace (models "inst") "diffInst" k)]])]
+    {:deployment (get d "id") :definition (key (first (get d "deployedProcessDefinitions"))) :key k}))
+
+(defn- instance! [env & [k]]
+  (get (POST env (str "/engine-rest/process-definition/key/" (or k "diffInst") "/start")
+             {:variables {:v {:value 1} :b {:value "aGk=" :type "Bytes"}}})
+       "id"))
+
+(defn- waiting! [env message]
+  (get-in (POST env "/engine-rest/message" {:messageName message :resultEnabled true})
+          [0 "processInstance" "id"]))
+
+(defn- user! [env]
+  (let [u (fresh env "u")]
+    (POST env "/engine-rest/user/create" {:profile {:id u} :credentials {:password "pw"}})
+    u))
+
+(defn- group! [env]
+  (let [g (fresh env "g")]
+    (POST env "/engine-rest/group/create" {:id g :name g})
+    g))
+
+(defn- member! [env]
+  (let [u (user! env) g (group! env)]
+    (admin! env {:method :put :uri (str "/engine-rest/group/" g "/members/" u)})
+    [u g]))
+
+(defn- rule-body [env]
+  {:type 1 :userId (fresh env "n") :resourceType 1 :resourceId "z" :permissions ["READ"]})
+
+(defn- rule! [env] (get (POST env "/engine-rest/authorization/create" (rule-body env)) "id"))
+
+(defn- shared! [env]
+  (let [d (deploy! env (for [[n xml] models] [(str n ".bpmn") xml]))
+        pd (get-in (GET env "/engine-rest/process-definition" "key=diffInst") [0 "id"])
+        pi (instance! env)
+        var-id (->> (GET env "/engine-rest/variable-instance" (str "processInstanceIdIn=" pi))
+                    (some #(when (= "b" (get % "name")) (get % "id"))))
+        [u g] (member! env)
+        dep (get d "id")]
+    {:dep dep :pd pd :pi pi :var var-id :user u :group g :rule (rule! env)
+     :resource (get-in (GET env (str "/engine-rest/deployment/" dep "/resources")) [0 "id"])}))
+
+;;; The matrix: [label allowed-roles (fn [env shared] request) & flags]
+
+(def ^:private all "AODWUV")
+(def ^:private def-read "AODUV")
+(def ^:private run-read "AOV")
+(def ^:private dep-read "AOD")
+(def ^:private starters "AOU")
+(def ^:private run-write "AO")
+(def ^:private admin "A")
+
+(defn- req
+  ([method uri] {:method method :uri (str "/engine-rest" uri)})
+  ([method uri body] (assoc (req method uri) :body body))
+  ([method uri body query] (assoc (req method uri body) :query query)))
+
+(defn- definition-rows []
+  (let [templates {"" :get "/xml" :get "/diagram" :get "/statistics" :get "/startForm" :get}]
+    (concat
+     (for [suffix ["" "/count"]]
+       [[:get (str "/process-definition" suffix)] def-read
+        (fn [_ _] (req :get (str "/process-definition" suffix)))])
+     (for [[suffix] templates, by [:id :key]]
+       [[:get (str (if (= :id by) "/process-definition/{id}" "/process-definition/key/{key}") suffix)]
+        ;; forms are not supported: 404 for everyone
+        (if (= "/startForm" suffix) "" def-read)
+        (fn [_ s] (req :get (str "/process-definition/" (if (= :id by) (:pd s) "key/diffInst") suffix)))
+        :status-only])
+     [[[:post "/process-definition/{id}/start"] starters
+       (fn [_ s] (req :post (str "/process-definition/" (:pd s) "/start") {}))]
+      [[:post "/process-definition/key/{key}/start"] starters
+       (fn [_ _] (req :post "/process-definition/key/diffInst/start" {}))]
+      [[:put "/process-definition/{id}/suspended"] run-write
+       (fn [e _] (req :put (str "/process-definition/" (:definition (definition! e)) "/suspended")
+                      {:suspended true}))]
+      [[:put "/process-definition/key/{key}/suspended"] run-write
+       (fn [e _] (req :put (str "/process-definition/key/" (:key (definition! e)) "/suspended")
+                      {:suspended true}))]
+      [[:put "/process-definition/suspended"] run-write
+       (fn [e _] (req :put "/process-definition/suspended"
+                      {:suspended true :processDefinitionKey (:key (definition! e))}))]
+      [[:delete "/process-definition/{id}"] admin
+       (fn [e _] (req :delete (str "/process-definition/" (:definition (definition! e)))))]
+      [[:delete "/process-definition/key/{key}"] admin
+       (fn [e _] (req :delete (str "/process-definition/key/" (:key (definition! e)))))]])))
+
+(defn- tenant-rows []
+  (for [[method suffix] [[:get ""] [:delete ""] [:get "/xml"] [:get "/diagram"] [:get "/statistics"]
+                         [:get "/startForm"] [:post "/start"] [:put "/suspended"]]]
+    ;; there are no tenants: everyone gets the same 404 or 400
+    [[method (str "/process-definition/key/{key}/tenant-id/{tenant}" suffix)] ""
+     (fn [_ _] (req method (str "/process-definition/key/diffInst/tenant-id/t" suffix) {}))
+     :nothing-there]))
+
+(defn- variable-rows [base path]
+  (let [on (fn [s] (str (path s) (str/replace base #".*\{id\}" "")))]
+    [[[:get base] run-read (fn [_ s] (req :get (on s)))]
+     [[:post base] run-write
+      (fn [e _] (req :post (on {:pi (instance! e)}) {:modifications {:v {:value 2}}}))]
+     [[:get (str base "/{name}")] run-read (fn [_ s] (req :get (str (on s) "/v")))]
+     [[:put (str base "/{name}")] run-write
+      (fn [e _] (req :put (str (on {:pi (instance! e)}) "/v") {:value 2}))]
+     [[:delete (str base "/{name}")] run-write
+      (fn [e _] (req :delete (str (on {:pi (instance! e)}) "/v")))]
+     [[:get (str base "/{name}/data")] run-read (fn [_ s] (req :get (str (on s) "/b/data")))]]))
+
+(defn- runtime-rows []
+  (concat
+   (variable-rows "/process-instance/{id}/variables" #(str "/process-instance/" (:pi %)))
+   (variable-rows "/execution/{id}/localVariables" #(str "/execution/" (:pi %)))
+   (for [[collection allowed] [["/process-instance" run-read] ["/execution" run-read]
+                               ["/variable-instance" run-read]]
+         method [:get :post]
+         suffix ["" "/count"]]
+     [[method (str collection suffix)] allowed
+      (fn [_ _] (req method (str collection suffix) (when (= :post method) {})))])
+   [[[:get "/process-instance/{id}"] run-read (fn [_ s] (req :get (str "/process-instance/" (:pi s))))]
+    [[:get "/execution/{id}"] run-read (fn [_ s] (req :get (str "/execution/" (:pi s))))]
+    [[:get "/process-instance/{id}/activity-instances"] run-read
+     (fn [_ s] (req :get (str "/process-instance/" (:pi s) "/activity-instances")))]
+    [[:get "/variable-instance/{id}"] run-read (fn [_ s] (req :get (str "/variable-instance/" (:var s))))]
+    [[:get "/variable-instance/{id}/data"] run-read
+     (fn [_ s] (req :get (str "/variable-instance/" (:var s) "/data")))]
+    [[:delete "/process-instance/{id}"] run-write
+     (fn [e _] (req :delete (str "/process-instance/" (instance! e))))]
+    [[:put "/process-instance/{id}/suspended"] run-write
+     (fn [e _] (req :put (str "/process-instance/" (instance! e) "/suspended") {:suspended true}))]
+    [[:put "/process-instance/suspended"] run-write
+     (fn [e _]
+       (let [k (:key (definition! e))]
+         (instance! e k)
+         (req :put "/process-instance/suspended" {:suspended true :processDefinitionKey k})))]
+    [[:get "/event-subscription"] run-read
+     (fn [e _] (waiting! e "diff-ev-msg-start") (req :get "/event-subscription"))]
+    [[:get "/event-subscription/count"] run-read (fn [_ _] (req :get "/event-subscription/count"))]
+    [[:post "/message"] starters (fn [_ _] (req :post "/message" {:messageName "diff-ss-msg"}))]
+    [[:post "/message" :correlate] run-write
+     (fn [e _] (req :post "/message" {:messageName "diff-ev-msg"
+                                      :processInstanceId (waiting! e "diff-ev-msg-start")}))]
+    [[:post "/signal"] starters (fn [_ _] (req :post "/signal" {:name "diff-ss-sig"}))]
+    [[:post "/signal" :deliver] run-write
+     (fn [e _] (waiting! e "diff-ev-sig-start") (req :post "/signal" {:name "diff-ev-sig"}))]
+    [[:post "/condition"] starters
+     (fn [_ _] (req :post "/condition" {:variables {:diffAmount {:value 20}}}))]]))
+
+(defn- deployment-rows []
+  [[[:get "/deployment"] dep-read (fn [_ _] (req :get "/deployment"))]
+   [[:get "/deployment/count"] dep-read (fn [_ _] (req :get "/deployment/count"))]
+   [[:get "/deployment/{id}"] dep-read (fn [_ s] (req :get (str "/deployment/" (:dep s))))]
+   [[:get "/deployment/{id}/resources"] dep-read
+    (fn [_ s] (req :get (str "/deployment/" (:dep s) "/resources")))]
+   [[:get "/deployment/{id}/resources/{rid}"] dep-read
+    (fn [_ s] (req :get (str "/deployment/" (:dep s) "/resources/" (:resource s))))]
+   [[:get "/deployment/{id}/resources/{rid}/data"] dep-read
+    (fn [_ s] (req :get (str "/deployment/" (:dep s) "/resources/" (:resource s) "/data")))]
+   [[:post "/deployment/create"] "AD"
+    (fn [e _] (multipart "/engine-rest/deployment/create"
+                         [["x.bpmn" (str/replace (models "inst") "diffInst" (fresh e "dep"))]]))]
+   [[:delete "/deployment/{id}"] admin
+    (fn [e _] (req :delete (str "/deployment/" (:deployment (definition! e)))))]])
+
+(defn- identity-rows []
+  (concat
+   [[[:get "/user"] admin (fn [_ s] (req :get "/user" nil (str "id=" (:user s))))]
+    [[:get "/user/count"] admin (fn [_ s] (req :get "/user/count" nil (str "id=" (:user s))))]
+    [[:post "/user/create"] admin
+     (fn [e _] (req :post "/user/create" {:profile {:id (fresh e "u")} :credentials {:password "pw"}}))]
+    [[:delete "/user/{id}"] admin (fn [e _] (req :delete (str "/user/" (user! e))))]
+    [[:get "/user/{id}/profile"] admin (fn [_ s] (req :get (str "/user/" (:user s) "/profile")))]
+    [[:put "/user/{id}/profile"] admin
+     (fn [e _] (req :put (str "/user/" (user! e) "/profile") {:firstName "x"}))]
+    [[:put "/user/{id}/credentials"] admin
+     (fn [e _] (req :put (str "/user/" (user! e) "/credentials")
+                    {:password "new" :authenticatedUserPassword "pw"}))]
+    [[:post "/user/{id}/unlock"] admin (fn [e _] (req :post (str "/user/" (user! e) "/unlock")))]
+    [[:get "/group"] admin (fn [_ s] (req :get "/group" nil (str "id=" (:group s))))]
+    [[:post "/group"] admin (fn [_ s] (req :post "/group" {:id (:group s)}))]
+    [[:get "/group/count"] admin (fn [_ s] (req :get "/group/count" nil (str "id=" (:group s))))]
+    [[:post "/group/count"] admin (fn [_ s] (req :post "/group/count" {:id (:group s)}))]
+    [[:post "/group/create"] admin (fn [e _] (req :post "/group/create" {:id (fresh e "g")}))]
+    [[:get "/group/{id}"] admin (fn [_ s] (req :get (str "/group/" (:group s))))]
+    [[:put "/group/{id}"] admin (fn [e _] (req :put (str "/group/" (group! e)) {:name "x"}))]
+    [[:delete "/group/{id}"] admin (fn [e _] (req :delete (str "/group/" (group! e))))]
+    [[:put "/group/{id}/members/{userId}"] admin
+     (fn [e s] (req :put (str "/group/" (group! e) "/members/" (:user s))))]
+    [[:delete "/group/{id}/members/{userId}"] admin
+     (fn [e _] (let [[u g] (member! e)] (req :delete (str "/group/" g "/members/" u))))]
+    [[:get "/authorization"] admin (fn [_ _] (req :get "/authorization"))]
+    [[:get "/authorization/count"] admin (fn [_ _] (req :get "/authorization/count"))]
+    [[:get "/authorization/check"] all
+     (fn [_ _] (req :get "/authorization/check" nil
+                    "permissionName=CREATE&resourceName=Deployment&resourceType=9"))]
+    [[:post "/authorization/create"] admin (fn [e _] (req :post "/authorization/create" (rule-body e)))]
+    [[:get "/authorization/{id}"] admin (fn [_ s] (req :get (str "/authorization/" (:rule s))))]
+    [[:put "/authorization/{id}"] admin
+     (fn [e _] (req :put (str "/authorization/" (rule! e)) (rule-body e)))]
+    [[:delete "/authorization/{id}"] admin (fn [e _] (req :delete (str "/authorization/" (rule! e))))]
+    [[:get "/identity/groups"] admin
+     (fn [_ s] (req :get "/identity/groups" nil (str "userId=" (:user s))))]
+    [[:post "/identity/verify"] admin
+     (fn [_ s] (req :post "/identity/verify" {:username (:user s) :password "pw"}))]]
+   ;; OPTIONS lists what the caller may do, for any caller
+   (for [[template path] [["/user" (fn [_] "/user")]
+                          ["/user/{id}" #(str "/user/" (:user %))]
+                          ["/group" (fn [_] "/group")]
+                          ["/group/{id}" #(str "/group/" (:group %))]
+                          ["/group/{id}/members" #(str "/group/" (:group %) "/members")]
+                          ["/authorization" (fn [_] "/authorization")]
+                          ["/authorization/{id}" #(str "/authorization/" (:rule %))]]]
+     [[:options template] all (fn [_ s] (req :options (path s))) :status-only])
+   (for [uri ["/version" "/engine" "/tenant" "/tenant/count"]]
+     [[:get uri] all (fn [_ _] (req :get uri)) :status-only])
+   [[[:get "/tenant/{id}"] "" (fn [_ _] (req :get "/tenant/x"))]]))
+
+(defn- command [label allowed f]
+  [[:command label] allowed
+   (fn [e s] {:method :post :uri "/api/commands" :body (assoc (f e s) :command label)})])
+
+(defn- command-rows []
+  (concat
+   [(command "run/start" starters (fn [_ _] {:definition {:key "diffInst"}}))
+    (command "run/cancel" run-write (fn [e _] {:run-id (instance! e)}))
+    (command "run/suspend" run-write (fn [e _] {:run-id (instance! e)}))
+    (command "run/activate" run-write (fn [e _] {:run-id (instance! e)}))
+    (command "variables/set" run-write (fn [e _] {:run-id (instance! e) :variables {:v 2}}))
+    (command "message/correlate" run-write
+             (fn [e _] {:name "diff-ev-msg" :run-id (waiting! e "diff-ev-msg-start")}))
+    (command "signal/deliver" run-write
+             (fn [e _] (waiting! e "diff-ev-sig-start") {:name "diff-ev-sig"}))
+    (command "conditions/evaluate" starters (fn [_ _] {:variables {:diffAmount 20}}))
+    (command "definition/suspend" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
+    (command "definition/activate" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
+    (command "definition/delete" admin (fn [e _] {:definition {:key (:key (definition! e))}}))
+    (command "deployment/delete" admin (fn [e _] {:deployment-id (:deployment (definition! e))}))]
+   (map (fn [[label f]] (command label admin f))
+        [["user/create" (fn [e _] {:user-id (fresh e "u")})]
+         ["user/update" (fn [e _] {:user-id (user! e) :first-name "x"})]
+         ["user/set-password" (fn [e _] {:user-id (user! e) :password "new"
+                                         :authenticated-user-password "pw"})]
+         ["user/delete" (fn [e _] {:user-id (user! e)})]
+         ["user/unlock" (fn [e _] {:user-id (user! e)})]
+         ["group/create" (fn [e _] {:group-id (fresh e "g")})]
+         ["group/update" (fn [e _] {:group-id (group! e) :name "x"})]
+         ["group/delete" (fn [e _] {:group-id (group! e)})]
+         ["membership/create" (fn [e s] {:user-id (:user s) :group-id (group! e)})]
+         ["membership/delete" (fn [e _] (let [[u g] (member! e)] {:user-id u :group-id g}))]
+         ["access-rule/create" (fn [e _] {:effect "grant" :user-id (fresh e "n") :resource-type "user"
+                                          :resource-id "z" :permissions ["read"]})]
+         ["access-rule/update" (fn [e _] {:access-rule-id (rule! e) :effect "grant" :user-id "n"
+                                          :resource-type "user" :resource-id (fresh e "z")
+                                          :permissions ["read"]})]
+         ["access-rule/delete" (fn [e _] {:access-rule-id (rule! e)})]])))
+
+(def ^:private native-resources
+  ;; [allowed, query for the list]; nil allowed: nothing writes these rows yet
+  {"deployments" [dep-read] "definitions" [def-read] "runs" [run-read] "steps" [run-read]
+   "variables" [run-read] "tasks" [run-read] "incidents" [nil] "notes" [nil] "decisions" [nil]
+   "jobs" [nil]
+   "users" [admin #(str "user-id=" (:user %))] "groups" [admin #(str "group-id=" (:group %))]
+   "access-rules" [admin]})
+
+(def ^:private id-keys
+  {"deployments" "deployment-id" "definitions" "definition-id" "runs" "run-id" "steps" "step-id"
+   "variables" "variable-id" "tasks" "task-id" "users" "user-id" "groups" "group-id"
+   "access-rules" "access-rule-id"})
+
+(defn- native-rows []
+  (concat
+   (for [[n [allowed query]] native-resources]
+     (cond-> [[:get "/api/{resource}" n] (or allowed all)
+              (fn [_ s] {:method :get :uri (str "/api/" n) :query (when query (query s))})]
+       (nil? allowed) (conj :status-only)))
+   (for [[n k] id-keys
+         :let [[allowed query] (native-resources n)]]
+     [[:get "/api/{resource}/{id}" n] allowed
+      (fn [e s]
+        (let [item (first (get (GET e (str "/api/" n) (when query (query s))) "items"))]
+          {:method :get :uri (str "/api/" n "/" (get item k))}))])
+   [[[:get "/api/deployments"] dep-read (fn [_ _] {:method :get :uri "/api/deployments"})]
+    [[:post "/api/deployments"] "AD"
+     (fn [e _] (assoc (multipart "/api/deployments"
+                                 [["x.bpmn" (str/replace (models "inst") "diffInst" (fresh e "dep"))]])
+                      :uri "/api/deployments"))]
+    [[:get "/api/schema"] all (fn [_ _] {:method :get :uri "/api/schema"}) :status-only]
+    [[:get "/api/status/live"] all (fn [_ _] {:method :get :uri "/api/status/live"}) :status-only]
+    [[:get "/api/status/ready"] all (fn [_ _] {:method :get :uri "/api/status/ready"}) :status-only]
+    [[:get "/api/files/{id}"] dep-read
+     (fn [e s] {:method :get :uri (str "/api/files/" (get-in (GET e (str "/api/deployments/" (:dep s)))
+                                                             ["resources" 0 "file-id"]))})]
+    [[:get "/api/runs/{id}/events"] run-read
+     (fn [_ s] {:method :get :uri (str "/api/runs/" (:pi s) "/events")})]]))
+
+(defn- matrix []
+  (vec (concat (definition-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
+               (command-rows) (native-rows))))
+
+(defn- empty-result? [body]
+  (or (= [] body)
+      (and (map? body) (or (= {"count" 0} body) (= [] (get body "items")) (= [] (get body "groups"))))))
+
+(defn- outcome [{:keys [status body] :as resp} flags]
+  (cond
+    (contains? #{403 404} status) :denied
+    (and (contains? flags :nothing-there) (= 400 status)) :denied
+    (and (= 200 status) (empty-result? body) (not (contains? flags :status-only))) :denied
+    (< status 300) :allowed
+    :else resp))
+
+(defn- mismatches [env method]
+  (let [shared (shared! env)]
+    (vec
+     (for [[label allowed request & flags] (matrix)
+           role "AODWUV"
+           :let [r (request env shared)
+                 [h headers] (credentials env method role)
+                 got (outcome (send! h headers r) (set flags))
+                 want (if (str/index-of allowed role) :allowed :denied)]
+           :when (not= want got)]
+       [label (roles role) got]))))
+
+(deftest every-route-has-an-entry
+  (with-env :h2
+    (fn [{:keys [deps]}]
+      (let [declared (for [[template data] (r/routes (routes/router deps))
+                           m [:get :post :put :delete :options :patch :head]
+                           :when (contains? data m)]
+                       [m template])
+            strip #(str/replace % #"^/engine-rest(/engine/default)?" "")
+            labels (map first (matrix))
+            commanded (set (for [[m c] labels :when (= :command m)] c))
+            exercised (cond-> (set (for [[m t] labels :when (not= :command m)] [m t]))
+                        (seq commanded) (conj [:post "/api/commands"]))]
+        (is (< 100 (count declared)))
+        (testing "policy"
+          (is (= [] (vec (remove (fn [[m t]] (authz/entry t m)) declared)))))
+        (testing "every command is in the matrix"
+          (is (= #{} (set/difference (set (map #(subs (str %) 1) commands/types)) commanded))))
+        (testing "role matrix below"
+          (is (= #{} (set/difference (set (map (fn [[m t]] [m (strip t)]) declared))
+                                     exercised))))))))
+
+(deftest a-route-without-an-entry-is-refused
+  (with-env :h2
+    (fn [{:keys [deps identity] :as env}]
+      (let [h (routes/handler
+               (assoc deps
+                      :auth (auth/authenticator {:auth/mode :direct :auth/basic {:enabled? true}}
+                                                (accounts identity))
+                      :extra-routes [["/unlisted" {:get {:handler (fn [_] {:status 200})}}]]))]
+        (is (= 403 (:status (send! h (second (credentials env :basic \A))
+                                   {:method :get :uri "/unlisted"}))))))))
+
+(deftest role-matrix
+  (doseq [kind (test-db/kinds)]
+    (testing (name kind)
+      (with-env kind
+        (fn [env]
+          ;; PostgreSQL differs in the queries, not in authentication
+          (doseq [method (if (= :h2 kind) [:basic :oidc :upstream] [:basic])]
+            (testing (name method)
+              (is (= [] (mismatches env method))))))))))
+
+(deftest forbidden-body
+  (with-env :h2
+    (fn [env]
+      (let [[h headers] (credentials env :basic \V)]
+        (shared! env)
+        (is (= {:status 403
+                :body {"type" "AuthorizationException"
+                       "message" "The user with id 'basic-V' does not have 'CREATE' permission on resource 'User'."
+                       "code" 0 "userId" "basic-V" "resourceName" "User" "resourceId" nil
+                       "permissionName" "CREATE"
+                       "missingAuthorizations" [{"permissionName" "CREATE" "resourceName" "User"
+                                                 "resourceId" nil}]}}
+               (send! h headers (req :post "/user/create" {:profile {:id "x"}}))))
+        (let [r (send! h headers (req :delete (str "/process-instance/" (instance! env))))]
+          (is (= 403 (:status r)))
+          (is (str/starts-with? (get-in r [:body "message"])
+                                "The user with id 'basic-V' does not have one of the following permissions: 'DELETE' permission on resource ")))
+        (let [r (send! h headers {:method :post :uri "/api/commands"
+                                  :body {:command "user/delete" :user-id "x"}})]
+          (is (= [403 "authorization/denied"] [(:status r) (get-in r [:body "error"])])))))))
+
+(deftest changes-apply-to-the-next-request
+  (with-env :h2
+    (fn [{:keys [direct identity] :as env}]
+      (shared! env)
+      (let [as (fn [password]
+                 (:status (send! direct {"authorization" (auth-support/basic "basic-V" password)}
+                                 (req :get "/process-instance/count"))))
+            visible #(get (:body (send! direct {"authorization" (auth-support/basic "basic-V" %)}
+                                        (req :get "/process-instance/count")))
+                          "count")]
+        (is (pos? (visible "pw")))
+        (identity/remove-membership! identity "basic-V" "wf-viewer")
+        (is (zero? (visible "pw")))
+        (identity/add-membership! identity "basic-V" "wf-viewer")
+        (is (pos? (visible "pw")))
+        (admin! env (req :put "/user/basic-V/credentials"
+                         {:password "new" :authenticatedUserPassword "pw"}))
+        ;; in this order: a failure delays the account's next attempt
+        (is (= 200 (as "new")))
+        (is (= 401 (as "pw")))))))
+
+(deftest spoofed-identity-headers
+  (with-env :h2
+    (fn [{:keys [direct upstream]}]
+      (let [claimed {"x-user" "basic-A" "x-groups" "wf-admin"}
+            users (req :get "/user")]
+        (is (= 401 (:status (send! direct claimed users))))
+        (is (= 401 (:status (send! upstream claimed users))))
+        (is (= 401 (:status (send! upstream (assoc claimed "x-proof" "wrong") users))))
+        (testing "a real caller's headers are ignored in direct mode"
+          (is (= 403 (:status (send! direct (assoc claimed "authorization"
+                                                   (auth-support/basic "basic-V" "pw"))
+                                     (req :post "/user/create" {:profile {:id "x"}}))))))))))
+
+(deftest worker-cannot-change-runs
+  (with-env :h2
+    (fn [{:keys [identity]}]
+      (is (= [{:resource-type 8 :resource-id "*" :permissions #{:work-external-task}}]
+             (mapv #(select-keys % [:resource-type :resource-id :permissions])
+                   (identity/rules identity "nobody" ["wf-worker"])))))))

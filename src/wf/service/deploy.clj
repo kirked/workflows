@@ -27,6 +27,8 @@
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
+            [wf.authz.context :as authz]
+            [wf.service.identity :as identity]
             [wf.bpmn.parse :as bpmn]
             [wf.bpmn.validate :as validate]
             [wf.dmn.parse :as dmn]
@@ -420,10 +422,19 @@
     :activation-time             Instant; definitions are created suspended until then
   Returns {:deployment row :definitions [rows] :duplicate? bool}; a reused deployment has no
   definitions. Throws :deploy/invalid with Camunda-style per-resource findings."
-  [svc req]
+  [{:keys [ds kind] :as svc} req]
+  (authz/check! :deployment/create {})
   (when (empty? (:resources req))
     (throw (failure :deploy/bad-request "No deployment resources contained in the form upload." {})))
-  (run-tx svc #(deploy-tx! svc % req)))
+  (let [r (run-tx svc #(deploy-tx! svc % req))]
+    (when (and (:actor req) (not (:duplicate? r)))
+      ;; read only: Camunda also grants delete, which D9.2 does not give wf-deployer
+      (identity/grant! (identity/service {:ds ds :kind kind})
+                       [{:user-id (:actor req) :resource-type (identity/resource-types :deployment)
+                         :resource-id (id/uuid->text (:deployment-id (:deployment r)))
+                         :permissions #{:read}}]
+                       {:actor (:actor req)}))
+    r))
 
 ;;; Delete
 
@@ -491,6 +502,7 @@
   With :cascade? open runs are cancelled through the command service (:command), then the
   history of every run of its definitions is deleted in :hide mode. Throws :deploy/not-found."
   [{:keys [ds] :as svc} deployment-id {:keys [cascade? actor] :as opts}]
+  (authz/check! :deployment/delete {:deployment-id (id/uuid->text deployment-id)})
   (when-not (= :hide (:history-mode svc))
     (throw (failure :deploy/bad-request "only :hide history deletion is supported" {})))
   (when-not (get-deployment svc deployment-id)
@@ -498,5 +510,5 @@
   (when cascade?
     (dotimes [_ 3]
       (when-let [rs (seq (filter :open (runs-of svc ds deployment-id)))]
-        (cancel-open! svc rs actor))))
+        (authz/internal (cancel-open! svc rs actor)))))
   (run-tx svc #(delete-tx! svc % deployment-id opts)))

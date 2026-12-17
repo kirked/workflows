@@ -1,7 +1,8 @@
 (ns wf.http.definitions
   "/process-definition (Camunda 7.24). Differences: no start form (404), no scheduled suspension
   (400), no start or modification instructions (400), a single engine without tenants."
-  (:require [wf.http.dto :as dto]
+  (:require [wf.authz.context :as authz]
+            [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
             [wf.service.definition :as definition]
@@ -64,7 +65,9 @@
 (defn- statistics [{:keys [definitions]} d]
   (mapv (fn [s] {(keyword "@class") "org.camunda.bpm.engine.rest.dto.repository.ActivityStatisticsResultDto"
                  :id (:id s) :instances (:instances s) :failedJobs 0 :incidents []})
-        (definition/activity-statistics definitions [(:definition-id d)])))
+        (if (authz/permitted? :run/read {:run-id "*" :definition-key (:model-key d)})
+          (definition/activity-statistics definitions [(:definition-id d)])
+          [])))
 
 (defn- read-handler [svc kind f]
   (let [resolve-row (resolver kind)]

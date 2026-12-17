@@ -21,6 +21,7 @@
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
+            [wf.authz.context :as authz]
             [wf.id :as id]
             [wf.projection :as proj]
             [wf.schema.event :as ev]
@@ -200,7 +201,8 @@
 
 (defn- each-run! [{:keys [command]} run-ids command-type actor]
   (doseq [r run-ids]
-    (try (cmd/execute! command r (cond-> {:type command-type} actor (assoc :actor actor)))
+    (try (authz/internal
+          (cmd/execute! command r (cond-> {:type command-type} actor (assoc :actor actor))))
          (catch clojure.lang.ExceptionInfo e
            (when-not (#{:command/run-ended :command/not-found} (:type (ex-data e)))
              (throw e))))))
@@ -209,6 +211,11 @@
   "Suspends or activates definitions (rows from get-definition or versions). Returns the number of
   definitions whose state changed. opts: :include-instances? :actor."
   [svc defs suspended? {:keys [include-instances? actor]}]
+  (doseq [{:keys [model-key]} defs]
+    (authz/check! :process-definition/suspend {:definition-key model-key})
+    (when include-instances?
+      (authz/check! (if suspended? :run/suspend :run/activate)
+                    {:run-id "*" :definition-key model-key})))
   (let [changed (remove #(= suspended? (boolean (:suspended %))) defs)]
     (when (seq changed)
       (event-tx! svc actor (mapv (fn [d] [(:definition-id d)
@@ -232,6 +239,8 @@
   naming the first definition). With :cascade? open runs are cancelled, then the history of every
   run of the definitions is deleted in :hide mode."
   [svc defs {:keys [cascade? actor]}]
+  (doseq [{:keys [model-key]} defs]
+    (authz/check! :process-definition/delete {:definition-key model-key}))
   (let [open #(filterv :open (runs-of svc defs))]
     (if cascade?
       (dotimes [_ 3]

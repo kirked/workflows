@@ -3,15 +3,18 @@
   from them and checked against wf.schema.command. Later phases add their commands here."
   (:require [malli.core :as m]
             [malli.error :as me]
+            [wf.authz.context :as authz]
             [wf.http.format :as fmt]
             [wf.id :as id]
             [wf.query.coerce :as coerce]
             [wf.schema.command :as schema]
             [wf.schema.value :as v]
+            [wf.service.access :as access]
             [wf.service.command :as cmd]
             [wf.service.correlate :as correlate]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
+            [wf.service.identity :as identity]
             [wf.service.signal :as signal])
   (:import (java.util Base64 Date UUID)))
 
@@ -29,6 +32,14 @@
 
 (defn- request [t & fields]
   [t (into [:map {:closed true} [:command [:= t]]] fields)])
+
+(def ^:private rule-fields
+  [[:effect [:enum :global :grant :revoke]]
+   [:user-id {:optional true} :string]
+   [:group-id {:optional true} :string]
+   [:resource-type (into [:enum] (sort (keys identity/resource-types)))]
+   [:resource-id :string]
+   [:permissions [:set (into [:enum] (sort identity/permissions))]]])
 
 (def requests
   (into
@@ -66,7 +77,26 @@
     (request :definition/suspend [:definition Definition] [:include-instances? {:optional true} :boolean])
     (request :definition/activate [:definition Definition] [:include-instances? {:optional true} :boolean])
     (request :definition/delete [:definition Definition] [:cascade? {:optional true} :boolean])
-    (request :deployment/delete [:deployment-id :uuid] [:cascade? {:optional true} :boolean])]))
+    (request :deployment/delete [:deployment-id :uuid] [:cascade? {:optional true} :boolean])
+    (request :user/create [:user-id :string] [:first-name {:optional true} :string]
+             [:last-name {:optional true} :string] [:email {:optional true} :string]
+             [:password {:optional true} :string])
+    (request :user/update [:user-id :string] [:first-name {:optional true} :string]
+             [:last-name {:optional true} :string] [:email {:optional true} :string])
+    (request :user/set-password [:user-id :string] [:password :string]
+             [:authenticated-user-password {:optional true} :string])
+    (request :user/delete [:user-id :string])
+    (request :user/unlock [:user-id :string])
+    (request :group/create [:group-id :string] [:name {:optional true} :string]
+             [:type {:optional true} :string])
+    (request :group/update [:group-id :string] [:name {:optional true} :string]
+             [:type {:optional true} :string])
+    (request :group/delete [:group-id :string])
+    (request :membership/create [:user-id :string] [:group-id :string])
+    (request :membership/delete [:user-id :string] [:group-id :string])
+    (apply request :access-rule/create rule-fields)
+    (apply request :access-rule/update [:access-rule-id :uuid] rule-fields)
+    (request :access-rule/delete [:access-rule-id :uuid])]))
 
 (def types (mapv first (drop 2 requests)))
 
@@ -134,7 +164,9 @@
    :definition #(if (map? %)
                   (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in)))
                   %)
-   :variables vars-in :correlation-keys vars-in :local-keys vars-in})
+   :variables vars-in :correlation-keys vars-in :local-keys vars-in
+   :access-rule-id uuid-in :effect kw-in :resource-type kw-in
+   :permissions #(if (sequential? %) (set (map kw-in %)) %)})
 
 (defn parse
   "Validated request from decoded EDN or JSON."
@@ -177,7 +209,8 @@
 (defmulti ^:private perform (fn [_ c _] (:command c)))
 
 (defmethod perform :run/start [svc {:keys [definition business-key start-element variables]} actor]
-  (let [{:keys [definition-id suspended text]} (first (definitions-of svc definition))]
+  (let [{:keys [definition-id suspended text model-key]} (first (definitions-of svc definition))]
+    (authz/check! :run/start {:definition-key model-key})
     (when suspended
       (fmt/fail 409 :definition/suspended (str "Definition " text " is suspended")))
     (engine! svc nil (cond-> {:type :run/start :definition-id definition-id}
@@ -234,7 +267,43 @@
   (let [r (deploy/delete! deploy deployment-id {:cascade? cascade? :actor actor})]
     {:op-id (:op-id r) :deployment-id deployment-id}))
 
+(defn- done [_] {})
+
+(defmethod perform :user/create [{:keys [identity]} c actor]
+  (done (access/create-user! identity (dissoc c :command) actor)))
+(defmethod perform :user/update [{:keys [identity]} {:keys [user-id] :as c} actor]
+  (done (access/update-user! identity user-id (dissoc c :command :user-id) actor)))
+(defmethod perform :user/set-password [{:keys [identity]} c actor]
+  (done (access/set-password! identity (:user-id c) (:password c) (:authenticated-user-password c)
+                              actor)))
+(defmethod perform :user/delete [{:keys [identity]} {:keys [user-id]} actor]
+  (done (access/delete-user! identity user-id actor)))
+(defmethod perform :user/unlock [{:keys [identity]} {:keys [user-id]} actor]
+  (done (access/unlock-user! identity user-id actor)))
+(defmethod perform :group/create [{:keys [identity]} c actor]
+  (done (access/create-group! identity (dissoc c :command) actor)))
+(defmethod perform :group/update [{:keys [identity]} {:keys [group-id] :as c} actor]
+  (done (access/update-group! identity group-id (dissoc c :command :group-id) actor)))
+(defmethod perform :group/delete [{:keys [identity]} {:keys [group-id]} actor]
+  (done (access/delete-group! identity group-id actor)))
+(defmethod perform :membership/create [{:keys [identity]} {:keys [user-id group-id]} actor]
+  (done (access/add-membership! identity user-id group-id actor)))
+(defmethod perform :membership/delete [{:keys [identity]} {:keys [user-id group-id]} actor]
+  (done (access/remove-membership! identity user-id group-id actor)))
+
+(defn- rule [c]
+  (-> (dissoc c :command :effect :access-rule-id)
+      (assoc :type (:effect c))
+      (update :resource-type identity/resource-types)))
+
+(defmethod perform :access-rule/create [{:keys [identity]} c actor]
+  {:access-rule-id (access/create-rule! identity (rule c) actor)})
+(defmethod perform :access-rule/update [{:keys [identity]} c actor]
+  (done (access/update-rule! identity (:access-rule-id c) (rule c) actor)))
+(defmethod perform :access-rule/delete [{:keys [identity]} c actor]
+  (done (access/delete-rule! identity (:access-rule-id c) actor)))
+
 (defn execute!
-  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy services."
+  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity services."
   [svc c actor]
   (perform svc c actor))

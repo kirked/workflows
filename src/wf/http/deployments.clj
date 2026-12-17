@@ -13,6 +13,7 @@
             [ring.middleware.multipart-params :as multipart]
             [ring.middleware.multipart-params.byte-array :as byte-array-store]
             [ring.middleware.params :as params]
+            [wf.authz.context :as authz]
             [wf.http.errors :as errors]
             [wf.id :as id]
             [wf.query :as q]
@@ -182,6 +183,7 @@
                        :enable-duplicate-filtering (flag (field p "enable-duplicate-filtering"))
                        :deploy-changed-only (flag (field p "deploy-changed-only"))
                        :activation-time (parse-activation (field p "deployment-activation-time"))
+                       :actor (get-in req [:wf/principal :user-id])
                        :resources (resources-of p)})]
           {:status 200 :body (create-dto req prefix result)})))))
 
@@ -194,10 +196,11 @@
                 (or (when (re-matches #"\d+" v) (parse-long v))
                     (throw (ex-info (str "Cannot set query parameter '" k "' to value '" v "'")
                                     {:type :wf.query/invalid})))))]
-    {:entity :deployment :style :compat
-     :filter (into {} (filter (fn [[k _]] (names k))) qp)
+    (authz/scoped
+     {:entity :deployment :style :compat
+      :filter (into {} (filter (fn [[k _]] (names k))) qp)
      :sort-by (get qp "sortBy") :sort-order (get qp "sortOrder")
-     :first-result (num "firstResult") :max-results (num "maxResults")}))
+     :first-result (num "firstResult") :max-results (num "maxResults")})))
 
 (defn- list-handler [{:keys [ds engine]}]
   (fn [req]
@@ -269,7 +272,7 @@
         (not-found (str "Deployment with id '" id-text "' do not exist"))
         (do (deploy/delete! svc (deployment-id req)
                             {:cascade? (flag (get-in req [:query-params "cascade"]))
-                             :actor (get-in req [:wf/principal :id])})
+                             :actor (get-in req [:wf/principal :user-id])})
             {:status 204})))))
 
 ;;; Routes

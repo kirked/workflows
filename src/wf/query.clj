@@ -9,7 +9,9 @@
      ;; compat
      :sort [{:by \"instanceId\" :order \"asc\"}] :first-result 0 :max-results 50
      ;; native
-     :limit 50 :after \"<cursor>\"}
+     :limit 50 :after \"<cursor>\"
+     ;; either; only rows the principal may read (see wf.authz)
+     :authz {:principal {:user-id \"kim\" :groups [\"g\"]} :rules [...]}}
 
   Unknown entities, filters, sorts and bad values throw ex-info with
   :type :wf.query/invalid (see wf.query.error), never reach SQL."

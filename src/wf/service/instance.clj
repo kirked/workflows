@@ -14,6 +14,7 @@
     :instance/not-found             no open run or execution; :id
   and, passed through from the command service and the engine, :command/* and :engine/* types."
   (:require [clojure.string :as str]
+            [wf.authz.context :as authz]
             [wf.codec :as codec]
             [wf.engine.evolve :as evolve]
             [wf.id :as id]
@@ -105,7 +106,8 @@
   "Starts a run of `definition` (a row of wf.service.definition with :definition-id :suspended
   :text). Returns {:run-id :status :events :variables} where :variables are the run scope's
   values after the start."
-  [svc {:keys [definition-id suspended text]} {:keys [business-key variables actor]}]
+  [svc {:keys [definition-id suspended text model-key]} {:keys [business-key variables actor]}]
+  (authz/check! :run/start {:definition-key model-key})
   (when suspended
     (throw (failure :instance/definition-suspended "definition is suspended" {:definition text})))
   (let [r (execute! svc nil (cond-> {:type :run/start :definition-id definition-id}

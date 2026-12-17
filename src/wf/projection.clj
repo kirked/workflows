@@ -33,9 +33,6 @@
   {:notes "no comment or attachment events"
    :batches "no batch events"
    :filters "no filter events"
-   :identities "no identity events; password_hash, failed_logins, locked_until are never logged"
-   :memberships "no identity events"
-   :access_rules "no access-rule events"
    :import_items "not derived (STORAGE 2)"
    :files "not derived (STORAGE 2)"
    :seals "not derived (STORAGE 2)"
@@ -148,7 +145,16 @@
       (psql/exec! stmts tx [[:link-call-step {:step-id (get-in d [:parent :step-id])
                                               :called-run-id (:stream_id r)}]]))))
 
-(defn- rebuild-stream! [stmts tx {:keys [stream_kind stream_id]} dels relink?]
+(defn- restore-secrets!
+  "Password hashes and lockout counters are not in the log (STORAGE 2)."
+  [stmts tx secrets]
+  (doseq [r secrets]
+    (psql/exec! stmts tx [[:restore-identity-secrets
+                           {:kind (:kind r) :identity-id (:identity_id r)
+                            :password-hash (:password_hash r) :failed-logins (:failed_logins r)
+                            :locked-until (:locked_until r)}]])))
+
+(defn- replay-stream! [stmts tx {:keys [stream_kind stream_id]} dels relink?]
   (psql/delete-stream-rows! stmts tx stream_id)
   (let [ds (get dels stream_id)]
     (if (some (comp empty? :seqs) ds)
@@ -162,10 +168,17 @@
         (when (and run? relink?) (relink-children! stmts tx stream_id evs))
         n))))
 
+(defn- rebuild-stream! [stmts tx {:keys [stream_kind stream_id] :as stream} dels relink?]
+  (let [secrets (when (= "identity" stream_kind)
+                  (psql/call-stmt stmts tx :select-identity-secrets {:stream-id stream_id}))
+        n (replay-stream! stmts tx stream dels relink?)]
+    (restore-secrets! stmts tx secrets)
+    n))
+
 (def ^:private clear-order
   [:clear-participants :clear-tasks :clear-steps :clear-variables :clear-incidents
    :clear-decisions :clear-jobs :clear-subscriptions :clear-runs :clear-definitions
-   :clear-deployments])
+   :clear-deployments :clear-memberships :clear-access-rules])
 
 (defn rebuild!
   "Recreates the projected tables from the events table in one transaction. `ds` is a DataSource

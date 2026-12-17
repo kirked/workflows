@@ -160,7 +160,7 @@
 (deftest every-event-the-engine-emits-maps-to-known-statements
   (let [drv (s/start "waits")
         stmts (set (map second (re-seq #"-- :name (\S+)" (slurp (clojure.java.io/resource "sql/common/projection.sql")))))
-        special #{:upsert-variable :delete-history :migrate-open-rows}]
+        special #{:upsert-variable :upsert-identity :upsert-rule :delete-history :migrate-open-rows}]
     (doseq [t ["ut" "rt" "timer" "msg" "sig" "man" "undef"]] (d/complete! drv (first (d/waiting drv t))))
     (let [c (assoc ctx :run-id (:run-id drv) :root-id (:run-id drv))]
       (doseq [e (d/events drv)

@@ -11,7 +11,7 @@
    :subject-id nil :actor "u" :at (Instant/now) :tenant-id nil})
 
 (deftest every-type-has-schema
-  (is (= 33 (count e/types)))
+  (is (= 46 (count e/types)))
   (doseq [t e/types]
     (is (some? (e/data-schema t)) (str t))))
 
