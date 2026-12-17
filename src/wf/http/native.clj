@@ -1,9 +1,11 @@
 (ns wf.http.native
   "The native API (DESIGN 8.4): commands, lists and reads from the wf.query registry, deployments,
-  files, a run's events and the schema document. POST /api/jobs/claim arrives with phase 5."
+  files, a run's events, the schema document and claiming external tasks."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
+            [malli.core :as m]
+            [malli.error :as me]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [ring.middleware.multipart-params :as multipart]
@@ -13,6 +15,7 @@
             [wf.codec :as codec]
             [wf.http.commands :as commands]
             [wf.http.deployments :as deployments]
+            [wf.http.download :as download]
             [wf.http.format :as fmt]
             [wf.http.openapi :as openapi]
             [wf.id :as id]
@@ -21,12 +24,11 @@
             [wf.service.correlate :as correlate]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
+            [wf.service.external :as external]
             [wf.service.identity :as identity]
             [wf.service.instance :as instance]
             [wf.store.events :as events])
-  (:import (java.io ByteArrayInputStream)
-           (java.net URLEncoder)
-           (java.util UUID)))
+  (:import (java.util UUID)))
 
 (def resources
   "Path segment to query entity and id column. Later phases add theirs."
@@ -41,6 +43,7 @@
    "notes" {:entity :note :id "note-id"}
    "decisions" {:entity :decision :id "decision-id"}
    "jobs" {:entity :job :id "job-id"}
+   "job-definitions" {:entity :job-definition :id "job-definition-id"}
    "users" {:entity :user :id "user-id" :text? true}
    "groups" {:entity :group :id "group-id" :text? true}
    "access-rules" {:entity :access-rule :id "access-rule-id"}))
@@ -66,6 +69,13 @@
    :condition/no-start [409 :condition/no-start]
    :condition/not-found [404 :definition/not-found]
    :condition/failed [500 :condition/failed]
+   :job/not-found [404 :job/not-found]
+   :job/locked [409 :job/locked]
+   :job/not-executable [409 :job/not-executable]
+   :job-definition/not-found [404 :job-definition/not-found]
+   :job-definition/reset-with-jobs [400 :job-definition/reset-with-jobs]
+   :incident/not-found [404 :incident/not-found]
+   :incident/not-resolvable [409 :incident/not-resolvable]
    :authz/denied [403 :authorization/denied]
    :identity/bad-request [400 :identity/bad-request]
    :identity/not-found [404 :identity/not-found]
@@ -74,6 +84,8 @@
 (defn- error-of [^clojure.lang.ExceptionInfo e]
   (let [{t :type :as d} (ex-data e)]
     (cond
+      (= :external/refused t) [(:status d) :external-task/refused nil]
+      (= :variable/too-large t) [413 t nil]
       (= :api/error t) [(:status d) (:error d) (:explain d)]
       (= :wf.query/invalid t) [400 :query/invalid nil]
       (errors t) (conj (errors t) (:resources d))
@@ -226,20 +238,67 @@
   (let [u (uuid! req :file/not-found)
         f (or (instance/file (:instances svc) u)
               (fmt/fail 404 :file/not-found (str "No such file: " u)))]
-    {:status 200
-     ;; uploaded content must never render in the browser
-     :headers {"Content-Type" (or (:media-type f) "application/octet-stream")
-               "X-Content-Type-Options" "nosniff"
-               "Content-Disposition" (str "attachment; filename*=UTF-8''"
-                                          (str/replace (URLEncoder/encode (str (or (:name f) (id/uuid->text u))) "UTF-8")
-                                                       "+" "%20"))}
-     :body (ByteArrayInputStream. ^bytes (:content f))}))
+    (download/response {:mime (:media-type f) :filename (or (:name f) (id/uuid->text u))}
+                       (:content f))))
+
+;;; Claiming
+
+(def ^:private Claim
+  [:map {:closed true}
+   [:worker-id :string]
+   [:max-tasks [:int {:min 0}]]
+   [:use-priority? {:optional true} :boolean]
+   [:newest? {:optional true} :boolean]
+   [:wait-ms {:optional true} [:int {:min 0}]]
+   [:topics [:vector
+             [:map {:closed true}
+              [:topic :string]
+              [:lock-ms [:int {:min 1}]]
+              [:variable-names {:optional true} [:vector :string]]
+              [:local? {:optional true} :boolean]
+              [:extension-properties? {:optional true} :boolean]
+              [:business-key {:optional true} :string]
+              [:definition-id {:optional true} :string]
+              [:definition-ids {:optional true} [:vector :string]]
+              [:definition-key {:optional true} :string]
+              [:definition-keys {:optional true} [:vector :string]]
+              [:version-tag {:optional true} :string]
+              [:process-variables {:optional true} [:map-of :string :any]]]]]])
+
+(defn- keywords [m] (if (map? m) (update-keys m keyword) m))
+
+(defn- claim-request
+  "Field names become keywords; the names in :process-variables stay strings."
+  [body]
+  (let [r (keywords body)
+        r (if (sequential? (:topics r)) (update r :topics #(mapv keywords %)) r)]
+    (when-let [e (m/explain Claim r)]
+      (fmt/fail 400 :request/invalid "Invalid claim request" (me/humanize e)))
+    r))
+
+(defn- claimed-task [t]
+  (assoc t :variables
+         (into {}
+               (map (fn [[n {:keys [type raw value] :as t}]]
+                      [n (if (= :file type)
+                           (select-keys t [:type :filename :mime :encoding :size :ref])
+                           {:type type
+                            :value (case type
+                                     :json (json/read-json raw)
+                                     :object raw
+                                     value)})]))
+               (:variables t))))
+
+(defn- claim [svc req]
+  (let [tasks (external/fetch-and-lock (:external svc) (claim-request (fmt/read-body req))
+                                       {:client-gone? (:wf.http/client-gone? req)})]
+    {:tasks (mapv claimed-task tasks)}))
 
 ;;; Routes
 
 (defn routes
   "Reitit route data below /api; `svc` is a wf.service.deploy service with a :command."
-  [{:keys [kind] :as deploy-svc} identity-svc]
+  [{:keys [kind] :as deploy-svc} identity-svc poller]
   (let [cfg (select-keys deploy-svc [:ds :kind :command])
         svc (assoc cfg
                    :engine (q/engine kind)
@@ -247,7 +306,9 @@
                    :definitions (definition/service cfg)
                    :instances (instance/service cfg)
                    :correlate (correlate/service cfg)
-                   :identity identity-svc)
+                   :identity identity-svc
+                   :jobs (select-keys cfg [:command])
+                   :external (external/service (:command cfg) poller))
         ok (fn [req body] (fmt/response req 200 body))
         document (delay (openapi/document (:engine svc) resources))
         multi #(multipart/wrap-multipart-params % {:store (byte-array-store/byte-array-store)})]
@@ -256,6 +317,7 @@
       {:post {:handler (fn [req]
                          (ok req (commands/execute! svc (commands/parse (fmt/read-body req))
                                                     (get-in req [:wf/principal :user-id]))))}}]
+     ["/jobs/claim" {:post {:handler (fn [req] (ok req (claim svc req)))}}]
      ["/schema" {:get {:handler (fn [req] (ok req @document))}}]
      ["/files/{id}" {:get {:handler (fn [req] (file svc req))}}]
      ["/runs/{id}/events" {:get {:handler (fn [req] (ok req (run-events svc req)))}}]

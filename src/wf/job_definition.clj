@@ -1,0 +1,68 @@
+(ns wf.job-definition
+  "Job definitions follow from the model: one per step and kind of job. Ids are derived, so
+  events and projections agree on them without storing a mapping."
+  (:require [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs])
+  (:import (java.util UUID)))
+
+(defn id
+  "`variant` is \"async-before\", \"async-after\" or \"timer\"."
+  ^UUID [definition-id process-step variant]
+  (UUID/nameUUIDFromBytes
+   (.getBytes (str "job-definition|" definition-id "|" process-step "|" variant) "UTF-8")))
+
+(defn variant
+  "Of a :job/created kind and phase, or nil for jobs without a definition."
+  [kind phase]
+  (case kind
+    :timer "timer"
+    :async (str "async-" (name (or phase :before)))
+    nil))
+
+(defn- expr-text
+  [x]
+  (str (peek x)))
+
+(defn- timer
+  [{:keys [type event]} scope-start?]
+  (let [[k x] (some (fn [k] (when-let [x (get event k)] [k x])) [:duration :date :cycle])]
+    (when k
+      {:variant "timer"
+       :type (case type
+               :start-event (when scope-start? "timer-start-event")
+               :boundary-event "timer-transition"
+               "timer-intermediate-transition")
+       :configuration (str (.toUpperCase (name k)) ": " (expr-text x))})))
+
+(defn- async
+  [{:keys [type async-before? async-after?]}]
+  (if (= :boundary-event type)
+    ;; the engine parks every async boundary event behind the after job
+    (when (or async-before? async-after?)
+      [{:variant "async-after" :type "async-continuation"
+        :configuration (if async-before? "async-before" "async-after")}])
+    (for [[on? v] [[async-before? "async-before"] [async-after? "async-after"]]
+          :when on?]
+      {:variant v :type "async-continuation" :configuration v})))
+
+(defn of-model
+  "[{:process-step :variant :type :configuration}] of a parsed process."
+  [{k :model/key :keys [elements]}]
+  (vec (for [e (sort-by :loc (vals elements))
+             d (cond->> (async e)
+                 (= :timer (get-in e [:event :kind]))
+                 (cons (timer e (= k (:scope e)))))
+             :when (:type d)]
+         (assoc d :process-step (:id e)))))
+
+(defn overrides
+  "{job-definition-id {:suspended :priority}} of a definition's job definitions that have either."
+  [db definition-id]
+  (into {}
+        (map (fn [r] [(:job_definition_id r)
+                      (cond-> {:suspended (boolean (:suspended r))}
+                        (:priority r) (assoc :priority (long (:priority r))))]))
+        (jdbc/execute! db [(str "SELECT job_definition_id, suspended, priority FROM wf.job_definitions"
+                                " WHERE definition_id = ? AND (suspended OR priority IS NOT NULL)")
+                           definition-id]
+                       {:builder-fn rs/as-unqualified-lower-maps})))

@@ -83,7 +83,6 @@
                       (:tokens s))]
     (or (not= :none (get-in t [:waiting :kind] :none))
         (contains? (:joins s) id)
-        (#{:manual-task :task} (:type e))
         (and (#{:sub-process :transaction :event-based-gateway} (:type e)) inside?)
         (and (= :boundary-event (:type e)) (#{:error :escalation} (get-in e [:event :kind]))
              (contains? (:tokens s) (:scope t))))))

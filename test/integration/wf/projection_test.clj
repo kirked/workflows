@@ -68,8 +68,6 @@
     (step! "timer")
     (step! "msg")
     (step! "sig")
-    (step! "man")
-    (step! "undef")
     (let [svc (first (d/waiting drv "svc"))]
       (d/fail! drv svc {:message "timeout" :retries 2 :retry-timeout-ms 1000})
       (flush!)

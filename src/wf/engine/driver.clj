@@ -10,6 +10,7 @@
   (:require [wf.engine.decide :as decide]
             [wf.engine.evolve :as evolve]
             [wf.engine.expr :as expr]
+            [wf.handlers :as handlers]
             [wf.schema.state :as state])
   (:import (java.time Instant)
            (java.util UUID)))
@@ -28,14 +29,18 @@
 (defn ->values [m] (into {} (map (fn [[k v]] [(name k) (->value v)])) m))
 
 (defn driver
-  "opts: :beans {bean {method fn}} (called with evaluated args), :handler (fn [invoke] result)
-  taking precedence, :now Instant, :ids generator fn, :definition-id."
+  "opts: :beans {bean {method fn}} (called with evaluated args), :delegates (as in wf.handlers),
+  :connector (fn [invoke] response),
+  :handler (fn [invoke] result) taking precedence, :now Instant, :ids generator fn, :definition-id, :languages (settings)."
   ([model] (driver model nil))
-  ([model {:keys [beans handler now ids definition-id]}]
+  ([model {:keys [beans delegates connector handler now ids definition-id languages]}]
    (let [ids (or ids (id-generator))]
      {:model model
       :beans beans
+      :delegates delegates
+      :connector connector
       :handler handler
+      :languages (atom languages)
       :ids ids
       :clock (atom (or now (Instant/parse "2026-01-01T00:00:00Z")))
       :definition-id (or definition-id (ids))
@@ -72,12 +77,11 @@
 
 (defn advance! [d millis] (swap! (:clock d) #(.plusMillis ^Instant % millis)))
 
-(defn- run-bean [d {:keys [bean method args] :as req}]
-  (if-let [h (:handler d)]
-    (h req)
-    (if-let [f (get-in (:beans d) [bean method])]
-      (apply f args)
-      (throw (ex-info "no bean handler" {:invoke req})))))
+(defn- invoke [d req]
+  (cond
+    (:handler d) ((:handler d) req)
+    (= :connector (:kind req)) ((:connector d) req)
+    :else (handlers/call d req)))
 
 (defn- header [d run-id op-id n e]
   (assoc e :stream/kind :run :stream/id run-id :seq n :op-id op-id :subject-id (:subject-id e)
@@ -97,18 +101,16 @@
 (defn execute!
   "Run one command to quiescence; returns the new state."
   [d command]
-  (let [a (:a d)]
-    (loop [invoked {}]
-      (let [s (:state @a)
-            ctx {:now @(:clock d) :new-id (:ids d) :invoked invoked
-                 :vars (variables d)
-                 :scoped-vars (:vs @a)
-                 :next-seq (inc (count (:events @a)))
-                 :beans (update-vals (:beans d) #(zipmap (keys %) (keys %)))}
-            {:keys [events invoke]} (decide/decide (:model d) s command ctx)]
-        (if invoke
-          (recur (assoc invoked [(:bean invoke) (:method invoke) (:args invoke)] (run-bean d invoke)))
-          (do (append! d events) (:state @a)))))))
+  (let [a (:a d)
+        s (:state @a)
+        ctx {:now @(:clock d) :new-id (:ids d)
+             :vars (variables d)
+             :scoped-vars (:vs @a)
+             :next-seq (inc (count (:events @a)))
+             :languages @(:languages d)
+             :beans (update-vals (:beans d) #(zipmap (keys %) (keys %)))}]
+    (append! d (decide/decide-invoking (:model d) s command ctx #(invoke d %) nil))
+    (:state @a)))
 
 (defn start!
   "Start the run (once). vars: plain map, converted with ->values."

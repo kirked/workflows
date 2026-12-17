@@ -90,8 +90,8 @@
       "json" {:type :json :raw text-value}
       "xml" {:type :xml :value text-value}
       "object" {:type :object :raw text-value :format (:format meta) :class (:class meta)}
-      "file" (assoc (select-keys meta [:filename :encoding]) :type :file :mime (:mime meta)
-                    :size (:size meta) :ref file-id))))
+      "file" (assoc (select-keys meta [:filename :mime :size :sha256 :encoding])
+                    :type :file :ref file-id))))
 
 ;;; Commands
 
@@ -141,6 +141,13 @@
     (cond (contains? (:scopes st) step-id) step-id
           (contains? (:tokens st) step-id) (get-in st [:tokens step-id :scope])
           :else step-id)))
+
+(defn scope-chain
+  "scope-id and its enclosing scopes, nearest first, ending at the run."
+  [svc run-id scope-id]
+  (let [st (some-> (q svc :run-state {:run-id run-id}) :state (codec/decode-state :json))]
+    (distinct (conj (vec (take-while some? (iterate #(get-in st [:scopes % :parent]) scope-id)))
+                    run-id))))
 
 (defn execution
   "Resolves an execution id: {:execution-id :run-id :scope-id :step?} or nil. A run id resolves to

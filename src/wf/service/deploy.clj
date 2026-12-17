@@ -6,6 +6,7 @@
 
   The message and signal start events of the latest version of a process key, and no other, have
   subscription rows: :definition/subscribed and :definition/unsubscribed on the definition streams.
+  Its timer start events likewise have jobs (:job/created), dropped by the same :unsubscribed.
 
   Config (`service`):
     :ds :kind        DataSource and :h2 or :postgres
@@ -14,6 +15,7 @@
     :notify!         (fn [{:events [...]}]) after commit
     :clock :ids      default Instant/now and wf.id/uuid7
     :history-mode    :hide (default); the only mode supported
+    :handlers        handler registry; when given, BPMN is checked against it
 
   Failures are ex-info with :type
     :deploy/invalid        :resources {name {:errors [finding] :warnings [finding]}} :kinds {name :bpmn|:dmn}
@@ -26,6 +28,7 @@
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
+            [wf.job-definition :as jobdef]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
             [wf.service.identity :as identity]
@@ -33,12 +36,15 @@
             [wf.bpmn.validate :as validate]
             [wf.dmn.parse :as dmn]
             [wf.engine.expr :as expr]
+            [wf.engine.timer :as timer]
             [wf.id :as id]
+            [wf.lang :as lang]
             [wf.projection :as proj]
             [wf.schema.event :as ev]
             [wf.service.command :as cmd]
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
+            [wf.store.notify :as notify]
             [wf.store.sql :as sql]
             [wf.xml :as xml])
   (:import (java.sql SQLException)
@@ -101,14 +107,19 @@
 
 (defn- plan-bpmn
   "{:errors :warnings :defs} for a BPMN resource; defs are what to create."
-  [bytes]
-  (let [{:keys [errors warnings models]} (validate/validate-source bytes)]
+  [bytes languages handlers]
+  (let [{:keys [errors warnings models]} (validate/validate-source bytes languages)
+        errors (cond-> errors
+                 handlers (into (mapcat #(when (:model/executable? %)
+                                           (validate/handler-findings % handlers)))
+                                models))]
     {:errors errors :warnings warnings
      :defs (when (empty? errors)
              (let [ns (target-namespace bytes)]
                (for [m models :when (:model/executable? m)]
                  {:kind :process :key (:model/key m) :name (:model/name m) :category ns
-                  :version-tag (:model/version-tag m) :ttl (:model/history-ttl m)})))}))
+                  :version-tag (:model/version-tag m) :ttl (:model/history-ttl m)
+                  :jobs (jobdef/of-model m)})))}))
 
 (defn- dmn-finding [severity {:keys [kind id loc] :as m}]
   {:severity severity :code (keyword "dmn" (name kind)) :id id :loc loc
@@ -116,11 +127,25 @@
                  (when id (str " at " id))
                  (when-let [d (not-empty (dissoc m :kind :id :loc))] (str ": " (pr-str d))))})
 
-(defn- plan-dmn [bytes]
+(defn- dmn-language-findings [m languages]
+  (for [{:keys [id table literal]} (vals (:decisions m))
+        [context cells] [[:dmn-input (concat (map :expr (:inputs table))
+                                             (mapcat :inputs (:rules table)))]
+                         [:dmn-output (mapcat :outputs (:rules table))]
+                         [:dmn-literal [literal]]]
+        language (distinct (keep #(when (:text %) (:lang %)) cells))
+        :when (lang/lookup languages language)
+        :let [why (lang/denial languages language context)]
+        :when why]
+    {:severity :error :code :language/not-allowed :id id :loc nil
+     :message (str why " in decision " id)}))
+
+(defn- plan-dmn [bytes languages]
   (try
     (let [m (dmn/parse bytes)
           errors (into (mapv #(dmn-finding :error %) (:errors m))
-                       (map #(dmn-finding :error %) (:unsupported m)))
+                       (concat (map #(dmn-finding :error %) (:unsupported m))
+                               (dmn-language-findings m languages)))
           decisions (map (:decisions m) (:decision-order m))
           drd? (and (> (count decisions) 1) (:id m))]
       {:errors errors :warnings []
@@ -135,10 +160,10 @@
                  :message (str "input rejected: " (ex-message t))}]
        :warnings []})))
 
-(defn- plan [{:keys [name bytes]}]
+(defn- plan [languages handlers {:keys [name bytes]}]
   (case (resource-kind name)
-    :bpmn (assoc (plan-bpmn bytes) :kind :bpmn)
-    :dmn (assoc (plan-dmn bytes) :kind :dmn)
+    :bpmn (assoc (plan-bpmn bytes languages handlers) :kind :bpmn)
+    :dmn (assoc (plan-dmn bytes languages) :kind :dmn)
     :cmmn {:kind :cmmn :warnings []
            :errors [{:severity :error :code :unsupported/cmmn :id nil :loc nil
                      :message "CMMN resources are not supported"}]}
@@ -175,23 +200,26 @@
 (defn- retryable? [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
-          (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
+          (and (instance? SQLException t) (#{"40001" "40P01" "23505"} (.getSQLState ^SQLException t))) true
           :else (recur (.getCause t)))))
 
 (defn- run-tx
   "Runs (f tx) in a transaction, retried twice on serialization failure or a concurrent version."
-  [{:keys [ds store notify!]} f]
+  [{:keys [ds kind store notify!]} f]
   (let [attempt (fn []
                   (events/call-with-commit-lock
                    store
                    (fn [] (jdbc/with-transaction [tx ds]
                             (events/txid! store tx)
-                            (f tx)))))
+                            (let [r (f tx)]
+                              (notify/in-tx! kind tx (:events r))
+                              r)))))
         result (loop [n 0]
                  (let [r (try {:ok (attempt)}
                               (catch Throwable t
                                 (if (and (< n 2) (retryable? t)) {:retry true} (throw t))))]
                    (if (:retry r) (recur (inc n)) (:ok r))))]
+    (notify/committed! kind (:events result))
     (when (seq (:events result))
       (try (notify! (select-keys result [:op-id :events]))
            (catch Throwable t (mu/log ::notify-failed :exception t))))
@@ -259,6 +287,34 @@
                :when n]
            {:subscription-id (ids) :element-id (:id e) :kind k :name n}))))
 
+(defn- start-timers
+  "Data of the :job/created events for the timer start events."
+  [{:keys [kind ids]} tx definition-id now]
+  (let [m ((model-loader kind) tx definition-id)]
+    (vec (for [e (sort-by :loc (vals (:elements m)))
+               :when (and (= :start-event (:type e)) (= (:model/key m) (:scope e))
+                          (= :timer (get-in e [:event :kind])))]
+           (try
+             (let [[k x] (some (fn [k] (when-let [x (get (:event e) k)] [k x])) [:duration :date :cycle])
+                   {:keys [due repeat]} (timer/arm k (expr/evaluate x {:vars {} :now now}) now)]
+               (cond-> {:job-id (ids) :process-step (:id e) :kind :timer :due due
+                        :retries timer/default-retries
+                        :exclusive (:exclusive? e true)}
+                 repeat (assoc :repeat repeat)))
+             (catch clojure.lang.ExceptionInfo ex
+               (throw (failure :deploy/bad-request
+                               (str "invalid timer start event " (:id e) ": " (ex-message ex))
+                               {:element-id (:id e)}))))))))
+
+(defn- armed?
+  "Has the definition's start events been set up and not withdrawn since?"
+  [{:keys [store]} tx definition-id]
+  (let [t (->> (events/stream-events store tx base-period definition-id)
+               (map :type)
+               (filter #{:definition/subscribed :definition/unsubscribed :job/created})
+               last)]
+    (and (some? t) (not= :definition/unsubscribed t))))
+
 (defn- duplicate! [resource-or-key kind event-name]
   (let [what (clojure.core/name kind)]
     (throw (failure :deploy/duplicate-start
@@ -293,20 +349,29 @@
               #{} messages))))
 
 (defn resubscribe!
-  "Moves the start subscriptions of each process key to its latest version that is not hidden,
+  "Moves the start subscriptions and timers of each process key to its latest version that is not hidden,
   within `tx`, after deploying or deleting. Returns the stored events, already projected."
   [{:keys [kind project!] :as svc} tx model-keys ctx]
   (let [sq {:stmts (statements kind)}
         changes (for [k (sort (distinct model-keys))
                       :let [latest (:definition_id (q sq tx :latest-process-definition {:model-key k}))
                             held (set (map :definition_id (q sq tx :subscribed-definitions {:model-key k})))
-                            subs (when (and latest (not (held latest)))
-                                   (seq (start-subscriptions svc tx latest)))]
+                            arm? (and latest (not (held latest)) (not (armed? svc tx latest)))
+                            subs (when arm? (seq (start-subscriptions svc tx latest)))
+                            jobs (when arm? (start-timers svc tx latest (:now ctx)))]
                       change (concat (for [d (sort (disj held latest))]
                                        [d (ev/decided :definition/unsubscribed {})])
                                      (when subs
                                        [[latest (ev/decided :definition/subscribed
-                                                            {:subscriptions (vec subs)})]]))]
+                                                            {:subscriptions (vec subs)})]])
+                                     (let [o (when jobs (jobdef/overrides tx latest))]
+                                       (for [j jobs
+                                             :let [{:keys [suspended priority]}
+                                                   (get o (jobdef/id latest (:process-step j) "timer"))
+                                                   j (cond-> j
+                                                       priority (assoc :priority priority)
+                                                       suspended (assoc :suspended true))]]
+                                         [latest (ev/decided :job/created j (:job-id j))])))]
                   change)
         changes (vec changes)
         _ (check-start-names! svc tx changes)
@@ -367,7 +432,8 @@
                                 :sha256 (:sha256 d) :name (:name d) :category (:category d)
                                 :version-tag (:version-tag d) :time-to-live (:ttl d)
                                 :suspended suspended?}
-                         (:in-drd? d) (assoc :parent-id (get drds (:file-id d)))))}))
+                         (:in-drd? d) (assoc :parent-id (get drds (:file-id d)))
+                         (seq (:jobs d)) (assoc :jobs (:jobs d))))}))
           (sort-by #(if (= :requirements (:kind %)) 0 1) specs))))
 
 (defn- deploy-tx! [{:keys [clock ids project!] :as svc} tx {:keys [name source actor activation-time] :as req}]
@@ -377,7 +443,7 @@
     (if (= :duplicate what)
       {:deployment x :definitions [] :duplicate? true}
       (let [rs x
-            plans (mapv plan rs)
+            plans (mapv #(plan (:languages svc) (:handlers svc) %) rs)
             _ (check-plans! rs plans)
             op-id (ids)
             deployment-id (ids)

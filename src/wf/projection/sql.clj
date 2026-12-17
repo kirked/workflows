@@ -66,7 +66,9 @@
   (doseq [n run-row-deletes] (call stmts tx n {:run-id stream-id}))
   (doseq [n [:delete-task-stream-participants :delete-task-stream-task :delete-decision-stream]]
     (call stmts tx n {:stream-id stream-id}))
-  (call stmts tx :delete-start-subscriptions {:definition-id stream-id})
+  (doseq [n [:delete-start-subscriptions :delete-start-jobs :delete-start-incidents
+             :delete-definition-job-definitions]]
+    (call stmts tx n {:definition-id stream-id}))
   (call stmts tx :delete-stream-memberships {:stream-id stream-id})
   (call stmts tx :delete-stream-identity {:stream-id stream-id})
   (call stmts tx :delete-rule {:access-rule-id stream-id}))

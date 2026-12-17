@@ -7,6 +7,7 @@
   so incremental projection and rebuild agree."
   (:require [charred.api :as c]
             [wf.codec :as codec]
+            [wf.job-definition :as jobdef]
             [clojure.walk :as walk])
   (:import (java.time Instant LocalDate ZoneOffset)
            (java.util Base64 UUID)))
@@ -57,7 +58,7 @@
              :date {:num-value (bigdec (.toEpochMilli ^Instant value))}
              :bytes {:text-value (b64 value)}
              :file {:file-id (:ref v)
-                    :meta (m (select-keys v [:filename :mime :size :encoding]))}
+                    :meta (m (select-keys v [:filename :mime :size :sha256 :encoding]))}
              :json {:text-value (or (:raw v) (canonical-json value))}
              :xml {:text-value (or (:raw v) value)}
              :object {:text-value (:raw v)
@@ -112,7 +113,8 @@
      [:delete-run-subscriptions p]]))
 
 (defmethod project-event :run/suspension-set [ctx {:keys [data]}]
-  [[:set-run-status {:run-id (:run-id ctx) :status (if (:suspended data) "suspended" "active")}]])
+  [[:set-run-status {:run-id (:run-id ctx) :status (if (:suspended data) "suspended" "active")}]
+   [:set-run-jobs-suspended {:run-id (:run-id ctx) :suspended (boolean (:suspended data))}]])
 
 (defmethod project-event :run/migrated [ctx {:keys [data]}]
   [[:set-run-definition {:run-id (:run-id ctx) :definition-id (:to-definition-id data)}]
@@ -194,19 +196,54 @@
 
 (def ^:private job-kinds {:timer "timer" :async "async" :external-task "external"})
 
-(defmethod project-event :job/created [ctx {:keys [data at]}]
-  (let [{:keys [job-id step-id kind due topic retries priority]} data]
-    [[:insert-job (assoc (step-ctx ctx) :job-id job-id :step-id step-id :kind (job-kinds kind)
-                         :topic topic :priority (or priority 0) :retries retries
-                         :due-at due :created-at at)]
-     (when (= :external-task kind) [:set-step-type {:step-id step-id :step-type "serviceTask"}])]))
+(defn- definition-of
+  "Events of a definition stream (start timers) name no run; the stream is the definition."
+  [ctx e]
+  (if (= :definition (:stream/kind e))
+    (assoc (step-ctx ctx) :run-id nil :root-id nil :definition-id (:stream/id e))
+    (step-ctx ctx)))
+
+(defmethod project-event :job/created [ctx {:keys [data at] :as e}]
+  (let [{:keys [job-id step-id process-step kind due topic retries priority exclusive phase]} data
+        d (definition-of ctx e)]
+    (cond-> [[:insert-job (assoc d :job-id job-id :step-id step-id
+                                 :job-definition-id
+                                 (when-let [v (and process-step (jobdef/variant kind phase))]
+                                   (jobdef/id (:definition-id d) process-step v))
+                                 :suspended (boolean (:suspended data))
+                                 :process-step process-step :kind (job-kinds kind) :topic topic
+                                 :priority (or priority 0) :retries retries
+                                 :exclusive (boolean exclusive) :due-at due :created-at at)]]
+      (= :external-task kind)
+      (conj [:set-step-type {:step-id step-id :step-type (:activity-type data "serviceTask")}])
+      (and (nil? step-id) (:repeat data))
+      (conj [:set-job-payload {:job-id job-id :payload (canonical-json {"repeat" (:repeat data)})}]))))
 
 (defmethod project-event :job/failed [_ {:keys [data]}]
   [[:fail-job {:job-id (:job-id data) :retries (:retries data) :message (:message data)
                :due-at (:retry-at data)}]])
 
+(defmethod project-event :job/updated [_ {:keys [data]}]
+  [[:update-job {:job-id (:job-id data) :retries (:retries data) :due-at (:due data)
+                 :priority (:priority data) :suspended (:suspended data)}]])
+
 (defmethod project-event :job/completed [_ {:keys [data]}]
   [[:delete-job {:job-id (:job-id data)}]])
+
+(defmethod project-event :job-definition/updated [_ {:keys [data]}]
+  (let [{:keys [job-definition-id include-jobs]} data
+        p {:job-definition-id job-definition-id}]
+    [(when (contains? data :suspended)
+       [:set-job-definition-suspended (assoc p :suspended (:suspended data))])
+     (when (and include-jobs (contains? data :suspended))
+       [:set-start-jobs-suspended-by-job-definition (assoc p :suspended (:suspended data))])
+     (when (contains? data :priority)
+       [:set-job-definition-priority (assoc p :priority (:priority data))])
+     (when (:priority data)
+       [:set-start-jobs-priority (assoc p :priority (:priority data))])]))
+
+(defmethod project-event :incident/annotated [_ {:keys [data]}]
+  [[:set-incident-annotation data]])
 
 (def ^:private subscription-kinds {:message "message" :signal "signal" :conditional "condition"})
 
@@ -221,9 +258,10 @@
   {:failed-job "failedJob" :failed-external-task "failedExternalTask"
    :unhandled-error "unhandledError" :expression "expression"})
 
-(defmethod project-event :incident/raised [ctx {:keys [data at]}]
-  (let [{:keys [incident-id step-id kind message job-id]} data]
-    [[:insert-incident (assoc (step-ctx ctx) :incident-id incident-id :step-id step-id
+(defmethod project-event :incident/raised [ctx {:keys [data at] :as e}]
+  (let [{:keys [incident-id step-id process-step kind message job-id]} data]
+    [[:insert-incident (assoc (definition-of ctx e) :incident-id incident-id :step-id step-id
+                              :process-step process-step
                               :job-id job-id :type (incident-types kind)
                               :configuration (some-> job-id str) :message message
                               :created-at at)]]))
@@ -253,18 +291,27 @@
   [[:delete-deployment {:deployment-id (:stream/id e)}]])
 
 (defmethod project-event :definition/created [_ {:keys [data] :as e}]
-  [[:upsert-definition
-    {:definition-id (:stream/id e) :kind (name (:kind data)) :model-key (:key data)
-     :version (:version data) :version-tag (:version-tag data) :name (:name data)
-     :category (:category data) :deployment-id (:deployment-id data) :file-id (:file-id data)
-     :parent-id (:parent-id data) :suspended (boolean (:suspended data))
-     :startable (get data :startable true) :time-to-live (:time-to-live data)}]])
+  (into [[:upsert-definition
+          {:definition-id (:stream/id e) :kind (name (:kind data)) :model-key (:key data)
+           :version (:version data) :version-tag (:version-tag data) :name (:name data)
+           :category (:category data) :deployment-id (:deployment-id data) :file-id (:file-id data)
+           :parent-id (:parent-id data) :suspended (boolean (:suspended data))
+           :startable (get data :startable true) :time-to-live (:time-to-live data)}]]
+        (map (fn [{:keys [process-step variant type configuration]}]
+               [:insert-job-definition
+                {:job-definition-id (jobdef/id (:stream/id e) process-step variant)
+                 :definition-id (:stream/id e) :process-step process-step :type type
+                 :configuration configuration :suspended (boolean (:suspended data))}]))
+        (:jobs data)))
 
 (defmethod project-event :definition/hidden [_ e]
   [[:hide-definition {:definition-id (:stream/id e)}]])
 
 (defmethod project-event :definition/suspension-set [_ {:keys [data] :as e}]
-  [[:set-definition-suspended {:definition-id (:stream/id e) :suspended (boolean (:suspended data))}]])
+  (let [p {:definition-id (:stream/id e) :suspended (boolean (:suspended data))}]
+    [[:set-definition-suspended p]
+     [:set-definition-job-definitions-suspended p]
+     [:set-start-jobs-suspended p]]))
 
 (defmethod project-event :definition/subscribed [_ {:keys [data at] :as e}]
   (vec (for [{:keys [subscription-id element-id kind] :as s} (:subscriptions data)]
@@ -272,8 +319,10 @@
                                       :name (:name s) :definition-id (:stream/id e)
                                       :process-step-id element-id :created-at at}])))
 
-(defmethod project-event :definition/unsubscribed [_ e]
-  [[:delete-start-subscriptions {:definition-id (:stream/id e)}]])
+(defmethod project-event :definition/unsubscribed [_ {:keys [at] :as e}]
+  [[:delete-start-subscriptions {:definition-id (:stream/id e)}]
+   [:close-start-incidents {:definition-id (:stream/id e) :ended-at at}]
+   [:delete-start-jobs {:definition-id (:stream/id e)}]])
 
 ;;; identity and access
 

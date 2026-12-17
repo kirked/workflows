@@ -28,6 +28,7 @@
    "incidents" #{"incident_id" "open" "period"}
    "notes" #{"period" "note_id"}
    "decisions" #{"period" "decision_id"}
+   "job_definitions" #{"job_definition_id"}
    "jobs" #{"job_id"}
    "subscriptions" #{"subscription_id"}
    "batches" #{"batch_id"}
@@ -82,7 +83,7 @@
     (testing (name kind)
       (with-migrated [ds kind]
         (let [live (spec/live-schema ds)]
-          (is (= 21 (count live)))
+          (is (= 22 (count live)))
           (is (empty? (spec/schema-problems (spec/load-spec) live {:complete? true})))
           (is (= pks (primary-keys ds)))
           (doseq [t tenant-tables]
@@ -200,7 +201,7 @@
     (testing (name kind)
       (with-migrated [ds kind]
         (let [ids (migrate/migration-ids kind)]
-          (is (= 12 (count ids)))
+          (is (= 13 (count ids)))
           (rollback-all! kind ds)
           (is (empty? (spec/live-schema ds)))
           (is (= ids (migrate/migrate! kind ds)))

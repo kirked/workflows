@@ -1,26 +1,24 @@
 (ns wf.http.variables
   "Variable resources of process instances and executions, and /variable-instance (Camunda 7.24).
-  Object values are never deserialized. Binary upload (POST .../data) is not provided."
-  (:require [wf.http.dto :as dto]
+  Object values are never deserialized. Process instance resources also take execution ids, and
+  then see the variables of the enclosing scopes."
+  (:require [clojure.string :as str]
+            [ring.middleware.multipart-params :as multipart]
+            [ring.middleware.multipart-params.byte-array :as byte-array-store]
+            [wf.http.download :as download]
+            [wf.http.dto :as dto]
+            [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
-            [wf.service.instance :as instance])
-  (:import (java.io ByteArrayInputStream)))
+            [wf.service.instance :as instance]))
 
 ;;; Binary values
-
-(defn- attachment [media-type filename content]
-  {:status 200
-   :headers (cond-> {"Content-Type" (or media-type "application/octet-stream")}
-              filename (assoc "Content-Disposition" (str "attachment; filename=\"" filename "\"")))
-   :body (ByteArrayInputStream. ^bytes content)})
 
 (defn- binary [{:keys [instances]} row owner-id]
   (let [t (dto/typed row)]
     (case (:type t)
-      :bytes (attachment nil nil (:value t))
-      :file (attachment (:mime t) (:filename t)
-                        (:content (instance/file instances (id/text->uuid (str (:ref t))))))
+      :bytes (download/response {} (:value t))
+      :file (download/response t (:content (instance/file instances (id/text->uuid (str (:ref t))))))
       (dto/bad-request (str "Value of variable with id " owner-id " is not a binary value.")))))
 
 ;;; Variables of a process instance or execution
@@ -28,12 +26,14 @@
 ;; scope: {:run-id :scope-id :label "process instance" | "execution"}
 
 (defn- resolve-scope
-  "The scope addressed by {id}, or nil. Process instance resources accept only run ids."
+  "The scope addressed by {id}, or nil."
   [{:keys [instances]} req kind]
   (when-let [x (instance/execution instances (dto/path-uuid req :id))]
-    (case kind
-      :instance (when-not (:step? x) (assoc x :label "process instance"))
-      :execution (assoc x :label "execution"))))
+    (assoc x
+           :label (if (= :instance kind) "process instance" "execution")
+           :chain (if (= :instance kind)
+                    (instance/scope-chain instances (:run-id x) (:scope-id x))
+                    [(:scope-id x)]))))
 
 (defn- missing [req]
   (str "execution " (dto/path req :id) " doesn't exist: execution is null"))
@@ -42,8 +42,15 @@
   (or (resolve-scope svc req kind)
       (dto/fail 500 error-type (str prefix (missing req)) 0)))
 
-(defn- rows [svc {:keys [scope-id]}]
-  (dto/fetch svc {:entity :variable-instance :filter {"executionIdIn" [scope-id]}}))
+(defn- rows
+  "Visible variables, the nearest scope winning."
+  [svc {:keys [chain]}]
+  (let [found (dto/fetch svc {:entity :variable-instance :filter {"executionIdIn" (vec chain)}})
+        depth (zipmap (map str chain) (range))]
+    (->> found
+         (sort-by #(depth (str (id/text->uuid (str (:executionId %))))))
+         (reduce (fn [m r] (if (m (:name r)) m (assoc m (:name r) r))) {})
+         vals)))
 
 (defn- find-row [svc req scope]
   (let [n (dto/path req :name)]
@@ -110,6 +117,50 @@
                         (str "Cannot get " (label kind) " variable " (dto/path req :name) ": "))]
       (binary svc (find-row svc req scope) (dto/path req :id)))))
 
+;;; Binary upload
+
+(defn- part [params k]
+  (let [v (get params k)]
+    (if (sequential? v) (last v) v)))
+
+(defn- upload
+  "Typed value of the multipart parts `data` and `valueType`."
+  [params]
+  (let [data (part params "data")
+        type (part params "valueType")
+        {:keys [filename content-type bytes]} (when (map? data) data)]
+    (cond
+      (not (contains? #{nil "Bytes" "File"} type))
+      (dto/bad-request (str "Unsupported valueType '" type "' for a binary upload"))
+      (str/blank? filename)
+      (dto/bad-request "The multipart request needs a part 'data' with a filename")
+      (= "File" type)
+      {:type :file :filename filename :content bytes
+       :mime (if content-type
+               (str/trim (first (str/split content-type #";")))
+               "application/octet-stream")}
+      :else {:type :bytes :value bytes})))
+
+(defn- upload-handler [svc kind]
+  (fn [req]
+    (when (empty? (:multipart-params req))
+      (dto/fail 415 "NotSupportedException" "HTTP 415 Unsupported Media Type" 0))
+    (let [n (dto/path req :name)
+          what (str "Cannot put " (label kind) " variable " n)
+          scope (scope! svc req kind "RestException" (str what ": "))
+          value (upload (:multipart-params req))]
+      (modify! svc req kind scope what {:decode (constantly {n value})}))))
+
+(defn- wrap-upload [limit]
+  (fn [handler]
+    (multipart/wrap-multipart-params
+     handler
+     {:store (byte-array-store/byte-array-store)
+      :max-file-size limit
+      :max-file-count 4
+      :error-handler (fn [_] (errors/error-response 413 "InvalidRequestException"
+                                                    "The upload is too large" 0))})))
+
 (defn scope-routes
   "Subroutes below /{id}: `segment` is \"/variables\" or \"/localVariables\"."
   [svc kind segment]
@@ -117,7 +168,11 @@
    [(str segment "/{name}") {:get {:handler (get-handler svc kind)}
                              :put {:handler (put-handler svc kind)}
                              :delete {:handler (delete-handler svc kind)}}]
-   [(str segment "/{name}/data") {:get {:handler (data-handler svc kind)}}]])
+   [(str segment "/{name}/data")
+    {:get {:handler (data-handler svc kind)}
+     :post {:middleware [(wrap-upload (get-in svc [:instances :command :max-binary-bytes]
+                                              (* 10 1024 1024)))]
+            :handler (upload-handler svc kind)}}]])
 
 ;;; /variable-instance
 

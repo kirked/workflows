@@ -136,10 +136,12 @@
 
     :else (if-let [t (text p)] (lit-or-expr t) [:el/lit nil])))
 
+(defn- params [ctx kind io]
+  (not-empty (vec (for [p (ckids io kind)]
+                    {:name (attr p "name") :value (param-value ctx p)}))))
+
 (defn- io-params [ctx n kind]
-  (when-let [io (first (cext n "inputOutput"))]
-    (not-empty (vec (for [p (ckids io kind)]
-                      {:name (attr p "name") :value (param-value ctx p)})))))
+  (some->> (first (cext n "inputOutput")) (params ctx kind)))
 
 (defn- retry-cycle [n]
   (or (some-> (cattr n "failedJobRetryTimeCycle") lit-or-expr)
@@ -192,17 +194,23 @@
         (cattr n "decisionRefVersionTag") (assoc :version-tag (lit-or-expr (cattr n "decisionRefVersionTag")))
         (cattr n "decisionRefTenantId") (assoc :tenant-id (lit-or-expr (cattr n "decisionRefTenantId")))
         (cattr n "mapDecisionResult") (assoc :map-decision-result (cattr n "mapDecisionResult")))
-      conn (cond-> {:kind :connector
-                    :connector-id (some-> (ckid conn "connectorId") text)}
-             (some-> (ckid conn "inputOutput") (ckids "inputParameter") seq)
-             (assoc :inputs (io-params ctx conn "inputParameter")))
+      conn (let [io (ckid conn "inputOutput")
+                 ins (some->> io (params ctx "inputParameter"))
+                 outs (some->> io (params ctx "outputParameter"))]
+             (cond-> {:kind :connector
+                      :connector-id (some-> (ckid conn "connectorId") text)}
+               ins (assoc :inputs ins)
+               outs (assoc :outputs outs)))
       (some? type) {:kind :other :type type}
       :else nil)))
 
-(defn- external-errors [n]
+(defn- external-errors [defs n]
   (not-empty
-   (vec (for [e (cext n "errorEventDefinition")]
-          (cond-> {:error-ref (attr e "errorRef")}
+   (vec (for [e (cext n "errorEventDefinition")
+              :let [r (attr e "errorRef")]]
+          (cond-> {:error-ref r
+                   :error-code (get-in defs [:errors r])
+                   :error-message (get-in defs [:error-messages r])}
             (attr e "expression") (assoc :expression (juel (attr e "expression")))
             (attr e "retryTimeCycle") (assoc :retry-cycle (attr e "retryTimeCycle")))))))
 
@@ -349,7 +357,7 @@
       fs (assoc :fields fs)
       (properties n) (assoc :properties (properties n))
       (form n) (assoc :form (form n))
-      (external-errors n) (assoc :error-event-definitions (external-errors n))
+      (external-errors (:defs ctx) n) (assoc :error-event-definitions (external-errors (:defs ctx) n))
       (cattr n "resultVariable") (assoc :result-variable (cattr n "resultVariable"))
       (bool (attr n "isForCompensation") false) (assoc :compensation? true))))
 
@@ -407,6 +415,17 @@
     (when (bkid n "standardLoopCharacteristics") (note! ctx :standard-loop n))
     (add-element! ctx (with-mi e n))))
 
+(defn- message-impl
+  "Camunda puts the implementation of a message throw event on its event definition."
+  [ctx n]
+  (when-let [d (bkid n "messageEventDefinition")]
+    (when-let [i (impl ctx d)]
+      (let [fs (not-empty (field-list (cext d "field")))
+            rv (cattr d "resultVariable")]
+        (cond-> {:impl i}
+          fs (assoc :fields fs)
+          rv (assoc :result-variable rv))))))
+
 (defn- parse-event [ctx scope n]
   (let [t (event-types (lname n))
         i (impl ctx n)]
@@ -418,7 +437,8 @@
        (and (= t :start-event) (some? (attr n "isInterrupting")))
        (assoc :interrupting? (bool (attr n "isInterrupting") true))
        (cattr n "initiator") (assoc :initiator (cattr n "initiator"))
-       i (assoc :impl i)))))
+       i (assoc :impl i)
+       (#{:end-event :intermediate-throw-event} t) (merge (message-impl ctx n))))))
 
 (defn- parse-container [ctx scope n]
   (let [local (lname n)
@@ -470,6 +490,7 @@
     {:messages (idx "message" "name")
      :signals (idx "signal" "name")
      :errors (idx "error" "errorCode")
+     :error-messages (into {} (for [m (bkids root "error")] [(attr m "id") (cattr m "errorMessage")]))
      :escalations (idx "escalation" "escalationCode")}))
 
 (defn- link-flows [elements flows]
@@ -492,6 +513,8 @@
         (attr p "name") (assoc :model/name (attr p "name"))
         (cattr p "historyTimeToLive") (assoc :model/history-ttl (cattr p "historyTimeToLive"))
         (cattr p "versionTag") (assoc :model/version-tag (cattr p "versionTag"))
+        (cattr p "jobPriority") (assoc :model/job-priority (lit-or-expr (cattr p "jobPriority")))
+        (cattr p "taskPriority") (assoc :model/task-priority (lit-or-expr (cattr p "taskPriority")))
         el (assoc :execution-listeners el)))))
 
 (defn parse

@@ -167,6 +167,56 @@
     {:dep dep :pd pd :pi pi :var var-id :user u :group g :rule (rule! env)
      :resource (get-in (GET env (str "/engine-rest/deployment/" dep "/resources")) [0 "id"])}))
 
+(defn- external!
+  "A fresh external task, locked by \"m\" when `lock?`; its id."
+  [env lock?]
+  (let [k (fresh env "ext")
+        _ (deploy! env [[(str k ".bpmn")
+                         (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                              " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                              "<process id=\"" k "\" isExecutable=\"true\" camunda:historyTimeToLive=\"30\">"
+                              "<startEvent id=\"s\"/><serviceTask id=\"w\" camunda:type=\"external\""
+                              " camunda:topic=\"" k "\"/><sequenceFlow id=\"f\" sourceRef=\"s\""
+                              " targetRef=\"w\"/></process></definitions>")]])
+        pi (instance! env k)
+        id (get-in (GET env "/engine-rest/external-task" (str "processInstanceId=" pi)) [0 "id"])]
+    (when lock?
+      (admin! env {:method :post :uri (str "/engine-rest/external-task/" id "/lock")
+                   :body {:workerId "m" :lockDuration 100000}}))
+    {:id id :topic k}))
+
+;; an async continuation with its job definition, out of retries when `failed?`
+(defn- job!
+  [env failed?]
+  (let [k (fresh env "job")
+        _ (deploy! env [[(str k ".bpmn")
+                         (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                              " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                              "<process id=\"" k "\" isExecutable=\"true\" camunda:historyTimeToLive=\"30\">"
+                              "<startEvent id=\"s\"/><userTask id=\"w\" camunda:asyncBefore=\"true\"/>"
+                              "<sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"w\"/></process></definitions>")]])
+        pi (instance! env k)
+        {:strs [id jobDefinitionId]} (first (GET env "/engine-rest/job" (str "processInstanceId=" pi)))]
+    (when failed?
+      (admin! env {:method :put :uri (str "/engine-rest/job/" id "/retries") :body {:retries 0}}))
+    {:id id :definition jobDefinitionId :key k :pi pi}))
+
+;; only incidents that are not a job's may be resolved
+(defn- incident!
+  [env]
+  (let [k (fresh env "inc")
+        _ (deploy! env [[(str k ".bpmn")
+                         (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                              " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" targetNamespace=\"t\">"
+                              "<process id=\"" k "\" isExecutable=\"true\">"
+                              "<startEvent id=\"s\"/><exclusiveGateway id=\"g\"/><userTask id=\"w\"/>"
+                              "<sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"g\"/>"
+                              "<sequenceFlow id=\"h\" sourceRef=\"g\" targetRef=\"w\">"
+                              "<conditionExpression xsi:type=\"tFormalExpression\">${nope > 1}</conditionExpression>"
+                              "</sequenceFlow></process></definitions>")]])
+        pi (instance! env k)]
+    (get (first (GET env "/engine-rest/incident" (str "processInstanceId=" pi))) "id")))
+
 ;;; The matrix: [label allowed-roles (fn [env shared] request) & flags]
 
 (def ^:private all "AODWUV")
@@ -230,7 +280,9 @@
       (fn [e _] (req :put (str (on {:pi (instance! e)}) "/v") {:value 2}))]
      [[:delete (str base "/{name}")] run-write
       (fn [e _] (req :delete (str (on {:pi (instance! e)}) "/v")))]
-     [[:get (str base "/{name}/data")] run-read (fn [_ s] (req :get (str (on s) "/b/data")))]]))
+     [[:get (str base "/{name}/data")] run-read (fn [_ s] (req :get (str (on s) "/b/data")))]
+     [[:post (str base "/{name}/data")] run-write
+      (fn [e _] (multipart (str "/engine-rest" (on {:pi (instance! e)}) "/b/data") [["data" "x"]]))]]))
 
 (defn- runtime-rows []
   (concat
@@ -270,6 +322,43 @@
      (fn [e _] (waiting! e "diff-ev-sig-start") (req :post "/signal" {:name "diff-ev-sig"}))]
     [[:post "/condition"] starters
      (fn [_ _] (req :post "/condition" {:variables {:diffAmount {:value 20}}}))]]))
+
+(def ^:private work "AOW")
+
+(defn- external-rows []
+  (let [on (fn [method suffix allowed lock? body]
+             [[method (str "/external-task/{id}" suffix)] allowed
+              (fn [e _] (req method (str "/external-task/" (:id (external! e lock?)) suffix) body))])]
+    (concat
+     (for [method [:get :post]
+           suffix ["" "/count"]]
+       [[method (str "/external-task" suffix)] run-read
+        (fn [e _]
+          (external! e false)
+          (req method (str "/external-task" suffix) (when (= :post method) {})))])
+     [[[:get "/external-task/topic-names"] run-read
+       (fn [_ _] (req :get "/external-task/topic-names"))]
+      [[:post "/external-task/fetchAndLock"] work
+       (fn [e _] (req :post "/external-task/fetchAndLock"
+                      {:workerId "m" :maxTasks 1
+                       :topics [{:topicName (:topic (external! e false)) :lockDuration 1000}]}))]
+      [[:post "/api/jobs/claim"] work
+       (fn [e _] {:method :post :uri "/api/jobs/claim"
+                  :body {:worker-id "m" :max-tasks 1
+                         :topics [{:topic (:topic (external! e false)) :lock-ms 1000}]}})]
+      [[:put "/external-task/retries"] run-write
+       (fn [e _] (req :put "/external-task/retries"
+                      {:retries 1 :externalTaskIds [(:id (external! e false))]}))]
+      (on :get "" run-read false nil)
+      (on :get "/errorDetails" run-read false nil)
+      (on :post "/complete" work true {:workerId "m"})
+      (on :post "/failure" work true {:workerId "m" :retries 1})
+      (on :post "/bpmnError" work true {:workerId "m" :errorCode "x"})
+      (on :post "/lock" work false {:workerId "m" :lockDuration 1000})
+      (on :post "/extendLock" work true {:workerId "m" :newDuration 1000})
+      (on :post "/unlock" work true nil)
+      (on :put "/retries" run-write false {:retries 1})
+      (on :put "/priority" run-write false {:priority 1})])))
 
 (defn- deployment-rows []
   [[[:get "/deployment"] dep-read (fn [_ _] (req :get "/deployment"))]
@@ -359,7 +448,24 @@
     (command "definition/suspend" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
     (command "definition/activate" run-write (fn [e _] {:definition {:key (:key (definition! e))}}))
     (command "definition/delete" admin (fn [e _] {:definition {:key (:key (definition! e))}}))
-    (command "deployment/delete" admin (fn [e _] {:deployment-id (:deployment (definition! e))}))]
+    (command "deployment/delete" admin (fn [e _] {:deployment-id (:deployment (definition! e))}))
+    (command "job/set-retries" run-write (fn [e _] {:job-id (:id (job! e false)) :retries 1}))
+    (command "job/set-due-date" run-write
+             (fn [e _] {:job-id (:id (job! e false)) :due "2030-01-01T00:00:00Z"}))
+    (command "job/set-priority" run-write (fn [e _] {:job-id (:id (job! e false)) :priority 1}))
+    (command "job/suspend" run-write (fn [e _] {:job-id (:id (job! e false))}))
+    (command "job/activate" run-write (fn [e _] {:job-id (:id (job! e false))}))
+    (command "job/execute" run-write (fn [e _] {:job-id (:id (job! e false))}))
+    (command "job-definition/suspend" run-write
+             (fn [e _] {:job-definition-id (:definition (job! e false)) :include-jobs? true}))
+    (command "job-definition/activate" run-write
+             (fn [e _] {:job-definition-id (:definition (job! e false))}))
+    (command "job-definition/set-priority" admin
+             (fn [e _] {:job-definition-id (:definition (job! e false)) :priority 1}))
+    (command "job-definition/set-retries" run-write
+             (fn [e _] {:job-definition-id (:definition (job! e true)) :retries 1}))
+    (command "incident/resolve" run-write (fn [e _] {:incident-id (incident! e)}))
+    (command "incident/annotate" run-write (fn [e _] {:incident-id (incident! e) :annotation "a"}))]
    (map (fn [[label f]] (command label admin f))
         [["user/create" (fn [e _] {:user-id (fresh e "u")})]
          ["user/update" (fn [e _] {:user-id (user! e) :first-name "x"})]
@@ -379,11 +485,55 @@
                                           :permissions ["read"]})]
          ["access-rule/delete" (fn [e _] {:access-rule-id (rule! e)})]])))
 
+(defn- job-rows
+  []
+  (let [on (fn
+             [method path allowed failed? body]
+             [[method path] allowed
+              (fn
+                [e _] (let [j (job! e failed?)]
+                          (req method (str/replace path "{id}" (str (:id j))) body)))])
+        on-definition (fn
+                        [method suffix allowed failed? body]
+                        [[method (str "/job-definition/{id}" suffix)] allowed
+                         (fn [e _] (req method (str "/job-definition/" (:definition (job! e failed?)) suffix)
+                                        body))])]
+    (concat
+     (for [[collection allowed] [["/job" run-read] ["/job-definition" def-read]]
+           method [:get :post]
+           suffix ["" "/count"]]
+       [[method (str collection suffix)] allowed
+        (fn [e _] (job! e false) (req method (str collection suffix) (when (= :post method) {})))])
+     [(on :get "/job/{id}" run-read false nil)
+      (on :get "/job/{id}/stacktrace" run-read false nil)
+      (on :post "/job/{id}/execute" run-write false nil)
+      (on :put "/job/{id}/retries" run-write false {:retries 1})
+      (on :put "/job/{id}/duedate" run-write false {:duedate nil})
+      (on :put "/job/{id}/priority" run-write false {:priority 1})
+      (on :put "/job/{id}/suspended" run-write false {:suspended true})
+      [[:put "/job/suspended"] run-write
+       (fn [e _] (req :put "/job/suspended" {:suspended true :processInstanceId (:pi (job! e false))}))]
+      (on-definition :get "" def-read false nil)
+      (on-definition :put "/suspended" run-write false {:suspended true :includeJobs true})
+      (on-definition :put "/retries" run-write true {:retries 1})
+      (on-definition :put "/jobPriority" admin false {:priority 1 :includeJobs true})
+      [[:put "/job-definition/suspended"] run-write
+       (fn [e _] (req :put "/job-definition/suspended"
+                      {:suspended true :processDefinitionKey (:key (job! e false))}))]
+      [[:get "/incident"] run-read (fn [e _] (incident! e) (req :get "/incident"))]
+      [[:get "/incident/count"] run-read (fn [e _] (incident! e) (req :get "/incident/count"))]
+      [[:get "/incident/{id}"] run-read (fn [e _] (req :get (str "/incident/" (incident! e))))]
+      [[:delete "/incident/{id}"] run-write (fn [e _] (req :delete (str "/incident/" (incident! e))))]
+      [[:put "/incident/{id}/annotation"] run-write
+       (fn [e _] (req :put (str "/incident/" (incident! e) "/annotation") {:annotation "a"}))]
+      [[:delete "/incident/{id}/annotation"] run-write
+       (fn [e _] (req :delete (str "/incident/" (incident! e) "/annotation")))]])))
+
 (def ^:private native-resources
   ;; [allowed, query for the list]; nil allowed: nothing writes these rows yet
-  {"deployments" [dep-read] "definitions" [def-read] "runs" [run-read] "steps" [run-read]
+  {"deployments" [dep-read] "definitions" [def-read] "runs" [run-read #(str "run-id=" (:pi %))] "steps" [run-read]
    "variables" [run-read] "tasks" [run-read] "incidents" [nil] "notes" [nil] "decisions" [nil]
-   "jobs" [nil]
+   "jobs" [nil] "job-definitions" [nil]
    "users" [admin #(str "user-id=" (:user %))] "groups" [admin #(str "group-id=" (:group %))]
    "access-rules" [admin]})
 
@@ -420,11 +570,11 @@
 
 (defn- matrix []
   (vec (concat (definition-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
-               (command-rows) (native-rows))))
+               (command-rows) (native-rows) (external-rows) (job-rows))))
 
 (defn- empty-result? [body]
   (or (= [] body)
-      (and (map? body) (or (= {"count" 0} body) (= [] (get body "items")) (= [] (get body "groups"))))))
+      (and (map? body) (or (= {"count" 0} body) (= [] (get body "items")) (= [] (get body "groups")) (= [] (get body "tasks"))))))
 
 (defn- outcome [{:keys [status body] :as resp} flags]
   (cond

@@ -21,6 +21,9 @@
 
 (deftest suspension-is-projected
   (let [id (random-uuid)]
-    (is (= [[:set-definition-suspended {:definition-id id :suspended true}]]
+    (is (= (let [p {:definition-id id :suspended true}]
+             [[:set-definition-suspended p]
+              [:set-definition-job-definitions-suspended p]
+              [:set-start-jobs-suspended p]])
            (row/project-event {} {:type :definition/suspension-set :version 1 :stream/id id
                                   :data {:suspended true}})))))

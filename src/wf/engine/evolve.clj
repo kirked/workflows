@@ -9,6 +9,7 @@
   - completing or cancelling a step removes its token, scope and join.
   - subscriptions and jobs have no closing event of their own: they close with the :step/completed
     or :step/cancelled of their step-id (and :job/completed when a job is consumed).
+  - an incident of a job is remembered on the token waiting for that job.
   - :variable/set with a scope id that is a live token but no scope yet (input mappings) creates
     that scope, as for a child step.")
 
@@ -20,7 +21,8 @@
   (-> (or state
           {:run/id (:root-id data) :run/status :active :scopes {(:root-id data) {:parent nil}}
            :tokens {} :joins {} :compensations []})
-      (assoc :definition/id (:definition-id data) :run/status :active)))
+      (assoc :definition/id (:definition-id data) :run/status :active)
+      (cond-> (:business-key data) (assoc :run/business-key (:business-key data)))))
 
 (defmethod apply-event :run/ended [state {:keys [data]}]
   (assoc state :run/status (:status data)))
@@ -69,9 +71,29 @@
 (defmethod apply-event :task/created [state {{:keys [step-id task-id]} :data}]
   (wait state step-id {:kind :user-task :task-id task-id}))
 
-(defmethod apply-event :job/created [state {{:keys [step-id job-id kind repeat]} :data}]
+(defmethod apply-event :job/created [state {{:keys [step-id job-id kind repeat phase flows]} :data}]
   (wait state step-id (cond-> {:kind kind :job-id job-id}
-                        (and (= :timer kind) repeat) (assoc :repeat repeat))))
+                        (and (= :timer kind) repeat) (assoc :repeat repeat)
+                        phase (assoc :phase phase)
+                        flows (assoc :flows flows))))
+
+(defn- waiting-on [state k v]
+  (some (fn [[id t]] (when (= v (get (:waiting t) k)) id)) (:tokens state)))
+
+(defmethod apply-event :job/completed [state {{:keys [job-id]} :data}]
+  (if-let [id (waiting-on state :job-id job-id)]
+    (wait state id {:kind :none})
+    state))
+
+(defmethod apply-event :incident/raised [state {{:keys [incident-id job-id]} :data}]
+  (if-let [id (and job-id (waiting-on state :job-id job-id))]
+    (assoc-in state [:tokens id :waiting :incident-id] incident-id)
+    state))
+
+(defmethod apply-event :incident/resolved [state {{:keys [incident-id]} :data}]
+  (if-let [id (waiting-on state :incident-id incident-id)]
+    (update-in state [:tokens id :waiting] dissoc :incident-id)
+    state))
 
 (defmethod apply-event :subscription/opened
   [state {{:keys [step-id subscription-id kind name correlation-key]} :data}]

@@ -45,10 +45,12 @@
   :start ((identity-fn "seed!") (identity-service)))
 
 ;; Placeholders until their phases land; each will take cfg and datasource.
-(defstate registries :start ::pending)
+(defstate registries
+  :start ((resolve-fn 'wf.handlers/registry "handler registry") (:handlers cfg)))
+(defstate connectors
+  :start ((resolve-fn 'wf.connectors/connectors "connectors") (:connectors cfg)))
 (defstate definition-cache :start ::pending)
 (defstate notifier :start ::pending)
-(defstate job-executor :start ::pending)
 
 ;; True only between a completed start and the beginning of shutdown.
 (defonce ^:private accepting? (atom false))
@@ -58,6 +60,28 @@
        (try (some? (jdbc/execute-one! datasource ["select 1"]))
             (catch Exception _ false))))
 
+(defn- command-service []
+  (let [kind (:db/kind cfg)]
+    ((resolve-fn 'wf.service.command/service "command service")
+     {:ds datasource :kind kind
+      :load-model ((resolve-fn 'wf.service.deploy/model-loader "model loader") kind)
+      :project! @(resolve-fn 'wf.projection/project! "projection")
+      :handlers registries
+      :connectors connectors
+      :languages (:languages cfg)
+      :max-binary-bytes (get-in cfg [:variables :max-binary-bytes] 10485760)})))
+
+(defstate job-executor
+  :start (let [{:keys [enabled? concurrency] :as jobs} (:jobs cfg)]
+           (when-not (false? enabled?)
+             ((resolve-fn 'wf.jobs/start! "job executor")
+              (command-service)
+              (assoc jobs
+                     :concurrency (or concurrency (max 1 (- (:max-size (:db/pool cfg) 10) 2)))
+                     :listen (select-keys cfg [:db/kind :db/url :db/user :db/password])))))
+  :stop (when job-executor
+          ((resolve-fn 'wf.jobs/stop! "job executor") job-executor)))
+
 (defn- accounts
   "Local account functions for authentication, bound to the identity service."
   [deps]
@@ -66,22 +90,28 @@
     (into {} (for [n ["verify-password" "user-groups" "user-exists?" "user-revision"]]
                [(keyword n) (partial (f n) svc)]))))
 
+(defstate external-poller
+  :start ((resolve-fn 'wf.service.external/poller "external task poller")
+          :listen (select-keys cfg [:db/kind :db/url :db/user :db/password]))
+  :stop ((resolve-fn 'wf.service.external/close! "external task poller") external-poller))
+
 (defstate http-server
   :start (let [kind (:db/kind cfg)
-               command ((resolve-fn 'wf.service.command/service "command service")
-                        {:ds datasource :kind kind
-                         :load-model ((resolve-fn 'wf.service.deploy/model-loader "model loader") kind)
-                         :project! @(resolve-fn 'wf.projection/project! "projection")})
+               command (command-service)
                deploy ((resolve-fn 'wf.service.deploy/service "deployment service")
-                       {:ds datasource :kind kind :command command})
+                       {:ds datasource :kind kind :command command :languages (:languages cfg)
+                        :handlers registries})
                identity ((identity-fn "service") {:ds datasource :kind kind})
                auth ((resolve-fn 'wf.auth.core/authenticator "authentication")
                      cfg (accounts {:ds datasource :kind kind}))
                handler ((resolve-fn 'wf.http.routes/handler "HTTP handler")
                         {:ready? ready? :deploy deploy :auth auth :identity identity
+                         :external external-poller
                          :authorize? (:authorization/enabled cfg true)})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
   :stop (do (reset! accepting? false)
+            ;; answers waiting fetches so that the server can stop
+            ((resolve-fn 'wf.service.external/close! "external task poller") external-poller)
             (http-server)))
 
 (defn start

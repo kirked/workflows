@@ -48,6 +48,38 @@
      [:group-map {:optional true} [:map-of :string :string]]
      [:link-accounts? {:optional true} :boolean]]]
    [:authorization/enabled {:optional true} :boolean]
+   [:variables {:optional true}
+    [:map {:closed true}
+     [:max-binary-bytes {:optional true} [:int {:min 0}]]]]
+   [:languages {:optional true}
+    [:map-of :keyword
+     [:map {:closed true}
+      [:enabled {:optional true} :boolean]
+      [:contexts {:optional true}
+       [:set [:enum :condition :mapping :script-task :listener :dmn-input :dmn-output :dmn-literal]]]
+      [:limits {:optional true}
+       [:map {:closed true}
+        [:timeout-ms {:optional true} [:int {:min 1}]]
+        [:max-result-size {:optional true} [:int {:min 1}]]
+        [:max-depth {:optional true} [:int {:min 1}]]]]
+      [:plugin {:optional true} :symbol]]]]
+   ;; vars holding handler registries (wf.handlers)
+   [:handlers {:optional true} [:maybe [:or :symbol [:vector :symbol]]]]
+   [:connectors {:optional true}
+    [:map {:closed true}
+     [:http {:optional true}
+      [:map {:closed true}
+       [:allowed-hosts {:optional true} [:maybe [:vector :string]]]
+       [:timeout-ms {:optional true} [:int {:min 1}]]
+       [:max-concurrent {:optional true} [:int {:min 1}]]
+       [:failure-threshold {:optional true} [:int {:min 1}]]
+       [:delay-ms {:optional true} [:int {:min 0}]]]]]]
+   [:jobs {:optional true}
+    [:map {:closed true}
+     [:enabled? {:optional true} :boolean]
+     [:concurrency {:optional true} [:int {:min 1 :max 1000}]]
+     [:lock-ms {:optional true} [:int {:min 100}]]
+     [:poll-ms {:optional true} [:int {:min 10}]]]]
    [:history/deletion [:map [:mode [:enum :hide :erase :purge]]]]
    [:history/ttl
     [:map

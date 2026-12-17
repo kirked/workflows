@@ -134,7 +134,8 @@ WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
 INSERT INTO wf.incidents (incident_id, open, period, run_id, root_id, definition_id, step_id,
                           process_step_id, job_id, type, configuration, message, status, created_at)
 VALUES (:incident-id, true, :period, :run-id, :root-id, :definition-id, :step-id,
-        (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+        COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+                 CAST(:process-step AS varchar)),
         :job-id, :type, :configuration, :message, 'open', :created-at)
 
 -- :name resolve-incident :! :n
@@ -151,15 +152,73 @@ WHERE run_id = :run-id AND open
 
 -- :name insert-job :! :n
 INSERT INTO wf.jobs (job_id, kind, definition_id, run_id, root_id, step_id, process_step_id, topic,
-                     priority, retries, due_at, exclusive, suspended, held, created_at)
+                     priority, retries, due_at, exclusive, suspended, held, created_at,
+                     job_definition_id)
 VALUES (:job-id, :kind, :definition-id, :run-id, :root-id, :step-id,
-        (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
-        :topic, :priority, :retries, :due-at, false, false, false, :created-at)
+        COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+                 CAST(:process-step AS varchar)),
+        :topic, :priority, :retries, :due-at, :exclusive, :suspended, false, :created-at,
+        :job-definition-id)
 
 -- :name fail-job :! :n
-UPDATE wf.jobs SET retries = :retries, error_message = :message, due_at = :due-at,
+UPDATE wf.jobs SET retries = :retries,
+                   error_message = COALESCE(CAST(:message AS varchar),
+                                            CASE WHEN kind = 'external' THEN NULL ELSE 'failed' END),
+                   due_at = COALESCE(CAST(:due-at AS timestamp with time zone), due_at),
                    failed_process_step_id = process_step_id
 WHERE job_id = :job-id
+
+-- :name update-job :! :n
+UPDATE wf.jobs SET retries = COALESCE(CAST(:retries AS integer), retries),
+                   due_at = COALESCE(CAST(:due-at AS timestamp with time zone), due_at),
+                   priority = COALESCE(CAST(:priority AS bigint), priority),
+                   suspended = COALESCE(CAST(:suspended AS boolean), suspended)
+WHERE job_id = :job-id
+
+-- :name set-run-jobs-suspended :! :n
+UPDATE wf.jobs SET suspended = :suspended WHERE run_id = :run-id
+
+-- :name set-start-jobs-suspended :! :n
+UPDATE wf.jobs SET suspended = :suspended WHERE definition_id = :definition-id AND run_id IS NULL
+
+-- :name set-start-jobs-suspended-by-job-definition :! :n
+UPDATE wf.jobs SET suspended = :suspended
+WHERE job_definition_id = :job-definition-id AND run_id IS NULL
+
+-- :name set-start-jobs-priority :! :n
+UPDATE wf.jobs SET priority = :priority
+WHERE job_definition_id = :job-definition-id AND run_id IS NULL
+
+-- :name insert-job-definition :! :n
+INSERT INTO wf.job_definitions (job_definition_id, definition_id, process_step_id, type,
+                                configuration, suspended)
+VALUES (:job-definition-id, :definition-id, :process-step, :type, :configuration, :suspended)
+
+-- :name set-job-definition-suspended :! :n
+UPDATE wf.job_definitions SET suspended = :suspended WHERE job_definition_id = :job-definition-id
+
+-- :name set-job-definition-priority :! :n
+UPDATE wf.job_definitions SET priority = CAST(:priority AS bigint)
+WHERE job_definition_id = :job-definition-id
+
+-- :name set-definition-job-definitions-suspended :! :n
+UPDATE wf.job_definitions SET suspended = :suspended WHERE definition_id = :definition-id
+
+-- :name delete-definition-job-definitions :! :n
+DELETE FROM wf.job_definitions WHERE definition_id = :definition-id
+
+-- :name set-incident-annotation :! :n
+UPDATE wf.incidents SET annotation = :annotation WHERE incident_id = :incident-id
+
+-- :name delete-start-jobs :! :n
+DELETE FROM wf.jobs WHERE definition_id = :definition-id AND run_id IS NULL AND kind = 'timer'
+
+-- :name close-start-incidents :! :n
+UPDATE wf.incidents SET open = false, status = 'deleted', ended_at = :ended-at
+WHERE definition_id = :definition-id AND run_id IS NULL AND open
+
+-- :name delete-start-incidents :! :n
+DELETE FROM wf.incidents WHERE definition_id = :definition-id AND run_id IS NULL
 
 -- :name delete-job :! :n
 DELETE FROM wf.jobs WHERE job_id = :job-id
@@ -256,6 +315,10 @@ DELETE FROM wf.incidents
 
 -- :name clear-decisions :! :n
 DELETE FROM wf.decisions
+
+-- :name clear-job-definitions :! :n
+DELETE FROM wf.job_definitions
+WHERE definition_id IN (SELECT stream_id FROM wf.events WHERE stream_kind = 'definition')
 
 -- :name clear-jobs :! :n
 DELETE FROM wf.jobs

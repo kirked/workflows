@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="defs" targetNamespace="urn:test">
+  <bpmn:process id="ec-clients" isExecutable="true" camunda:historyTimeToLive="P1D" camunda:versionTag="v1">
+    <bpmn:startEvent id="start"/>
+    <bpmn:parallelGateway id="fork"/>
+    <bpmn:serviceTask id="a" camunda:type="external" camunda:topic="ec-a" camunda:taskPriority="7">
+      <bpmn:extensionElements>
+        <camunda:properties><camunda:property name="colour" value="blue"/></camunda:properties>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="b" camunda:type="external" camunda:topic="ec-b"/>
+    <bpmn:parallelGateway id="join"/>
+    <bpmn:serviceTask id="c" camunda:type="external" camunda:topic="ec-c"/>
+    <bpmn:boundaryEvent id="nope" attachedToRef="c">
+      <bpmn:errorEventDefinition errorRef="E1" camunda:errorCodeVariable="code" camunda:errorMessageVariable="msg"/>
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="d" camunda:type="external" camunda:topic="ec-d"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:endEvent id="failed"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="fork"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="fork" targetRef="a"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="fork" targetRef="b"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="a" targetRef="join"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="b" targetRef="join"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="join" targetRef="c"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="c" targetRef="end"/>
+    <bpmn:sequenceFlow id="f8" sourceRef="nope" targetRef="d"/>
+    <bpmn:sequenceFlow id="f9" sourceRef="d" targetRef="failed"/>
+  </bpmn:process>
+  <bpmn:error id="E1" name="nope" errorCode="NOPE"/>
+</bpmn:definitions>

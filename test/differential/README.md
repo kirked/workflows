@@ -39,8 +39,19 @@ The `:runtime` scenario covers definitions, instances and variables. By design t
 - Object and Json values are returned serialized, whatever `deserializeValues` says; Java-serialized and untyped map or array values are refused or stored as JSON; invalid Json text is refused.
 - A numeric or boolean value in a GET `variables` filter matches numbers and booleans; Camunda compares it as a string.
 - Execution ids of steps differ from the process instance id; the instance id is also accepted as an execution id.
-- Scheduled suspension (`executionDate`), start instructions and tenants are refused (400); binary upload (`POST .../data`) is not provided.
+- Scheduled suspension (`executionDate`), start instructions and tenants are refused (400).
+- File variables, compared by hand: a bad File value is 400 (Camunda 500) and so is bad base64 (Camunda stores it as empty); the lowercase `mimetype` the JavaScript client sends is read (Camunda ignores it); values over the size limit are 413; downloads add `nosniff` and a sandbox policy, and Bytes are attachments too. A multipart upload needs a filename on its `data` part, and takes `valueType` `File` or `Bytes` only (no serialized objects).
 - An empty start body is accepted.
+
+External tasks (`/external-task`) are compared by hand, not by a scenario. By design these differ from Camunda:
+
+- `retries-async`, `historicProcessInstanceQuery` and tenants are not provided.
+- Message throw and end events with `camunda:type="external"` create no external task.
+
+Jobs, job definitions and incidents (`/job`, `/job-definition`, `/incident`) were also compared by hand. By design these differ from Camunda:
+
+- Batch retries (`POST /job/retries`, `/process-instance/job-retries`), `DELETE /job/{id}` and due date recalculation are not provided.
+- Delayed suspension (`executionDate`) is refused (400).
 
 ## OpenAPI schemas
 

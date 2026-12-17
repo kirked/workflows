@@ -77,11 +77,16 @@
 (def ^:private task-work (task-op :update :update-task :task-work :task-work))
 (def ^:private task-assign (task-op :update :update-task :task-assign :task-assign))
 
-(def ^:private work-external
-  "Camunda's read and update on the instance, or the worker permission."
+(defn- or-worker
+  "A clause list, each also passed by the worker permission."
+  [clauses]
   (mapv #(into % [[:process-instance external :run-id]
                   [:process-definition external :definition-key]])
-        (into read-instance update-instance)))
+        clauses))
+
+(def ^:private work-external
+  "Camunda's read and update on the instance, or the worker permission."
+  (or-worker (into read-instance update-instance)))
 
 (def ^:private start-instance
   [[[:process-instance :create :any]]
@@ -142,8 +147,11 @@
     :step/bpmn-error update-instance
     :step/fail update-instance
     :external-task/fetch-and-lock work-external
-    :external-task/complete work-external
-    :external-task/fail work-external
+    :external-task/complete (or-worker update-instance)
+    :external-task/fail (or-worker update-instance)
+    :external-task/lock (or-worker update-instance)
+    :external-task/update update-instance
+    :external-task/read read-instance
 
     :task/create (one :task :create :any)
     :task/read (task-op :read :read-task)
@@ -244,6 +252,8 @@
     :read (instance-rows "i.run_id" "i.definition_id" :definition :read-instance)
     :history (history "i.definition_id" :definition)}
    :job {:read (instance-rows "j.run_id" "j.definition_id" :definition :read-instance)}
+   :job-definition {:read [(on :process-definition :read "d.model_key" :type :text)]}
+   :external-task {:read (instance-rows "j.run_id" "j.definition_id" :definition :read-instance)}
    :decision
    {:read [(on :decision-definition :read-history "dc.definition_id" :via :definition)]}
    ;; Camunda does not check comments; we require sight of the task or run

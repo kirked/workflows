@@ -122,6 +122,8 @@
     [:model/name {:optional true} :string]
     [:model/history-ttl {:optional true} :string]
     [:model/version-tag {:optional true} :string]
+    [:model/job-priority {:optional true} Expr]
+    [:model/task-priority {:optional true} Expr]
     [:elements [:map-of :string Element]]
     [:flows [:map-of :string Flow]]
     [:unsupported [:vector Unsupported]]]])

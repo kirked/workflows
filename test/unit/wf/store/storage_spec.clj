@@ -28,7 +28,7 @@
         acc))))
 
 (defn load-spec []
-  (parse-storage (slurp "STORAGE.md")))
+  (parse-storage (slurp "docs/STORAGE.md")))
 
 (defn live-schema
   "{table {column {:null? bool}}} for schema wf in the connected database."

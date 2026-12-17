@@ -36,9 +36,9 @@
    :import_items "not derived (STORAGE 2)"
    :files "not derived (STORAGE 2)"
    :seals "not derived (STORAGE 2)"
-   :partial {:definitions "time to live and job override events do not exist yet"
+   :partial {:definitions "time to live events do not exist yet"
              :runs "held, restarted_from, step_name, steps.completes_scope: no event carries them"
-             :jobs "lock_owner and lock_until are never logged; exclusive, suspended, held, payload, priority overrides have no events"
+             :jobs "lock_owner and lock_until are never logged; exclusive, held and payload changes have no events"
              :tasks "only what :task/created and :task/assigned carry; no complete, resolve, edit or standalone task events"
              :participants "candidates and replaced assignees only"
              :subscriptions ":timer subscriptions have no row; compensation subscriptions have no event"}})
@@ -177,7 +177,7 @@
 
 (def ^:private clear-order
   [:clear-participants :clear-tasks :clear-steps :clear-variables :clear-incidents
-   :clear-decisions :clear-jobs :clear-subscriptions :clear-runs :clear-definitions
+   :clear-decisions :clear-job-definitions :clear-jobs :clear-subscriptions :clear-runs :clear-definitions
    :clear-deployments :clear-memberships :clear-access-rules])
 
 (defn rebuild!

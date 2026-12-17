@@ -371,38 +371,211 @@
  {:from "wf.incidents i"
   :open-col "i.open"
   :pk ["i.incident_id"]
-  :columns {:incident-id {:expr "i.incident_id" :type :uuid}
-            :run-id {:expr "i.run_id" :type :uuid}
+  :columns {:incident-id {:expr "i.incident_id" :type :uuid :camel "id"}
+            :run-id {:expr "i.run_id" :type :uuid :camel "processInstanceId"}
             :root-id {:expr "i.root_id" :type :uuid}
-            :definition-id {:expr "i.definition_id" :type :uuid}
-            :step-id {:expr "i.step_id" :type :uuid}
-            :process-step-id {:expr "i.process_step_id" :type :text}
+            :definition-id {:expr "i.definition_id" :type :uuid :camel "processDefinitionId"}
+            :step-id {:expr "i.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "i.process_step_id" :type :text :camel "activityId"}
             :job-id {:expr "i.job_id" :type :uuid}
-            :type {:expr "i.type" :type :text}
-            :message {:expr "i.message" :type :text}
+            :job-definition-id {:expr "j.job_definition_id" :type :uuid :join "j"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :definition-version {:expr "d.version" :type :int :join "d"}
+            :type {:expr "i.type" :type :text :camel "incidentType"}
+            :configuration {:expr "i.configuration" :type :text}
+            :annotation {:expr "i.annotation" :type :text}
+            :message {:expr "i.message" :type :text :camel "incidentMessage"}
             :status {:expr "i.status" :type :text}
             :open {:expr "i.open" :type :bool}
-            :created-at {:expr "i.created_at" :type :instant}
+            :created-at {:expr "i.created_at" :type :instant :camel "incidentTimestamp"}
             :ended-at {:expr "i.ended_at" :type :instant}}
+  :joins [{:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = i.definition_id"}
+          {:alias "j" :sql "LEFT JOIN wf.jobs j ON j.job_id = i.job_id"}]
+  :filters {"incidentId" {:column :incident-id :op :eq}
+            "incidentType" {:column :type :op :eq}
+            "incidentMessage" {:column :message :op :eq}
+            "incidentMessageLike" {:column :message :op :like}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKeyIn" {:column :definition-key :op :in}
+            "processInstanceId" {:column :run-id :op :eq}
+            "executionId" {:column :step-id :op :eq}
+            "activityId" {:column :process-step-id :op :eq}
+            "failedActivityId" {:column :process-step-id :op :eq}
+            "causeIncidentId" {:column :incident-id :op :eq}
+            "rootCauseIncidentId" {:column :incident-id :op :eq}
+            "configuration" {:column :configuration :op :eq}
+            "jobDefinitionIdIn" {:column :job-definition-id :op :in}
+            "incidentTimestampBefore" {:column :created-at :op :lt}
+            "incidentTimestampAfter" {:column :created-at :op :gt}
+            "tenantIdIn" {:kind :never}
+            "withoutTenantId" {:kind :ignore}}
+  :sorts {"incidentId" :incident-id
+          "incidentMessage" :message
+          "incidentTimestamp" :created-at
+          "incidentType" :type
+          "executionId" :step-id
+          "activityId" :process-step-id
+          "processInstanceId" :run-id
+          "processDefinitionId" :definition-id
+          "causeIncidentId" :incident-id
+          "rootCauseIncidentId" :incident-id
+          "configuration" :configuration
+          "tenantId" :incident-id}
   :order [[:created-at :desc] [:incident-id :desc]]}
 
  :job
  {:from "wf.jobs j"
   :pk ["j.job_id"]
-  :columns {:job-id {:expr "j.job_id" :type :uuid}
+  :columns {:job-id {:expr "j.job_id" :type :uuid :camel "id"}
             :kind {:expr "j.kind" :type :text}
-            :run-id {:expr "j.run_id" :type :uuid}
+            :run-id {:expr "j.run_id" :type :uuid :camel "processInstanceId"}
             :root-id {:expr "j.root_id" :type :uuid}
-            :definition-id {:expr "j.definition_id" :type :uuid}
-            :step-id {:expr "j.step_id" :type :uuid}
-            :process-step-id {:expr "j.process_step_id" :type :text}
+            :definition-id {:expr "j.definition_id" :type :uuid :camel "processDefinitionId"}
+            :job-definition-id {:expr "j.job_definition_id" :type :uuid :camel "jobDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :definition-version {:expr "d.version" :type :int :join "d"}
+            :step-id {:expr "j.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "j.process_step_id" :type :text :camel "activityId"}
+            :failed-process-step-id {:expr "j.failed_process_step_id" :type :text :camel "failedActivityId"}
             :topic {:expr "j.topic" :type :text}
             :priority {:expr "j.priority" :type :int}
             :retries {:expr "j.retries" :type :int}
-            :due-at {:expr "j.due_at" :type :instant}
+            :due-at {:expr "j.due_at" :type :instant :camel "dueDate"}
             :suspended {:expr "j.suspended" :type :bool}
+            :error-message {:expr "j.error_message" :type :text :camel "exceptionMessage"}
+            :created-at {:expr "j.created_at" :type :instant :camel "createTime"}}
+  :joins [{:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = j.definition_id"}]
+  :filters {"engineJobs" {:kind :raw :sql "j.kind IN ('async', 'timer')"}
+            "jobId" {:column :job-id :op :eq}
+            "jobIds" {:column :job-id :op :in}
+            "jobDefinitionId" {:column :job-definition-id :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "processInstanceIds" {:column :run-id :op :in}
+            "executionId" {:column :step-id :op :eq}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "activityId" {:column :process-step-id :op :eq}
+            "failedActivityId" {:column :failed-process-step-id :op :eq}
+            "exceptionMessage" {:column :error-message :op :eq}
+            "withException" {:kind :raw :sql "j.error_message IS NOT NULL"}
+            "withRetriesLeft" {:kind :raw :sql "j.retries > 0"}
+            "noRetriesLeft" {:kind :raw :sql "j.retries = 0"}
+            "executable" {:kind :raw :sql "j.retries > 0 AND NOT j.suspended AND (j.due_at IS NULL OR j.due_at <= CURRENT_TIMESTAMP)"}
+            "timers" {:kind :raw :sql "j.kind = 'timer'"}
+            "messages" {:kind :raw :sql "j.kind = 'async'"}
+            "active" {:kind :raw :sql "NOT j.suspended"}
+            "suspended" {:kind :raw :sql "j.suspended"}
+            "priorityHigherThanOrEquals" {:column :priority :op :gteq}
+            "priorityLowerThanOrEquals" {:column :priority :op :lteq}
+            "dueBefore" {:column :due-at :op :lt}
+            "dueAfter" {:column :due-at :op :gt}
+            "createdBefore" {:column :created-at :op :lt}
+            "createdAfter" {:column :created-at :op :gt}
+            "tenantIdIn" {:kind :never}
+            "withoutTenantId" {:kind :ignore}
+            "includeJobsWithoutTenantId" {:kind :ignore}}
+  :sorts {"jobId" :job-id
+          "executionId" :step-id
+          "processInstanceId" :run-id
+          "processDefinitionId" :definition-id
+          "processDefinitionKey" :definition-key
+          "jobPriority" :priority
+          "jobRetries" :retries
+          "jobDueDate" :due-at
+          "tenantId" :job-id}
+  :order [[:created-at :desc] [:job-id :desc]]}
+
+ :job-definition
+ {:from "wf.job_definitions jd JOIN wf.definitions d ON d.definition_id = jd.definition_id AND NOT d.hidden"
+  :pk ["jd.job_definition_id"]
+  :columns {:job-definition-id {:expr "jd.job_definition_id" :type :uuid :camel "id"}
+            :definition-id {:expr "jd.definition_id" :type :uuid :camel "processDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :camel "processDefinitionKey"}
+            :definition-version {:expr "d.version" :type :int}
+            :process-step-id {:expr "jd.process_step_id" :type :text :camel "activityId"}
+            :type {:expr "jd.type" :type :text :camel "jobType"}
+            :configuration {:expr "jd.configuration" :type :text :camel "jobConfiguration"}
+            :suspended {:expr "jd.suspended" :type :bool}
+            :priority {:expr "jd.priority" :type :int :camel "overridingJobPriority"}}
+  :filters {"jobDefinitionId" {:column :job-definition-id :op :eq}
+            "jobDefinitionIdIn" {:column :job-definition-id :op :in}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "activityIdIn" {:column :process-step-id :op :in}
+            "jobType" {:column :type :op :eq}
+            "jobConfiguration" {:column :configuration :op :eq}
+            "active" {:kind :raw :sql "NOT jd.suspended"}
+            "suspended" {:kind :raw :sql "jd.suspended"}
+            "withOverridingJobPriority" {:kind :raw :sql "jd.priority IS NOT NULL"}
+            "tenantIdIn" {:kind :never}
+            "withoutTenantId" {:kind :ignore}
+            "includeJobDefinitionsWithoutTenantId" {:kind :ignore}}
+  :sorts {"jobDefinitionId" :job-definition-id
+          "activityId" :process-step-id
+          "jobType" :type
+          "jobConfiguration" :configuration
+          "processDefinitionId" :definition-id
+          "processDefinitionKey" :definition-key
+          "tenantId" :job-definition-id}
+  :order [[:process-step-id :asc] [:job-definition-id :asc]]}
+
+ :external-task
+ {:from "wf.jobs j"
+  :pk ["j.job_id"]
+  :where ["j.kind = 'external'"]
+  :columns {:job-id {:expr "j.job_id" :type :uuid :camel "id"}
+            :run-id {:expr "j.run_id" :type :uuid :camel "processInstanceId"}
+            :definition-id {:expr "j.definition_id" :type :uuid :camel "processDefinitionId"}
+            :step-id {:expr "j.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "j.process_step_id" :type :text :camel "activityId"}
+            :topic {:expr "j.topic" :type :text :camel "topicName"}
+            :worker-id {:expr "j.lock_owner" :type :text}
+            :lock-until {:expr "j.lock_until" :type :instant :camel "lockExpirationTime"}
+            :priority {:expr "j.priority" :type :int}
+            :retries {:expr "j.retries" :type :int}
             :error-message {:expr "j.error_message" :type :text}
-            :created-at {:expr "j.created_at" :type :instant}}
+            :created-at {:expr "j.created_at" :type :instant :camel "createTime"}
+            :suspended {:expr "(j.suspended OR r.status = 'suspended')" :type :bool :join "r"}
+            :tenant-id {:expr "r.tenant_id" :type :text :join "r"}
+            :business-key {:expr "r.business_key" :type :text :join "r"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :definition-version {:expr "d.version" :type :int :join "d"}
+            :version-tag {:expr "d.version_tag" :type :text :join "d" :camel "processDefinitionVersionTag"}
+            :definition-name {:expr "d.name" :type :text :join "d" :hidden true}}
+  :joins [{:alias "d" :sql "JOIN wf.definitions d ON d.definition_id = j.definition_id"}
+          {:alias "r" :sql "JOIN wf.runs r ON r.run_id = j.run_id AND r.open"}]
+  :filters {"externalTaskId" {:column :job-id :op :eq}
+            "externalTaskIdIn" {:column :job-id :op :in}
+            "topicName" {:column :topic :op :eq}
+            "workerId" {:column :worker-id :op :eq}
+            "locked" {:kind :raw :joins ["r"] :sql "j.lock_until IS NOT NULL AND j.lock_until > CURRENT_TIMESTAMP"}
+            "notLocked" {:kind :raw :joins ["r"] :sql "j.lock_until IS NULL OR j.lock_until <= CURRENT_TIMESTAMP"}
+            "withRetriesLeft" {:kind :raw :joins ["r"] :sql "j.retries IS NULL OR j.retries > 0"}
+            "noRetriesLeft" {:kind :raw :joins ["r"] :sql "j.retries = 0"}
+            "lockExpirationAfter" {:column :lock-until :op :gt}
+            "lockExpirationBefore" {:column :lock-until :op :lt}
+            "activityId" {:column :process-step-id :op :eq}
+            "activityIdIn" {:column :process-step-id :op :in}
+            "executionId" {:column :step-id :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "processInstanceIdIn" {:column :run-id :op :in}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "processDefinitionKeyIn" {:column :definition-key :op :in}
+            "processDefinitionName" {:column :definition-name :op :eq}
+            "processDefinitionNameLike" {:column :definition-name :op :like}
+            "tenantIdIn" {:kind :never}
+            "withoutTenantId" {:kind :ignore}
+            "active" {:kind :raw :joins ["r"] :sql "NOT j.suspended AND r.status <> 'suspended'"}
+            "suspended" {:kind :raw :joins ["r"] :sql "j.suspended OR r.status = 'suspended'"}
+            "priorityHigherThanOrEquals" {:column :priority :op :gteq}
+            "priorityLowerThanOrEquals" {:column :priority :op :lteq}
+            "processVariables"
+            {:kind :variables :mode :exists
+             :scope "xv.run_id = j.run_id AND xv.scope_id = j.run_id AND xv.open"}}
+  :sorts {"id" :job-id "lockExpirationTime" :lock-until "processInstanceId" :run-id
+          "processDefinitionId" :definition-id "processDefinitionKey" :definition-key
+          "taskPriority" :priority "createTime" :created-at "tenantId" :tenant-id}
   :order [[:created-at :desc] [:job-id :desc]]}
 
  :decision

@@ -3,7 +3,8 @@
   suspension and deletion. Reads of lists go through wf.query; this ns holds what changes state
   and the few lookups the command side needs.
 
-  Suspension is a :definition/suspension-set event on the definition's own stream; with
+  Suspension is a :definition/suspension-set event on the definition's own stream, which also
+  covers its job definitions and start timer jobs; jobs created later start out suspended. With
   :include-instances? every open run of the affected definitions also gets :run/suspend or
   :run/activate through the command service. Starting a suspended definition is refused here.
   Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
@@ -29,6 +30,7 @@
             [wf.service.deploy :as deploy]
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
+            [wf.store.notify :as notify]
             [wf.store.sql :as sql])
   (:import (java.sql SQLException)
            (java.time Instant)
@@ -145,18 +147,21 @@
 
 (defn- run-tx
   "Runs (f tx) in a transaction, retried twice on a serialization failure or a concurrent version."
-  [{:keys [ds store notify!]} f]
+  [{:keys [ds kind store notify!]} f]
   (let [attempt (fn []
                   (events/call-with-commit-lock
                    store
                    (fn [] (jdbc/with-transaction [tx ds]
                             (events/txid! store tx)
-                            (f tx)))))
+                            (let [r (f tx)]
+                              (notify/in-tx! kind tx (:events r))
+                              r)))))
         result (loop [n 0]
                  (let [r (try {:ok (attempt)}
                               (catch Throwable t
                                 (if (and (< n 2) (retryable? t)) {:retry true} (throw t))))]
                    (if (:retry r) (recur (inc n)) (:ok r))))]
+    (notify/committed! kind (:events result))
     (when (seq (:events result))
       (try (notify! (select-keys result [:op-id :events]))
            (catch Throwable t (mu/log ::notify-failed :exception t))))
@@ -216,11 +221,16 @@
     (when include-instances?
       (authz/check! (if suspended? :run/suspend :run/activate)
                     {:run-id "*" :definition-key model-key})))
-  (let [changed (remove #(= suspended? (boolean (:suspended %))) defs)]
-    (when (seq changed)
+  (let [changed (remove #(= suspended? (boolean (:suspended %))) defs)
+        ;; job definitions may differ from their definition, one at a time
+        stale (filter (fn [d] (or (not= suspended? (boolean (:suspended d)))
+                                  (q svc (:ds svc) :job-definitions-differing
+                                     {:definition-id (:definition-id d) :suspended suspended?})))
+                      defs)]
+    (when (seq stale)
       (event-tx! svc actor (mapv (fn [d] [(:definition-id d)
                                           [(ev/decided :definition/suspension-set {:suspended suspended?})]])
-                                 changed)))
+                                 stale)))
     (when include-instances?
       (each-run! svc (run-ids svc defs) (if suspended? :run/suspend :run/activate) actor))
     (count changed)))

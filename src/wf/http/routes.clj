@@ -6,7 +6,8 @@
     :identity      wf.service.identity service; mounts the identity endpoints and enforces
                    authorization (wf.http.authz) on authenticated requests
     :authorize?    false turns enforcement off
-    :extra-routes  reitit route data appended to the compatible API"
+    :extra-routes  reitit route data appended to the compatible API
+    :external      wf.service.external/poller waking fetches; by default they only poll"
   (:require [charred.api :as json]
             [clojure.string :as str]
             [reitit.coercion.malli :as malli]
@@ -17,13 +18,16 @@
             [wf.http.conditions :as conditions]
             [wf.http.deployments :as deployments]
             [wf.http.errors :as errors]
+            [wf.http.external :as external]
             [wf.http.identity :as identity]
+            [wf.http.jobs :as jobs]
             [wf.http.messages :as messages]
             [wf.http.native :as native]
             [wf.http.runtime :as runtime]
             [wf.http.signals :as signals]
             [wf.http.subscriptions :as subscriptions]
             [wf.service.definition :as definition]
+            [wf.service.external :as external-tasks]
             [wf.service.instance :as instance])
   (:import (java.io InputStream)))
 
@@ -66,24 +70,28 @@
 
 (def ^:private engine-prefixes ["/engine-rest" "/engine-rest/engine/default"])
 
-(defn routes [{:keys [ready? extra-routes deploy] identity-svc :identity :or {ready? (constantly true)}}]
-  [["/api/status/live"  {:get {:responses {200 {:body status-body}}
-                               :handler   (fn [_] {:status 200 :body {:status "UP"}})}}]
-   ["/api/status/ready" {:get {:responses {200 {:body status-body} 503 {:body status-body}}
-                               :handler   (fn [_] (if (ready?)
-                                                    {:status 200 :body {:status "UP"}}
-                                                    {:status 503 :body {:status "DOWN"}}))}}]
-   (when (:command deploy) (native/routes deploy identity-svc))
-   (compat-routes "/engine-rest")
-   (compat-routes "/engine-rest/engine/default")
-   (when deploy (mapv #(deployments/routes deploy %) engine-prefixes))
-   (when (:command deploy) (mapv #(messages/routes deploy %) engine-prefixes))
-   (when (:command deploy) (mapv #(signals/routes deploy %) engine-prefixes))
-   (when (:command deploy) (mapv #(conditions/routes deploy %) engine-prefixes))
-   (when deploy (mapv #(subscriptions/routes deploy %) engine-prefixes))
-   (when (:command deploy) (mapv #(runtime/routes deploy %) engine-prefixes))
-   (when identity-svc (mapv #(identity/routes identity-svc %) engine-prefixes))
-   extra-routes])
+(defn routes [{:keys [ready? extra-routes deploy] identity-svc :identity poller :external
+               :or {ready? (constantly true)}}]
+  (let [poller (or poller (external-tasks/poller))]
+    [["/api/status/live"  {:get {:responses {200 {:body status-body}}
+                                 :handler   (fn [_] {:status 200 :body {:status "UP"}})}}]
+     ["/api/status/ready" {:get {:responses {200 {:body status-body} 503 {:body status-body}}
+                                 :handler   (fn [_] (if (ready?)
+                                                      {:status 200 :body {:status "UP"}}
+                                                      {:status 503 :body {:status "DOWN"}}))}}]
+     (when (:command deploy) (native/routes deploy identity-svc poller))
+     (compat-routes "/engine-rest")
+     (compat-routes "/engine-rest/engine/default")
+     (when deploy (mapv #(deployments/routes deploy %) engine-prefixes))
+     (when (:command deploy) (mapv #(messages/routes deploy %) engine-prefixes))
+     (when (:command deploy) (mapv #(signals/routes deploy %) engine-prefixes))
+     (when (:command deploy) (mapv #(conditions/routes deploy %) engine-prefixes))
+     (when deploy (mapv #(subscriptions/routes deploy %) engine-prefixes))
+     (when (:command deploy) (mapv #(runtime/routes deploy %) engine-prefixes))
+     (when (:command deploy) (mapv #(external/routes deploy poller %) engine-prefixes))
+     (when (:command deploy) (mapv #(jobs/routes deploy %) engine-prefixes))
+     (when identity-svc (mapv #(identity/routes identity-svc %) engine-prefixes))
+     extra-routes]))
 
 (defn- policy-env [{:keys [deploy] identity-svc :identity}]
   (let [cfg (select-keys (or deploy identity-svc) [:ds :kind :command])]

@@ -6,7 +6,7 @@
 
 (deftest storage-md-parses
   (let [s (spec/load-spec)]
-    (is (= 21 (count s)))
+    (is (= 22 (count s)))
     (is (= {:type "uuid" :null? false} (get-in s ["definitions" "definition_id"])))
     (is (= {:type "text" :null? true} (get-in s ["definitions" "tenant_id"])))))
 

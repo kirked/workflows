@@ -13,7 +13,7 @@
   (let [drv (s/start "waits")]
     (is (= :active (s/status drv)))
     (doseq [[id kind] [["ut" :user-task] ["rt" :message] ["timer" :timer] ["msg" :message]
-                       ["sig" :signal] ["man" :none] ["undef" :none] ["svc" :external-task]]]
+                       ["sig" :signal] ["svc" :external-task]]]
       (testing id
         (is (= kind (s/wait-kind drv id)))
         (s/finish-at drv id)))
@@ -216,11 +216,16 @@
         (is (cmd/result-validator r1))
         (is (= [] (:events r1)))
         (is (= {:kind :bean :bean "pricing" :method "discount" :args [4]}
-               (dissoc (:invoke r1) :step-id)))
-        (let [r2 (decide/decide model st c (assoc ctx :invoked {["pricing" "discount" [4]] 8}))]
-          (is (= "vip" (get-in r2 [:invoke :method]))))
-        (let [r3 (decide/decide model st c (assoc ctx :invoked {["pricing" "discount" [4]] 8
-                                                                ["pricing" "vip" ["ann"]] true}))]
+               (dissoc (:invoke r1) :step-id :site)))
+        (let [ids #(d/id-generator 8)
+              run (fn [invoked] (decide/decide model st c (assoc ctx :new-id (ids) :invoked invoked)))
+              answer (fn [r invoked v]
+                       (let [{:keys [site bean method args]} (:invoke r)]
+                         (assoc-in invoked [site [bean method args]] v)))
+              i1 (answer (run {}) {} 8)
+              r2 (run i1)
+              r3 (run (answer r2 i1 true))]
+          (is (= "vip" (get-in r2 [:invoke :method])))
           (is (nil? (:invoke r3)))
           (is (= :run/ended (:type (last (:events r3))))))))))
 

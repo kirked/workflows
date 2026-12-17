@@ -43,8 +43,26 @@
     (fail "InvalidRequestException"
           (str "Must provide 'null' or String value for value of SerializableValue type '" type "'."))))
 
+(defn- file [x {:keys [filename mimeType mimetype encoding] :as info}]
+  (when-not info
+    (fail "InvalidRequestException" "Cannot create file without valueInfo."))
+  (when (str/blank? (str filename))
+    (fail "InvalidRequestException"
+          "Cannot create file without filename! Please set a name into ValueInfo with key filename"))
+  (let [content (when (string? x)
+                  (try (.decode (Base64/getDecoder) (str/replace x #"\s" ""))
+                       (catch IllegalArgumentException _ nil)))
+        ;; the JavaScript client writes "mimetype"
+        mime (or mimeType mimetype)]
+    (when-not content
+      (fail "InvalidRequestException" "Provided value is not of File, InputStream or byte[] type."))
+    (cond-> {:type :file :filename (str filename) :content content}
+      mime (assoc :mime (str mime))
+      encoding (assoc :encoding (str encoding)))))
+
 (defn- typed [x type info]
   (case (decapitalize type)
+    "file" (file x info)
     "null" {:type :null :value nil}
     "boolean" (cond (boolean? x) {:type :boolean :value x}
                     (#{"true" "false"} x) {:type :boolean :value (= "true" x)}
@@ -121,7 +139,9 @@
       :object (dto "Object" (:raw t)
                    (cond-> {:serializationDataFormat (:format t)}
                      (:class t) (assoc :objectTypeName (:class t))))
-      :file (dto "File" nil {:filename (:filename t) :mimeType (:mime t)}))))
+      :file (dto "File" nil (cond-> {:filename (:filename t)}
+                              (:mime t) (assoc :mimeType (:mime t))
+                              (:encoding t) (assoc :encoding (:encoding t)))))))
 
 (defn encode [vars]
   (into {} (map (fn [[k t]] [k (encode-value t)])) vars))
@@ -130,7 +150,7 @@
   "Value as expressions and variable filters see it."
   [t]
   (case (:type t)
-    :file (select-keys t [:filename :mime :ref])
+    :file (select-keys t [:filename :mime :encoding :size :ref])
     (:value t)))
 
 (defn refuse-tenant!

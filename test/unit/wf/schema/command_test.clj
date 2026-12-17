@@ -9,7 +9,7 @@
   (:import (java.time Instant)))
 
 (deftest commands
-  (is (= 17 (count c/types)))
+  (is (= 22 (count c/types)))
   (let [step (id/uuid7)]
     (doseq [x [{:type :run/start :definition-id (id/uuid7)
                 :variables {"a" {:type :long :value 1}}}
@@ -24,6 +24,10 @@
                {:type :task/claim :task-id (id/uuid7) :user-id "u"}
                {:type :task/complete :task-id (id/uuid7)}
                {:type :run/suspend} {:type :run/activate} {:type :run/cancel}
+               {:type :incident/resolve :incident-id step}
+               {:type :incident/annotate :incident-id step :annotation nil}
+               {:type :incident/resolve :incident-id step}
+               {:type :incident/annotate :incident-id step :annotation nil}
                {:type :run/modify :instructions [{:kind :cancel :step-id step}]}
                {:type :run/migrate :target-definition-id (id/uuid7) :mapping {"a" "b"}}]]
       (is (c/valid? x) (pr-str (c/explain x))))

@@ -53,9 +53,10 @@
    [:bytes [:map [:type [:= :bytes]] [:value Bytes]]]
    [:file [:map [:type [:= :file]]
            [:filename :string]
-           [:mime :string]
+           [:mime {:optional true} [:maybe :string]]
            [:ref :uuid]
            [:size {:optional true} [:int {:min 0}]]
+           [:sha256 {:optional true} :string]
            [:encoding {:optional true} :string]]]
    [:json [:map [:type [:= :json]] [:value Json] [:raw {:optional true} :string]]]
    [:xml [:map [:type [:= :xml]] [:value :string] [:raw {:optional true} :string]]]
@@ -64,6 +65,19 @@
              [:class {:optional true} :string]
              [:raw :string]
              [:value {:optional true} Json]]]])
+
+(def InlineFile
+  "A file as a client sends it; the command service stores the content and keeps a :ref."
+  [:map
+   [:type [:= :file]]
+   [:filename [:string {:min 1}]]
+   [:mime {:optional true} [:maybe :string]]
+   [:encoding {:optional true} :string]
+   [:content Bytes]])
+
+(def Input
+  "A value in a command."
+  [:or {:gen/schema Value} Value InlineFile])
 
 (def Values [:map-of :string Value])
 

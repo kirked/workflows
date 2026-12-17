@@ -3,7 +3,8 @@
   is the full stored event (header + data) and `Decided` the header-less form returned by decide.
   Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
   :variable/removed :task/created :task/assigned :job/created :job/failed :job/completed
-  :subscription/opened :incident/raised :incident/resolved :decision/evaluated :run/modified
+  :job/updated :job-definition/updated :subscription/opened :incident/raised
+  :incident/resolved :incident/annotated :decision/evaluated :run/modified
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
@@ -37,6 +38,10 @@
 (def MaybeId [:maybe :uuid])
 
 (defn- obj [& fields] (into [:map {:closed true}] fields))
+
+;; language that evaluated the expression behind the event
+(def ^:private language
+  [:language {:optional true} (obj [:name :string] [:version :string])])
 
 (def ModifyInstruction
   [:multi {:dispatch :kind}
@@ -87,13 +92,14 @@
                [:reason {:optional true} [:enum :interrupted :terminated :error :modified :canceled]])}
    :flow/taken
    {:version 1
-    :data (obj [:flow-id :string] [:from-step Id] [:to-step Id])}
+    :data (obj [:flow-id :string] [:from-step Id] [:to-step Id] language)}
    :variable/set
    {:version 1
     :data (obj [:name :string]
                [:scope Id]
                [:value v/Value]
-               [:replaces {:optional true} [:maybe SeqNo]])}
+               [:replaces {:optional true} [:maybe SeqNo]]
+               language)}
    :variable/removed
    {:version 1
     :data (obj [:name :string] [:scope Id] [:set-seq SeqNo])}
@@ -112,10 +118,18 @@
                [:action {:optional true} [:enum :claim :assign :unclaim :delegate]])}
    :job/created
    {:version 1
-    :data (obj [:job-id Id] [:step-id Id]
+    :data (obj [:job-id Id]
+               [:step-id {:optional true} Id]
+               [:process-step {:optional true} :string]
                [:kind [:enum :timer :async :external-task]]
+               [:phase {:optional true} [:enum :before :after]]
+               [:flows {:optional true} [:vector {:gen/max 3} :string]]
+               [:exclusive {:optional true} :boolean]
                [:due {:optional true} [:maybe v/Instant*]]
                [:topic {:optional true} :string]
+               [:suspended {:optional true} :boolean]
+               ;; of an external task that is not a service task
+               [:activity-type {:optional true} :string]
                [:repeat {:optional true} [:maybe :string]]
                [:retries {:optional true} [:int {:min 0 :max 100}]]
                [:priority {:optional true} :int])}
@@ -123,12 +137,26 @@
    {:version 1
     :data (obj [:job-id Id]
                [:message {:optional true} [:maybe :string]]
+               [:details {:optional true} [:maybe :string]]
                [:retries [:int {:min 0 :max 100}]]
                [:retry-at {:optional true} [:maybe v/Instant*]]
                [:worker-id {:optional true} :string])}
    :job/completed
    {:version 1
     :data (obj [:job-id Id])}
+   :job/updated
+   {:version 1
+    :data (obj [:job-id Id]
+               [:retries {:optional true} [:int {:min 0 :max 100}]]
+               [:due {:optional true} v/Instant*]
+               [:priority {:optional true} :int]
+               [:suspended {:optional true} :boolean])}
+   :job-definition/updated
+   {:version 1
+    :data (obj [:job-definition-id Id]
+               [:suspended {:optional true} :boolean]
+               [:priority {:optional true} [:maybe :int]]
+               [:include-jobs {:optional true} :boolean])}
    :subscription/opened
    {:version 1
     :data (obj [:subscription-id Id] [:step-id Id]
@@ -137,13 +165,19 @@
                [:correlation-key {:optional true} [:maybe :string]])}
    :incident/raised
    {:version 1
-    :data (obj [:incident-id Id] [:step-id Id]
+    :data (obj [:incident-id Id]
+               [:step-id {:optional true} Id]
+               [:process-step {:optional true} :string]
                [:kind [:enum :failed-job :failed-external-task :unhandled-error :expression]]
                [:message {:optional true} [:maybe :string]]
-               [:job-id {:optional true} Id])}
+               [:job-id {:optional true} Id]
+               language)}
    :incident/resolved
    {:version 1
     :data (obj [:incident-id Id] [:reason {:optional true} [:enum :resolved :deleted]])}
+   :incident/annotated
+   {:version 1
+    :data (obj [:incident-id Id] [:annotation [:maybe :string]])}
    :decision/evaluated
    {:version 1
     :data (obj [:decision-key :string]
@@ -211,7 +245,13 @@
                [:time-to-live {:optional true} [:maybe :string]]
                [:parent-id {:optional true} [:maybe Id]]
                [:suspended {:optional true} :boolean]
-               [:startable {:optional true} :boolean])}
+               [:startable {:optional true} :boolean]
+               [:jobs {:optional true}
+                [:vector {:gen/max 3}
+                 (obj [:process-step :string]
+                      [:variant :string]
+                      [:type :string]
+                      [:configuration :string])]])}
    :definition/hidden
    {:version 1
     :data (obj [:deployment-id Id])}

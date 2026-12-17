@@ -46,9 +46,6 @@
       (for [[id t] (waiting :user-task)] {:op :complete :step id})
       (for [[id t] (waiting :user-task)] {:op :task-complete :task (get-in t [:waiting :task-id])})
       (for [[id t] (waiting :external-task)] {:op :complete :step id})
-      (for [[id t] (waiting :none)
-            :when (#{:manual-task :task} (:type (get-in model [:elements (:process-step t)])))]
-        {:op :complete :step id})
       (for [[id t] (waiting :external-task)] {:op :fail :step id})
       (for [kind [:user-task :external-task] [id t] (waiting kind) c models/error-codes
             :when (caught? model s id c)]

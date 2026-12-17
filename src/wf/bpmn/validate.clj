@@ -6,8 +6,7 @@
   (:require [clojure.string :as str]
             [wf.bpmn.parse :as parse]
             [wf.el :as el]
-            [wf.feel :as feel])
-  (:import (camundajar.impl.scala.collection Iterator)))
+            [wf.lang :as lang]))
 
 ;;; findings
 
@@ -38,60 +37,48 @@
               (when-let [d (:detail u)] (str ": " d))
               " at " (at u)))))
 
+(defn- connector-findings [model]
+  (for [e (vals (:elements model))
+        :let [{:keys [kind connector-id]} (:impl e)]
+        :when (and (= :connector kind) (not= "http-connector" connector-id))]
+    (err :unsupported/connector e
+         (str (cond
+                (= "soap-http-connector" connector-id)
+                "soap-http-connector is not supported (use http-connector with an XML envelope as the payload)"
+                connector-id (str "connector " connector-id " is not supported (only http-connector)")
+                :else "connector has no connectorId")
+              " at " (at e)))))
+
 ;;; expressions
 
-(defn- scala-seq [^Iterator it]
-  (loop [acc []] (if (.hasNext it) (recur (conj acc (.next it))) acc)))
-
-(defn- scala-children [x]
-  (cond
-    (instance? camundajar.impl.scala.Product x)
-    (scala-seq (.productIterator ^camundajar.impl.scala.Product x))
-    (instance? camundajar.impl.scala.collection.Iterable x)
-    (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable x))))
-
-(defn- ref-names [x]
-  (when (instance? org.camunda.feel.syntaxtree.Ref x)
-    (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable (.names ^org.camunda.feel.syntaxtree.Ref x)))))
-
-(defn- external-java-call
-  "Any dotted call, e.g. java.lang.Math.abs(-1); FEEL built-ins are never qualified."
-  [parsed]
-  (let [root (.expression ^org.camunda.feel.syntaxtree.ParsedExpression parsed)]
-    (->> (tree-seq some? scala-children root)
-         (some (fn [n]
-                 (when (instance? org.camunda.feel.syntaxtree.QualifiedFunctionInvocation n)
-                   (let [names (ref-names (first (scala-children n)))]
-                     (when (seq names)
-                       (str (str/join "." names) "." (second (scala-children n)))))))))))
+(def ^:private external-java-call lang/external-java-call)
 
 (defn- check-feel [owner text]
   (cond
     (str/blank? text) [(err :expr/empty owner (str "empty FEEL expression in " (at owner)))]
     :else
-    (let [r (feel/parse-expression text)]
+    (let [feel (lang/lookup nil :feel)
+          r (lang/parse feel text)]
       (if-let [e (:error r)]
         [(err (if (str/starts-with? (str/triml text) "=") :expr/feel-leading-equals :expr/feel-parse)
               owner (str (:message e) " in " (at owner))
               :position (:position e) :text text)]
-        (when-let [call (external-java-call (:ok r))]
-          [(err :expr/feel-external-function owner
+        (for [{call :name} (lang/check feel (:ok r))]
+          (err :expr/feel-external-function owner
                 (str "calls to external Java functions are not allowed: " call " in " (at owner))
-                :text text)])))))
+                :text text))))))
 
 (defn- check-juel [owner text]
-  (try
-    (let [ast (el/parse text)]
-      (for [p (el/check ast {})]
+  (let [juel (lang/lookup nil :juel)
+        {:keys [ok error]} (lang/parse juel text)]
+    (if error
+      [(err :expr/juel-parse owner (str "unparseable JUEL: " (:message error) " in " (at owner))
+            :text text)]
+      (for [p (lang/check juel ok)]
         (err (keyword "expr" (str "juel-" (name (:problem p)))) owner
              (str "JUEL " (str/replace (name (:problem p)) "-" " ") ": "
                   (or (:name p) (:method p)) " in " (at owner))
-             :detail p :text text)))
-    (catch clojure.lang.ExceptionInfo e
-      (if (= :el/parse-error (:type (ex-data e)))
-        [(err :expr/juel-parse owner (str "unparseable JUEL: " (ex-message e) " in " (at owner))
-              :text text)]
-        (throw e)))))
+             :detail p :text text)))))
 
 (defn- exprs
   "Raw expressions and script impls reachable from x."
@@ -127,6 +114,45 @@
                           (check-feel owner text))
                   nil))))
           (exprs (dissoc owner :in :out))))
+
+;;; language settings
+
+(defn- uses
+  "[language context] for every expression reachable from x."
+  [x context]
+  (cond
+    (and (vector? x) (= :el/raw (first x))) [[(second x) context]]
+    (and (map? x) (= :script (:kind x))) (when-not (:noop? x) [[(:language x) context]])
+    (map? x) (mapcat (fn [[k v]]
+                       (uses v (case k
+                                 (:execution-listeners :task-listeners) :listener
+                                 (:condition :completion-condition) (if (= :listener context)
+                                                                      context
+                                                                      :condition)
+                                 context)))
+                     x)
+    (coll? x) (mapcat #(uses % context) x)))
+
+(defn- user-uses [owner]
+  (for [v (vals (:user owner))
+        :when (and (string? v) (el/expression? v))]
+    [:juel :mapping]))
+
+(defn- language-findings [model settings]
+  (for [owner (concat (vals (:elements model))
+                      (vals (:flows model))
+                      [{:id (:model/key model) :execution-listeners (:execution-listeners model)}])
+        [language context] (distinct
+                            (concat (uses (dissoc owner :in :out :impl) :mapping)
+                                    (uses (:impl owner)
+                                          (if (= :script-task (:type owner)) :script-task :mapping))
+                                    (user-uses owner)))
+        ;; unregistered languages are reported as unsupported
+        :when (lang/lookup settings language)
+        :let [why (lang/denial settings language context)]
+        :when why]
+    (err :language/not-allowed owner (str why " in " (at owner))
+         :language language :context context)))
 
 ;;; structure
 
@@ -395,16 +421,56 @@
           nil)]
     finding))
 
-;;; entry points
-
 (defn- tag [model fs]
   (map #(assoc % :process (:model/key model)) fs))
 
-(defn- model-findings [model]
+;;; handler registry
+
+(defn- delegate-ref
+  "The handler name, when it is fixed."
+  [{:keys [kind expr] :as impl}]
+  (case kind
+    :class (:class impl)
+    :delegate-expression (second (re-matches #"\s*[$#]\{\s*([A-Za-z_]\w*)\s*\}\s*" (str (nth expr 2))))
+    nil))
+
+(defn handler-findings
+  "Errors against a handler registry (wf.handlers): unknown bean methods, and detached handlers
+  anywhere but on an asyncBefore activity."
+  [model {:keys [beans delegates]}]
+  (let [detached? #(= :detached (get-in delegates [(delegate-ref %) :mode]))
+        process {:id (:model/key model) :execution-listeners (:execution-listeners model)}
+        owners (concat (vals (:elements model)) (vals (:flows model)) [process])]
+    (->> (concat
+          (for [o owners
+                [_ lang text] (filter vector? (exprs (dissoc o :in :out)))
+                :when (= :juel lang)
+                :let [ast (:ok (lang/parse (lang/lookup nil :juel) text))]
+                :when ast
+                p (el/check ast {:beans (or beans {})})
+                :when (= :unknown-bean-method (:problem p))]
+            (err :handler/unknown-bean-method o
+                 (str "unknown bean method " (:bean p) "." (:method p) " in " (at o))))
+          (for [o owners
+                [impl ok?] (concat [[(:impl o) (and (:async-before? o) (activity? (:type o)))]]
+                                   (for [l (concat (:execution-listeners o) (:task-listeners o))]
+                                     [(:impl l) false]))
+                :when (and (detached? impl) (not ok?))]
+            (err :handler/detached-misplaced o
+                 (str "detached handler " (delegate-ref impl)
+                      " must be on an asyncBefore activity in " (at o)))))
+         (tag model)
+         vec)))
+
+;;; entry points
+
+(defn- model-findings [model settings]
   (if-not (:model/executable? model)
     [(warn :model/not-executable {:id (:model/key model)}
            (str "process " (:model/key model) " is not executable and is ignored"))]
     (concat (unsupported-findings model)
+            (connector-findings model)
+            (language-findings model settings)
             (flow-findings model)
             (scope-findings model)
             (node-findings model)
@@ -417,13 +483,15 @@
             (expr-findings {:id (:model/key model) :execution-listeners (:execution-listeners model)}))))
 
 (defn findings
-  "All findings for one model as a vector, sorted by line. Never throws."
-  [model]
-  (try
-    (->> (model-findings model) (tag model) (sort-by (juxt #(first (:loc %)) :code)) vec)
-    (catch Throwable t
-      [(assoc (err :validate/internal {:id (:model/key model)} (str "validator failed: " (ex-message t)))
-              :process (:model/key model))])))
+  "All findings for one model as a vector, sorted by line. Never throws.
+  settings: the :languages config."
+  ([model] (findings model nil))
+  ([model settings]
+   (try
+     (->> (model-findings model settings) (tag model) (sort-by (juxt #(first (:loc %)) :code)) vec)
+     (catch Throwable t
+       [(assoc (err :validate/internal {:id (:model/key model)} (str "validator failed: " (ex-message t)))
+               :process (:model/key model))]))))
 
 (defn- split [fs]
   {:errors (filterv #(= :error (:severity %)) fs)
@@ -431,21 +499,23 @@
 
 (defn validate
   "{:errors [...] :warnings [...]} for one model, or a sequence of models."
-  [model-or-models]
-  (split (if (map? model-or-models)
-           (findings model-or-models)
-           (into [] (mapcat findings) model-or-models))))
+  ([model-or-models] (validate model-or-models nil))
+  ([model-or-models settings]
+   (split (if (map? model-or-models)
+            (findings model-or-models settings)
+            (into [] (mapcat #(findings % settings)) model-or-models)))))
 
 (defn validate-source
   "Parse BPMN bytes or a stream and validate every process, without throwing.
   Rejected or non-BPMN input becomes an :xml/rejected error. Adds :models."
-  [src]
-  (try
-    (let [models (parse/parse src)]
-      (assoc (validate models) :models models))
-    (catch Throwable t
-      (let [d (ex-data t)]
-        {:errors [{:severity :error :code :xml/rejected :id nil :loc (:loc d)
-                   :message (str "input rejected: " (ex-message t))
-                   :reason (or (:reason d) (:type d))}]
-         :warnings [] :models []}))))
+  ([src] (validate-source src nil))
+  ([src settings]
+   (try
+     (let [models (parse/parse src)]
+       (assoc (validate models settings) :models models))
+     (catch Throwable t
+       (let [d (ex-data t)]
+         {:errors [{:severity :error :code :xml/rejected :id nil :loc (:loc d)
+                    :message (str "input rejected: " (ex-message t))
+                    :reason (or (:reason d) (:type d))}]
+          :warnings [] :models []})))))

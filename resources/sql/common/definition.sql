@@ -35,3 +35,8 @@ SELECT s.process_step_id, COUNT(*) AS instances
 FROM wf.steps s WHERE s.open AND s.definition_id IN (:v*:definition-ids)
 GROUP BY s.process_step_id
 ORDER BY s.process_step_id
+
+-- :name job-definitions-differing :? :1
+SELECT job_definition_id FROM wf.job_definitions
+WHERE definition_id = :definition-id AND suspended <> :suspended
+LIMIT 1

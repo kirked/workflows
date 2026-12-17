@@ -84,10 +84,10 @@
 
 ;;; Conditions
 
-(defn- holds? [{:keys [element]} vars]
+(defn- holds? [languages {:keys [element]} vars]
   (let [ev (:event element)]
     (when (or (nil? (:variable-name ev)) (contains? vars (:variable-name ev)))
-      (try (expr/condition (:condition ev) {:vars (update-vals vars expr/value->plain)})
+      (try (expr/condition (:condition ev) {:vars (update-vals vars expr/value->plain) :languages languages})
            (catch clojure.lang.ExceptionInfo e
              (let [m (::expr/error (ex-data e))]
                (cond (nil? m) (throw e)
@@ -112,5 +112,5 @@
     (doseq [t targets]
       (authz/check! :run/start {:definition-key (:key t)}))
     (vec (for [t targets
-               :when (holds? t variables)]
+               :when (holds? (:languages svc) t variables)]
            (correlate/start-result t business-key (correlate/start-run! svc t business-key variables))))))

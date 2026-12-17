@@ -1,7 +1,9 @@
 (ns wf.schema.command
   "Commands, :invoke requests, decide results and ctx (DESIGN 5.2, 4.4).
   Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
-  :signal/deliver :timer/fire :variables/set :conditions/evaluate :task/claim :task/complete
+  :signal/deliver :timer/fire :job/execute :job/fail :job/update
+  :incident/resolve :incident/annotate
+  :variables/set :conditions/evaluate :task/claim :task/complete
   :run/suspend :run/activate :run/modify :run/migrate :run/cancel.
   Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
   (:require [malli.core :as m]
@@ -10,7 +12,7 @@
             [wf.schema.value :as v]))
 
 (def Id :uuid)
-(def Vars [:map-of {:gen/max 3} :string v/Value])
+(def Vars [:map-of {:gen/max 3} :string v/Input])
 (def OptVars [:variables {:optional true} Vars])
 
 (defn- cmd [t & fields]
@@ -26,7 +28,10 @@
         [:start-element {:optional true} :string]
         [:parent {:optional true} [:maybe [:map [:run-id Id] [:step-id Id]]]]
         OptVars)
-   (cmd :step/complete [:step-id Id] OptVars)
+   (cmd :step/complete
+        [:step-id Id]
+        OptVars
+        [:local-variables {:optional true} Vars])
    (cmd :step/bpmn-error
         [:step-id Id]
         [:error-code :string]
@@ -36,8 +41,11 @@
         [:step-id Id]
         [:message {:optional true} [:maybe :string]]
         [:details {:optional true} [:maybe :string]]
-        [:retries {:optional true} [:int {:min 0 :max 100}]]
-        [:retry-timeout-ms {:optional true} [:int {:min 0}]])
+        [:worker-id {:optional true} :string]
+        [:retries {:optional true} [:int {:min 0}]]
+        [:retry-timeout-ms {:optional true} [:int {:min 0}]]
+        OptVars
+        [:local-variables {:optional true} Vars])
    (cmd :message/correlate
         [:name :string]
         [:correlation-key {:optional true} [:maybe :string]]
@@ -46,6 +54,24 @@
         OptVars)
    (cmd :signal/deliver [:name :string] [:step-id {:optional true} Id] OptVars)
    (cmd :timer/fire [:job-id Id])
+   (cmd :job/execute [:job-id Id])
+   (cmd :job/fail
+        [:job-id Id]
+        [:message {:optional true} [:maybe :string]]
+        [:details {:optional true} [:maybe :string]]
+        [:retries [:maybe :int]]
+        [:first? :boolean])
+   (cmd :job/update
+        [:job-id Id]
+        [:retries {:optional true} [:int {:min 0 :max 100}]]
+        [:due {:optional true} v/Instant*]
+        [:priority {:optional true} :int]
+        [:suspended {:optional true} :boolean])
+   (cmd :incident/resolve
+        [:incident-id Id])
+   (cmd :incident/annotate
+        [:incident-id Id]
+        [:annotation [:maybe :string]])
    (cmd :variables/set
         [:scope {:optional true} Id]
         [:local? {:optional true} :boolean]
@@ -67,16 +93,22 @@
 (def Invoke
   [:multi {:dispatch :kind}
    [:handler [:map {:closed true}
-              [:kind [:= :handler]] [:step-id Id] [:name :string]
-              [:input {:optional true} [:map-of {:gen/max 3} :string v/Value]]]]
+              [:kind [:= :handler]] [:step-id {:optional true} Id] [:name :string]
+              [:input {:optional true} :map]
+              [:site {:optional true} :any]
+              [:resumed? {:optional true} :boolean]]]
    [:connector [:map {:closed true}
                 [:kind [:= :connector]] [:step-id Id] [:id :string]
-                [:input {:optional true} [:map-of {:gen/max 3} :string v/Value]]]]
-   ;; matches wf.el :invoke; the shell adds the result under [bean method args] in ctx :invoked
+                [:input {:optional true} [:map-of {:gen/max 3} :string :any]]
+                [:site {:optional true} :any]
+                [:resumed? {:optional true} :boolean]]]
+   ;; the shell adds the result to ctx :invoked under site, then [bean method args] or
+   ;; [:handler name] or [:connector id]
    [:bean [:map {:closed true}
            [:kind [:= :bean]] [:bean :string] [:method :string]
            [:args [:vector {:gen/max 3} :any]]
-           [:step-id {:optional true} Id]]]])
+           [:step-id {:optional true} Id]
+           [:site {:optional true} :any]]]])
 
 (def Result
   [:map {:closed true}
@@ -89,7 +121,7 @@
    [:now v/Instant*]
    [:new-id [:=> [:cat] :uuid]]
    [:vars [:map-of {:gen/max 3} :string :any]]
-   [:invoked {:optional true} [:map-of [:tuple :string :string [:vector :any]] :any]]
+   [:invoked {:optional true} [:map-of :any :any]]
    [:variable-seqs {:optional true} [:map-of {:gen/max 3} :string [:int {:min 1}]]]
    [:beans {:optional true} [:map-of :string [:map-of :string :any]]]
    [:local-vars {:optional true} [:map-of :string :any]]
@@ -98,7 +130,11 @@
    [:authenticated-user-id {:optional true} [:maybe :string]]
    [:execution {:optional true} :map]
    [:task {:optional true} :map]
-   [:external-task {:optional true} :map]])
+   [:external-task {:optional true} :map]
+   [:job-overrides {:optional true}
+    [:map-of :uuid [:map
+                    [:suspended {:optional true} :boolean]
+                    [:priority {:optional true} [:maybe :int]]]]]])
 
 (defn- vfn [schema] (m/validator schema))
 (defn- efn [schema] (fn [x] (some-> (m/explain schema x) me/humanize)))

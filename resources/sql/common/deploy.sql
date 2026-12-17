@@ -55,9 +55,14 @@ ORDER BY version DESC
 LIMIT 1
 
 -- :name subscribed-definitions :? :*
-SELECT DISTINCT s.definition_id
+SELECT s.definition_id
 FROM wf.subscriptions s JOIN wf.definitions d ON d.definition_id = s.definition_id
 WHERE s.run_id IS NULL AND d.kind = 'process' AND d.model_key = :model-key AND d.tenant_id IS NULL
+UNION
+SELECT j.definition_id
+FROM wf.jobs j JOIN wf.definitions d ON d.definition_id = j.definition_id
+WHERE j.run_id IS NULL AND j.kind = 'timer' AND d.kind = 'process' AND d.model_key = :model-key
+  AND d.tenant_id IS NULL
 
 -- :name definition-resource :? :1
 SELECT f.name AS resource

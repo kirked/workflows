@@ -22,6 +22,29 @@
 
  :authorization/enabled #boolean #or [#env WF_AUTHORIZATION_ENABLED "true"]
 
+ ;; limit on each file or bytes variable
+ :variables {:max-binary-bytes #long #or [#env WF_MAX_BINARY_BYTES 10485760]}
+
+ ;; per language: :enabled, :contexts, :limits, :plugin (DESIGN 4.5)
+ :languages {:juel {:enabled true}
+             :feel {:enabled true}}
+
+ ;; symbol (or vector) of vars holding handler registries, from a project depending on the engine
+ :handlers nil
+
+ ;; http-connector; :allowed-hosts nil allows any host, else host, host:port or *.domain entries.
+ ;; Keep :timeout-ms well under :jobs :lock-ms.
+ :connectors {:http {:allowed-hosts     nil
+                     :timeout-ms        20000
+                     :max-concurrent    10
+                     :failure-threshold 5
+                     :delay-ms          30000}}
+
+ ;; job executor; :concurrency defaults to the pool size less 2
+ :jobs {:enabled? #boolean #or [#env WF_JOBS_ENABLED "true"]
+        :lock-ms  300000
+        :poll-ms  2000}
+
  :history/deletion {:mode :hide}
  :history/ttl      {:enforce?  false
                     :window    {:start "22:00" :end "06:00"}

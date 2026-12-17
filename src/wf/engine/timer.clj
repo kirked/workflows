@@ -109,3 +109,26 @@
                 (iso-cycle-due m now after?)
                 {:due (cron-next s now) :repeat s}))
      (fail (str "unknown timer kind " kind)))))
+
+(def default-retries 3)
+
+(defn retry-plan
+  "{:retries n :due Instant-or-nil} after a failure, as Camunda's DefaultJobRetryCmd. `cycle` is
+  the failedJobRetryTimeCycle text (R<n>/<interval>, or a comma list of intervals) or nil;
+  `retries` the job's current count; `first?` whether it has not failed before."
+  [cycle retries first? ^Instant now]
+  (let [left {:retries (max 0 (dec (or retries default-retries))) :due nil}]
+    (if (str/blank? cycle)
+      left
+      (try
+        (let [s (str/trim cycle)
+              [_ n tail] (re-matches iso-cycle s)
+              ivs (if tail
+                    [(last (str/split tail #"/"))]
+                    (mapv str/trim (str/split s #",")))
+              n' (cond (not first?) (:retries left)
+                       tail (max 0 (dec (if (seq n) (Long/parseLong n) default-retries)))
+                       :else (count ivs))
+              i (if first? 0 (max 0 (min (dec (count ivs)) (- (count ivs) (dec (or retries 1))))))]
+          {:retries n' :due (:due (arm :duration (nth ivs i) now))})
+        (catch RuntimeException _ left)))))

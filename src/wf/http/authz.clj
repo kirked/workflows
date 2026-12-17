@@ -152,13 +152,12 @@
 
 ;;; Policy
 
-(def ^:private variable-read {:get (on-execution :variables/read)})
-
 (defn- variables [base]
   {(str base) {:get (on-execution :variables/read) :post (on-execution :variables/set)}
    (str base "/{name}") {:get (on-execution :variables/read) :put (on-execution :variables/set)
                          :delete (on-execution :variables/set)}
-   (str base "/{name}/data") variable-read})
+   (str base "/{name}/data") {:get (on-execution :variables/read)
+                              :post (on-execution :variables/set)}})
 
 (def ^:private tenant-definition
   (into {} (for [[suffix methods] {"" [:get :delete] "/xml" [:get] "/diagram" [:get]
@@ -213,6 +212,44 @@
     "/variable-instance/{id}" {:get visible-variable}
     "/variable-instance/{id}/data" {:get visible-variable}
 
+    "/job" {:get :filtered :post :filtered}
+    "/job/count" {:get :filtered :post :filtered}
+    "/job/suspended" {:put :service}
+    "/job/{id}" {:get :filtered}
+    "/job/{id}/stacktrace" {:get :service}
+    "/job/{id}/execute" {:post :service}
+    "/job/{id}/retries" {:put :service}
+    "/job/{id}/duedate" {:put :service}
+    "/job/{id}/priority" {:put :service}
+    "/job/{id}/suspended" {:put :service}
+    "/job-definition" {:get :filtered :post :filtered}
+    "/job-definition/count" {:get :filtered :post :filtered}
+    "/job-definition/suspended" {:put :service}
+    "/job-definition/{id}" {:get :filtered}
+    "/job-definition/{id}/suspended" {:put :service}
+    "/job-definition/{id}/retries" {:put :service}
+    "/job-definition/{id}/jobPriority" {:put :service}
+    "/incident" {:get :filtered}
+    "/incident/count" {:get :filtered}
+    "/incident/{id}" {:get :filtered :delete :service}
+    "/incident/{id}/annotation" {:put :service :delete :service}
+
+    "/external-task" {:get :filtered :post :filtered}
+    "/external-task/count" {:get :filtered :post :filtered}
+    "/external-task/topic-names" {:get :filtered}
+    "/external-task/fetchAndLock" {:post :service}
+    "/external-task/retries" {:put :service}
+    "/external-task/{id}" {:get :filtered}
+    "/external-task/{id}/complete" {:post :service}
+    "/external-task/{id}/failure" {:post :service}
+    "/external-task/{id}/bpmnError" {:post :service}
+    "/external-task/{id}/lock" {:post :service}
+    "/external-task/{id}/extendLock" {:post :service}
+    "/external-task/{id}/unlock" {:post :service}
+    "/external-task/{id}/retries" {:put :service}
+    "/external-task/{id}/priority" {:put :service}
+    "/external-task/{id}/errorDetails" {:get :service}
+
     "/event-subscription" {:get :filtered}
     "/event-subscription/count" {:get :filtered}
     "/message" {:post :service}
@@ -264,6 +301,7 @@
   {"/api/status/live" {:get :open}
    "/api/status/ready" {:get :open}
    "/api/commands" {:post :service}
+   "/api/jobs/claim" {:post :service}
    "/api/schema" {:get :authenticated}
    "/api/files/{id}" {:get file}
    "/api/runs/{id}/events" {:get run-events}

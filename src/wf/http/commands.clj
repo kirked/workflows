@@ -15,6 +15,7 @@
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
             [wf.service.identity :as identity]
+            [wf.service.job :as job]
             [wf.service.signal :as signal])
   (:import (java.util Base64 Date UUID)))
 
@@ -28,7 +29,10 @@
     [:version {:optional true} [:int {:min 1}]]]
    [:fn {:error/message "needs :id or :key"} #(boolean (or (:id %) (:key %)))]])
 
-(def ^:private Vars [:map-of :string v/Value])
+(def ^:private Vars
+  [:map-of :string
+   [:and v/Input
+    [:fn {:error/message "a file is given by its base64 :value"} #(not (:ref %))]]])
 
 (defn- request [t & fields]
   [t (into [:map {:closed true} [:command [:= t]]] fields)])
@@ -78,6 +82,21 @@
     (request :definition/activate [:definition Definition] [:include-instances? {:optional true} :boolean])
     (request :definition/delete [:definition Definition] [:cascade? {:optional true} :boolean])
     (request :deployment/delete [:deployment-id :uuid] [:cascade? {:optional true} :boolean])
+    (request :job/set-retries [:job-id :uuid] [:retries [:int {:min 0 :max 100}]])
+    (request :job/set-due-date [:job-id :uuid] [:due inst?])
+    (request :job/set-priority [:job-id :uuid] [:priority :int])
+    (request :job/suspend [:job-id :uuid])
+    (request :job/activate [:job-id :uuid])
+    (request :job/execute [:job-id :uuid])
+    (request :job-definition/suspend [:job-definition-id :uuid] [:include-jobs? {:optional true} :boolean])
+    (request :job-definition/activate [:job-definition-id :uuid] [:include-jobs? {:optional true} :boolean])
+    (request :job-definition/set-priority
+             [:job-definition-id :uuid]
+             [:priority [:maybe :int]]
+             [:include-jobs? {:optional true} :boolean])
+    (request :job-definition/set-retries [:job-definition-id :uuid] [:retries [:int {:min 0 :max 100}]])
+    (request :incident/resolve [:incident-id :uuid])
+    (request :incident/annotate [:incident-id :uuid] [:annotation [:maybe :string]])
     (request :user/create [:user-id :string] [:first-name {:optional true} :string]
              [:last-name {:optional true} :string] [:email {:optional true} :string]
              [:password {:optional true} :string])
@@ -125,16 +144,19 @@
                  (or (contains? t :value) (#{:null :file :object} type)))
         (assoc t :type type)))))
 
+(defn- decode64 [x]
+  (if (string? x)
+    (try (.decode (Base64/getDecoder) ^String x) (catch IllegalArgumentException _ x))
+    x))
+
 (defn- coerce-typed [{:keys [type value] :as t}]
   (case type
     :null (assoc t :value nil)
     :date (assoc t :value (or (coerce/->instant value) value))
-    :bytes (cond-> t (string? value)
-                   (assoc :value (try (.decode (Base64/getDecoder) ^String value)
-                                      (catch IllegalArgumentException _ value))))
+    :bytes (cond-> t (string? value) (assoc :value (decode64 value)))
     :double (cond-> t (number? value) (assoc :value (double value)))
     (:short :integer :long) (cond-> t (int? value) (assoc :value (long value)))
-    :file (update t :ref uuid-in)
+    :file (cond-> t (contains? t :value) (-> (dissoc :value) (assoc :content (decode64 value))))
     t))
 
 (defn- value-in
@@ -165,6 +187,8 @@
                   (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in)))
                   %)
    :variables vars-in :correlation-keys vars-in :local-keys vars-in
+   :job-id uuid-in :job-definition-id uuid-in :incident-id uuid-in
+   :due #(if (string? %) (or (coerce/->instant %) %) (if (inst? %) (coerce/->instant %) %))
    :access-rule-id uuid-in :effect kw-in :resource-type kw-in
    :permissions #(if (sequential? %) (set (map kw-in %)) %)})
 
@@ -269,6 +293,37 @@
 
 (defn- done [_] {})
 
+(defmethod perform :job/set-retries [{:keys [jobs]} {:keys [job-id retries]} actor]
+  (done (job/set-retries! jobs job-id retries {:actor actor})))
+(defmethod perform :job/set-due-date [{:keys [jobs]} {:keys [job-id due]} actor]
+  (done (job/set-due-date! jobs job-id (coerce/->instant due) {:actor actor})))
+(defmethod perform :job/set-priority [{:keys [jobs]} {:keys [job-id priority]} actor]
+  (done (job/set-priority! jobs job-id priority {:actor actor})))
+(defmethod perform :job/suspend [{:keys [jobs]} {:keys [job-id]} actor]
+  (done (job/set-suspended! jobs job-id true {:actor actor})))
+(defmethod perform :job/activate [{:keys [jobs]} {:keys [job-id]} actor]
+  (done (job/set-suspended! jobs job-id false {:actor actor})))
+(defmethod perform :job/execute [{:keys [jobs]} {:keys [job-id]} _]
+  (done (job/execute-now! jobs job-id)))
+
+(defn- suspend-job-definition! [{:keys [jobs]} {:keys [job-definition-id include-jobs?]} suspended? actor]
+  (done (job/set-job-definition-suspended! jobs job-definition-id suspended?
+                                           {:include-jobs? include-jobs? :actor actor})))
+
+(defmethod perform :job-definition/suspend [svc c actor] (suspend-job-definition! svc c true actor))
+(defmethod perform :job-definition/activate [svc c actor] (suspend-job-definition! svc c false actor))
+(defmethod perform :job-definition/set-priority
+  [{:keys [jobs]} {:keys [job-definition-id priority include-jobs?]} actor]
+  (done (job/set-job-definition-priority! jobs job-definition-id priority
+                                          {:include-jobs? include-jobs? :actor actor})))
+(defmethod perform :job-definition/set-retries [{:keys [jobs]} {:keys [job-definition-id retries]} actor]
+  (done (job/set-job-definition-retries! jobs job-definition-id retries {:actor actor})))
+
+(defmethod perform :incident/resolve [{:keys [jobs]} {:keys [incident-id]} actor]
+  (done (job/resolve-incident! jobs incident-id {:actor actor})))
+(defmethod perform :incident/annotate [{:keys [jobs]} {:keys [incident-id annotation]} actor]
+  (done (job/annotate-incident! jobs incident-id annotation {:actor actor})))
+
 (defmethod perform :user/create [{:keys [identity]} c actor]
   (done (access/create-user! identity (dissoc c :command) actor)))
 (defmethod perform :user/update [{:keys [identity]} {:keys [user-id] :as c} actor]
@@ -304,6 +359,6 @@
   (done (access/delete-rule! identity (:access-rule-id c) actor)))
 
 (defn execute!
-  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity services."
+  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity :jobs services."
   [svc c actor]
   (perform svc c actor))
