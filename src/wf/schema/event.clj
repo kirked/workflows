@@ -2,9 +2,9 @@
   "Event log schemas (DESIGN 6.3). `registry` maps :type to {:version n :data schema}; `Event`
   is the full stored event (header + data) and `Decided` the header-less form returned by decide.
   Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
-  :variable/removed :task/created :task/assigned :job/created :job/failed :job/completed
+  :variable/removed :call/started :task/created :task/assigned :job/created :job/failed :job/completed
   :job/updated :job-definition/updated :subscription/opened :incident/raised
-  :incident/resolved :incident/annotated :decision/evaluated :run/modified
+  :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
@@ -16,6 +16,7 @@
   Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
   are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
   A deployment's deletion also appends :definition/hidden to each of its definition streams.
+  A compensation subscription closes with :compensation/removed, or with the run.
   Closing: there is no closing event for :subscription/opened or :job/created. A subscription or
   job closes with the :step/completed or :step/cancelled of its :step-id, and a consumed job also
   with :job/completed. Every open one belongs to a live token, so a run that ended has none open
@@ -82,7 +83,17 @@
                [:parent {:optional true} [:maybe (obj [:run-id Id] [:step-id Id])]])}
    :step/started
    {:version 1
-    :data (obj [:step-id Id] [:process-step :string] [:scope Id])}
+    :data (obj [:step-id Id] [:process-step :string] [:scope Id]
+               ;; a compensation handler, and a compensated scope taking over a completed step
+               [:thrown-by {:optional true} Id]
+               [:records {:optional true} Id])}
+   :compensation/subscribed
+   {:version 1
+    :data (obj [:subscription-id Id] [:scope-id Id] [:activity :string] [:process-step :string]
+               [:holder {:optional true} Id])}
+   :compensation/removed
+   {:version 1
+    :data (obj [:subscription-id Id])}
    :step/completed
    {:version 1
     :data (obj [:step-id Id] [:process-step :string])}
@@ -103,6 +114,9 @@
    :variable/removed
    {:version 1
     :data (obj [:name :string] [:scope Id] [:set-seq SeqNo])}
+   :call/started
+   {:version 1
+    :data (obj [:step-id Id] [:process-step :string] [:called-run-id Id])}
    :task/created
    {:version 1
     :data (obj [:task-id Id] [:step-id Id] [:process-step :string]
@@ -262,7 +276,8 @@
    {:version 1
     :data (obj [:subscriptions [:vector {:gen/max 3}
                                 (obj [:subscription-id Id] [:element-id :string]
-                                     [:kind [:enum :message :signal]] [:name :string])]])}
+                                     [:kind [:enum :message :signal :conditional]]
+                                     [:name {:optional true} :string])]])}
    :definition/unsubscribed
    {:version 1
     :data (obj)}

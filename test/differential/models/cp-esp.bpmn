@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<message id="m" name="m"/><process id="cpEsp" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-a" sourceRef="s" targetRef="a"/>
+<sequenceFlow id="a-b" sourceRef="a" targetRef="b"/>
+<sequenceFlow id="b-e" sourceRef="b" targetRef="e"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask><subProcess id="es" triggeredByEvent="true">
+<startEvent id="es-s" isInterrupting="false">
+<messageEventDefinition messageRef="m"/>
+</startEvent>
+<intermediateThrowEvent id="es-t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="h2" name="h2" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="es-e">
+</endEvent>
+<sequenceFlow id="es-s-es-t" sourceRef="es-s" targetRef="es-t"/>
+<sequenceFlow id="es-t-h2" sourceRef="es-t" targetRef="h2"/>
+<sequenceFlow id="h2-es-e" sourceRef="h2" targetRef="es-e"/>
+</subProcess><association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></process>
+</definitions>

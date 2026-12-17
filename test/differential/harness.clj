@@ -16,14 +16,17 @@
 ;; Run distribution (camunda-bpm-run-7.24.0.tar.gz) copied into a JDK container;
 ;; CAMUNDA_IMAGE (when no dist) is a prebuilt Camunda image; CAMUNDA_JDK_IMAGE overrides
 ;; the JDK image; TARGET_URL is the service under test; TARGET_START=1 starts it via
-;; wf.system/start.
+;; wf.system/start. The target needs a login: TARGET_USER and TARGET_PASSWORD, or with
+;; TARGET_START an administrator created for the run.
 (defn config []
   {:camunda-url (System/getenv "CAMUNDA_URL")
    :camunda-dist (System/getenv "CAMUNDA_DIST")
    :camunda-image (or (System/getenv "CAMUNDA_IMAGE") "camunda/camunda-bpm-platform:7.24.0")
    :jdk-image (or (System/getenv "CAMUNDA_JDK_IMAGE") "eclipse-temurin:21-jre")
    :target-url (or (System/getenv "TARGET_URL") "http://localhost:8081")
-   :target-start? (= "1" (System/getenv "TARGET_START"))})
+   :target-start? (= "1" (System/getenv "TARGET_START"))
+   :target-auth (when-let [user (System/getenv "TARGET_USER")]
+                  {:user user :pass (System/getenv "TARGET_PASSWORD")})})
 
 (defn docker-available? []
   (try (.isDockerAvailable (DockerClientFactory/instance))
@@ -44,7 +47,8 @@
      (reify java.util.function.Consumer
        (accept [_ cmd] (.withPlatform ^com.github.dockerjava.api.command.CreateContainerCmd cmd "linux/amd64"))))))
 
-(defn start-camunda [{:keys [camunda-url camunda-dist] :as cfg}]
+(defn start-camunda
+  [{:keys [camunda-url camunda-dist env] :as cfg}]
   (if camunda-url
     {:url camunda-url :stop (fn [])}
     (let [c (doto ^GenericContainer (if camunda-dist (dist-container cfg) (image-container cfg))
@@ -52,19 +56,30 @@
               (.waitingFor (doto (Wait/forHttp "/engine-rest/engine")
                              (.forStatusCode 200)
                              (.withStartupTimeout (java.time.Duration/ofMinutes 10)))))]
+      (doseq [[k v] env] (.withEnv c k v))
       (.start c)
       {:url (str "http://" (.getHost c) ":" (.getMappedPort c (int 8080)))
        :stop #(.stop c)})))
 
-;; wf.system may not exist yet: resolved lazily. Assumed contract: (start opts) boots
-;; the service listening on the port in TARGET_URL; (stop) shuts it down.
-(defn start-target [{:keys [target-url target-start?]}]
+(defn- create-admin!
+  "An administrator in the database of the started system; returns its login."
+  []
+  (let [ds @(requiring-resolve 'wf.system/datasource)
+        kind (:db/kind @(requiring-resolve 'wf.system/cfg))
+        svc ((requiring-resolve 'wf.service.identity/service) {:ds ds :kind kind})
+        auth {:user "differential" :pass (str (random-uuid))}]
+    ((requiring-resolve 'wf.service.identity/create-admin!) svc (:user auth) (:pass auth))
+    auth))
+
+;; wf.system is resolved lazily. (start opts) boots the service listening on the port in
+;; TARGET_URL; (stop) shuts it down.
+(defn start-target [{:keys [target-url target-start? target-auth]}]
   (if-not target-start?
-    {:url target-url :stop (fn [])}
+    {:url target-url :auth target-auth :stop (fn [])}
     (let [start (requiring-resolve 'wf.system/start)
           stop (requiring-resolve 'wf.system/stop)]
       (start {:profile :test :http {:port (.getPort (java.net.URI. target-url))}})
-      {:url target-url :stop (fn [] (when stop (stop)))})))
+      {:url target-url :auth (create-admin!) :stop (fn [] (when stop (stop)))})))
 
 ;; Scenarios
 
@@ -84,13 +99,14 @@
 
 (defn send-step
   "Runs one step against `base-url`; returns {:status :content-type :body}."
-  [base-url {:keys [method path query body raw multipart]} vars]
+  [base-url {:keys [method path query body raw multipart auth]} vars]
   (let [resp (http/request
               (cond-> {:method method
                        :url (str base-url (subst path vars))
                        :headers {"accept" "application/json"}
                        :throw-exceptions? false
                        :as :string}
+                auth (assoc :basic-auth auth)
                 query (assoc :query-params (update-keys query name))
                 body (-> (assoc :body (json/write-json-str body))
                          (assoc-in [:headers "content-type"] "application/json"))
@@ -108,11 +124,11 @@
 
 (defn run-scenario
   "Runs all steps against one side; returns a vector of raw step results."
-  [base-url {:keys [steps]}]
+  [base-url {:keys [steps]} auth]
   (loop [[step & more] steps, vars {}, out []]
     (if-not step
       out
-      (let [r (send-step base-url step vars)
+      (let [r (send-step base-url (cond-> step auth (assoc :auth auth)) vars)
             saved (update-vals (:save step) (fn [p] (get-in r p)))]
         (recur more (merge vars saved) (conj out r))))))
 
@@ -164,11 +180,11 @@
 
 (defn run
   "Runs every scenario against both sides; returns {scenario-id diff-or-nil}."
-  [scenarios camunda-url target-url]
+  [scenarios camunda-url {target-url :url auth :auth}]
   (into {}
         (map (fn [{:keys [id steps] :as sc}]
-               [id (diff-results (normalize steps (run-scenario camunda-url sc))
-                                 (normalize steps (run-scenario target-url sc)))]))
+               [id (diff-results (normalize steps (run-scenario camunda-url sc nil))
+                                 (normalize steps (run-scenario target-url sc auth)))]))
         scenarios))
 
 (defn -main [& _]
@@ -178,7 +194,7 @@
     (let [camunda (start-camunda cfg)
           target (start-target cfg)]
       (let [ok? (try
-                  (let [res (run (read-scenarios) (:url camunda) (:url target))]
+                  (let [res (run (read-scenarios) (:url camunda) target)]
                     (doseq [[id d] res] (println id (if d (pr-str d) "ok")))
                     (every? nil? (vals res)))
                   (finally ((:stop target)) ((:stop camunda))))]

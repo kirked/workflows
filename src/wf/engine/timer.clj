@@ -112,6 +112,18 @@
 
 (def default-retries 3)
 
+(defn initial-retries
+  "Retries of a new job: R<n> gives n, a list of k intervals k + 1."
+  [cycle]
+  (if (str/blank? cycle)
+    default-retries
+    (let [s (str/trim cycle)
+          [_ n] (re-matches iso-cycle s)]
+      (min 100 (cond
+                 (nil? n) (inc (count (str/split s #",")))
+                 (re-matches #"\d+" n) (max 1 (parse-long n))
+                 :else default-retries)))))
+
 (defn retry-plan
   "{:retries n :due Instant-or-nil} after a failure, as Camunda's DefaultJobRetryCmd. `cycle` is
   the failedJobRetryTimeCycle text (R<n>/<interval>, or a comma list of intervals) or nil;

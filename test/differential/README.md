@@ -27,7 +27,7 @@ EDN vector; format documented at the top of `scenarios.edn`. Steps can save valu
 `events.edn` (run by `events_test.clj` against an in-process H2 target) covers messages, signals, conditions and event subscriptions. By design these differ from Camunda and are not asserted:
 
 - `tenantId` on `/signal` and `/condition` is refused (400); tenants are not supported.
-- Conditional start events have no subscription and are not listed by `/event-subscription`.
+- A conditional start condition shared with another definition deploys; Camunda rejects the second.
 - A broadcast signal commits one transaction per run, not one for all.
 - `processVariablesLocal` and `processVariablesToTriggeredScope` are merged into `processVariables`.
 - Expression error messages differ.
@@ -42,6 +42,19 @@ The `:runtime` scenario covers definitions, instances and variables. By design t
 - Scheduled suspension (`executionDate`), start instructions and tenants are refused (400).
 - File variables, compared by hand: a bad File value is 400 (Camunda 500) and so is bad base64 (Camunda stores it as empty); the lowercase `mimetype` the JavaScript client sends is read (Camunda ignores it); values over the size limit are 413; downloads add `nosniff` and a sandbox policy, and Bytes are attachments too. A multipart upload needs a filename on its `data` part, and takes `valueType` `File` or `Bytes` only (no serialized objects).
 - An empty start body is accepted.
+
+`multi_instance_test.clj` compares multi-instance scenarios. By design these differ from Camunda and are normalized:
+
+- A collection named by variable may be a Json array; Camunda needs a Java list.
+- A parallel instance's `loopCounter` and element variable belong to its own activity instance, not the body's, and are removed when it ends.
+- Tokens waiting at async-before or async-after appear as activity instances, not transition instances.
+
+`call_activity_test.clj` compares call activity scenarios. By design these differ from Camunda:
+
+- A called instance's start, end and cancellation are applied after the caller's command, in the same transaction.
+- A finished instance of a parallel multi-instance call activity drops its variables at once, not when the body ends.
+- Output mappings do not run when a call activity is interrupted.
+- `camunda:variableMappingClass`, `variableMappingDelegateExpression` and `caseRef` are refused at deployment.
 
 External tasks (`/external-task`) are compared by hand, not by a scenario. By design these differ from Camunda:
 
@@ -67,3 +80,24 @@ Jobs, job definitions and incidents (`/job`, `/job-definition`, `/incident`) wer
     CAMUNDA_URL=http://localhost:8080 clojure -M:dev:test -m differential.authz
 
 As in Camunda's default `authorizationCheckRevokes: auto`, a global rule that lacks a permission denies it only once the user or one of their groups has some revoke rule.
+
+## Compensation and transactions
+
+`compensation_test.clj` (`cp-*` models). The comparison merges the per-instance nodes of a compensated multi-instance subprocess, drops the variables Camunda keeps listing for completed scopes, and drops the activity tree while an async compensation throw is pending.
+
+## Event subprocesses, escalation, links and conditions
+
+`events_subprocess_test.clj` also covers incident propagation to callers. It uses `differential.call-activity-test`'s target and Camunda (job executor off). Not asserted, by design:
+
+- Output mappings of an activity interrupted by a conditional event do not run.
+- A local variable set on an activity without its own scope lands in the enclosing scope (D8.2), so conditional events there see it.
+
+## Coverage table (D4.2)
+
+`coverage_test.clj` (`cov-*` models) covers the BPMN coverage table and its nestings. Run it like the other scenario tests; `CAMUNDA_URL` should have the job executor off and no deployments. Left different:
+
+- `asyncBefore` on a joining gateway makes one job when the join is ready; Camunda makes one per arriving token.
+- A failing synchronous expression leaves an incident; Camunda answers 500 and rolls back.
+- Camunda's activity instance tree shows only some of the scopes around the handlers of a nested compensation; those scenarios omit the tree.
+
+Not compared: connectors (Camunda Run lacks them), Java delegate field injection, user task completion and `complete` task listeners (no `/task` API yet), form content, the `exclusive` flag.

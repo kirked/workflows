@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpActivemi" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<parallelGateway id="f"/>
+<sequenceFlow id="s-f" sourceRef="s" targetRef="f"/>
+<serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cp" >
+<multiInstanceLoopCharacteristics isSequential="false">
+<loopCardinality>2</loopCardinality>
+</multiInstanceLoopCharacteristics>
+</serviceTask>
+<boundaryEvent id="c-m" attachedToRef="m">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-m" name="undo-m" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask><serviceTask id="g" name="g" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="e1">
+</endEvent>
+<endEvent id="e2">
+</endEvent>
+<sequenceFlow id="f-m" sourceRef="f" targetRef="m"/>
+<sequenceFlow id="m-e1" sourceRef="m" targetRef="e1"/>
+<sequenceFlow id="f-g" sourceRef="f" targetRef="g"/>
+<sequenceFlow id="g-t" sourceRef="g" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e2" sourceRef="w" targetRef="e2"/><association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="undo-m"/></process>
+</definitions>

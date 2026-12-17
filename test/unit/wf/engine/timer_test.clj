@@ -51,3 +51,7 @@
   (testing "failures"
     (doseq [bad ["R3/" "R0/PT1H" "R3/PT0S" "R3/a/b/c" "not a cron" "0 0 12 * *"]]
       (is (err :cycle bad) (pr-str bad)))))
+
+(deftest initial-retries
+  (doseq [[cycle n] {nil 3 "" 3 "R7/PT1M" 7 "R0/PT1M" 1 "R/PT1M" 3 "PT1M,PT2M,PT3M" 4}]
+    (is (= n (timer/initial-retries cycle)) (pr-str cycle))))

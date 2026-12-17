@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<escalation id="e1" escalationCode="e1" name="e1"/>
+<escalation id="e2" escalationCode="e2" name="e2"/>
+<process id="esEscP" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <intermediateThrowEvent id="th"><escalationEventDefinition escalationRef="e1"/></intermediateThrowEvent>
+  <intermediateThrowEvent id="th2"><escalationEventDefinition escalationRef="e2"/></intermediateThrowEvent>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-th" sourceRef="ss" targetRef="th"/>
+  <sequenceFlow id="th-th2" sourceRef="th" targetRef="th2"/>
+  <sequenceFlow id="th2-se" sourceRef="th2" targetRef="se"/>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<subProcess id="non" triggeredByEvent="true" >
+  <startEvent id="non-s" isInterrupting="false" ><escalationEventDefinition escalationRef="e2"/></startEvent>
+  <serviceTask id="non-t" name="non-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="non-e"></endEvent>
+  <sequenceFlow id="non-s-non-t" sourceRef="non-s" targetRef="non-t"/>
+  <sequenceFlow id="non-t-non-e" sourceRef="non-t" targetRef="non-e"/>
+</subProcess>
+</process>
+</definitions>

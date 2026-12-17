@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<signal id="sg1" name="cov-sg1"/><escalation id="esc1" name="e1" escalationCode="e1"/>
+<process id="covMiesp" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub"><multiInstanceLoopCharacteristics isSequential="false"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+<startEvent id="ss" name="ss"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="th" name="th"><escalationEventDefinition escalationRef="esc1"/></intermediateThrowEvent>
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="se" name="se"/>
+<sequenceFlow id="f-ss-a" sourceRef="ss" targetRef="a"/><sequenceFlow id="f-a-th" sourceRef="a" targetRef="th"/><sequenceFlow id="f-th-b" sourceRef="th" targetRef="b"/><sequenceFlow id="f-b-se" sourceRef="b" targetRef="se"/>
+<subProcess id="tm" name="tm" triggeredByEvent="true">
+<startEvent id="tms" name="tms" isInterrupting="false"><timerEventDefinition><timeDuration>PT1H</timeDuration></timerEventDefinition></startEvent>
+<serviceTask id="tmt" name="tmt" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="tme" name="tme"/>
+<sequenceFlow id="f-tms-tmt" sourceRef="tms" targetRef="tmt"/><sequenceFlow id="f-tmt-tme" sourceRef="tmt" targetRef="tme"/>
+</subProcess>
+<subProcess id="sg" name="sg" triggeredByEvent="true">
+<startEvent id="sgs" name="sgs" isInterrupting="true"><signalEventDefinition signalRef="sg1"/></startEvent>
+<serviceTask id="sgt" name="sgt" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="sge" name="sge"/>
+<sequenceFlow id="f-sgs-sgt" sourceRef="sgs" targetRef="sgt"/><sequenceFlow id="f-sgt-sge" sourceRef="sgt" targetRef="sge"/>
+</subProcess>
+<subProcess id="cd" name="cd" triggeredByEvent="true">
+<startEvent id="cds" name="cds" isInterrupting="false"><conditionalEventDefinition><condition xsi:type="tFormalExpression">${x == 1}</condition></conditionalEventDefinition></startEvent>
+<serviceTask id="cdt" name="cdt" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="cde" name="cde"/>
+<sequenceFlow id="f-cds-cdt" sourceRef="cds" targetRef="cdt"/><sequenceFlow id="f-cdt-cde" sourceRef="cdt" targetRef="cde"/>
+</subProcess>
+<subProcess id="es" name="es" triggeredByEvent="true">
+<startEvent id="ess" name="ess" isInterrupting="false"><escalationEventDefinition escalationRef="esc1"/></startEvent>
+<serviceTask id="est" name="est" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ese" name="ese"/>
+<sequenceFlow id="f-ess-est" sourceRef="ess" targetRef="est"/><sequenceFlow id="f-est-ese" sourceRef="est" targetRef="ese"/>
+</subProcess>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-after" sourceRef="sub" targetRef="after"/><sequenceFlow id="f-after-e" sourceRef="after" targetRef="e"/>
+</process>
+</definitions>

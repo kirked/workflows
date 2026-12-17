@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="esCt3" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-a" sourceRef="s" targetRef="a"/>
+<sequenceFlow id="a-e" sourceRef="a" targetRef="e"/>
+<boundaryEvent id="bn" attachedToRef="a" cancelActivity="false"><conditionalEventDefinition><condition>${x > 0}</condition></conditionalEventDefinition></boundaryEvent>
+<serviceTask id="tn" name="tn" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="bn-tn" sourceRef="bn" targetRef="tn"/>
+<subProcess id="non" triggeredByEvent="true" >
+  <startEvent id="non-s" isInterrupting="false" ><conditionalEventDefinition><condition>${x > 0}</condition></conditionalEventDefinition></startEvent>
+  <serviceTask id="non-t" name="non-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="non-e"></endEvent>
+  <sequenceFlow id="non-s-non-t" sourceRef="non-s" targetRef="non-t"/>
+  <sequenceFlow id="non-t-non-e" sourceRef="non-t" targetRef="non-e"/>
+</subProcess>
+</process>
+</definitions>

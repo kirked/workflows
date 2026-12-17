@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><message id="m2" name="cov-m2"/>
+<process id="covTasks" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<receiveTask id="r" name="r" messageRef="m1"/>
+<manualTask id="mt" name="mt"/>
+<task id="u" name="u"/>
+<businessRuleTask id="br" name="br" camunda:type="external" camunda:topic="diff-cov"/>
+<sendTask id="sd" name="sd" camunda:type="external" camunda:topic="diff-cov"/>
+<scriptTask id="sc" name="sc" scriptFormat="feel" camunda:resultVariable="scr"><script>1 + 2</script></scriptTask>
+<sendTask id="se" name="se" camunda:expression="${scr + 1}" camunda:resultVariable="sent"/>
+<businessRuleTask id="be" name="be" camunda:expression="${sent + 1}" camunda:resultVariable="ruled"/>
+<serviceTask id="sv" name="sv" camunda:expression="${ruled + 1}" camunda:resultVariable="served"/>
+<userTask id="ut" name="ut" camunda:formKey="embedded:app:x.html"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-r" sourceRef="s" targetRef="r"/><sequenceFlow id="f-r-mt" sourceRef="r" targetRef="mt"/><sequenceFlow id="f-mt-u" sourceRef="mt" targetRef="u"/><sequenceFlow id="f-u-br" sourceRef="u" targetRef="br"/><sequenceFlow id="f-br-sd" sourceRef="br" targetRef="sd"/><sequenceFlow id="f-sd-sc" sourceRef="sd" targetRef="sc"/><sequenceFlow id="f-sc-se" sourceRef="sc" targetRef="se"/><sequenceFlow id="f-se-be" sourceRef="se" targetRef="be"/><sequenceFlow id="f-be-sv" sourceRef="be" targetRef="sv"/><sequenceFlow id="f-sv-ut" sourceRef="sv" targetRef="ut"/><sequenceFlow id="f-ut-e" sourceRef="ut" targetRef="e"/>
+<boundaryEvent id="rm" name="rm" attachedToRef="r" cancelActivity="false"><messageEventDefinition messageRef="m2"/></boundaryEvent>
+<serviceTask id="note" name="note" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="en" name="en"/>
+<sequenceFlow id="f-rm-note" sourceRef="rm" targetRef="note"/><sequenceFlow id="f-note-en" sourceRef="note" targetRef="en"/>
+</process>
+</definitions>

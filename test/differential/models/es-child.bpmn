@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<escalation id="e1" escalationCode="e1" name="e1"/>
+<escalation id="e2" escalationCode="e2" name="e2"/>
+<process id="esChild" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<intermediateThrowEvent id="th"><escalationEventDefinition escalationRef="e1"/></intermediateThrowEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="se"><escalationEventDefinition escalationRef="e2"/></endEvent>
+<sequenceFlow id="s-th" sourceRef="s" targetRef="th"/>
+<sequenceFlow id="th-a" sourceRef="th" targetRef="a"/>
+<sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+</process>
+</definitions>

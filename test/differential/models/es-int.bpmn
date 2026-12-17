@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<message id="m-int" name="m-int"/>
+<message id="m-non" name="m-non"/>
+<message id="m-b" name="m-b"/>
+<error id="boom" errorCode="boom" name="boom" camunda:errorMessage="boom happened"/>
+<error id="other" errorCode="other" name="other" camunda:errorMessage="other happened"/>
+<process id="esInt" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-a" sourceRef="ss" targetRef="a"/>
+  <sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+  <subProcess id="int" triggeredByEvent="true" >
+  <startEvent id="int-s"><messageEventDefinition messageRef="m-int"/></startEvent>
+  <serviceTask id="int-t" name="int-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="int-e"></endEvent>
+  <sequenceFlow id="int-s-int-t" sourceRef="int-s" targetRef="int-t"/>
+  <sequenceFlow id="int-t-int-e" sourceRef="int-t" targetRef="int-e"/>
+</subProcess>
+  <subProcess id="er" triggeredByEvent="true" >
+  <startEvent id="er-s"><errorEventDefinition errorRef="boom"/></startEvent>
+  <serviceTask id="er-t" name="er-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="er-e"></endEvent>
+  <sequenceFlow id="er-s-er-t" sourceRef="er-s" targetRef="er-t"/>
+  <sequenceFlow id="er-t-er-e" sourceRef="er-t" targetRef="er-e"/>
+</subProcess>
+  <subProcess id="non" triggeredByEvent="true" >
+  <startEvent id="non-s" isInterrupting="false" ><messageEventDefinition messageRef="m-non"/></startEvent>
+  <serviceTask id="non-t" name="non-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="non-e"></endEvent>
+  <sequenceFlow id="non-s-non-t" sourceRef="non-s" targetRef="non-t"/>
+  <sequenceFlow id="non-t-non-e" sourceRef="non-t" targetRef="non-e"/>
+</subProcess>
+  <subProcess id="nt" triggeredByEvent="true" >
+  <startEvent id="nt-s" isInterrupting="false" ><timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition></startEvent>
+  <serviceTask id="nt-t" name="nt-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="nt-e"></endEvent>
+  <sequenceFlow id="nt-s-nt-t" sourceRef="nt-s" targetRef="nt-t"/>
+  <sequenceFlow id="nt-t-nt-e" sourceRef="nt-t" targetRef="nt-e"/>
+</subProcess>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<boundaryEvent id="bm" attachedToRef="sub" cancelActivity="false"><messageEventDefinition messageRef="m-b"/></boundaryEvent>
+<serviceTask id="bt" name="bt" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="bm-bt" sourceRef="bm" targetRef="bt"/>
+<boundaryEvent id="btm" attachedToRef="sub"><timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition></boundaryEvent>
+<serviceTask id="btt" name="btt" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="btm-btt" sourceRef="btm" targetRef="btt"/>
+<boundaryEvent id="bc" attachedToRef="sub" cancelActivity="false"><conditionalEventDefinition><condition>${x == 5}</condition></conditionalEventDefinition></boundaryEvent>
+<serviceTask id="bct" name="bct" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="bc-bct" sourceRef="bc" targetRef="bct"/>
+<boundaryEvent id="be" attachedToRef="sub"><errorEventDefinition errorRef="other"/></boundaryEvent>
+<serviceTask id="bet" name="bet" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="be-bet" sourceRef="be" targetRef="bet"/>
+</process>
+</definitions>

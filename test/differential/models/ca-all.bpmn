@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <message id="Stop" name="caStop"/>
+  <message id="Ping" name="caPing"/>
+  <process id="caAll" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="call" name="call" calledElement="caChild">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e"/>
+    <boundaryEvent id="onError" attachedToRef="call"><errorEventDefinition errorRef="Boom" camunda:errorCodeVariable="code" camunda:errorMessageVariable="msg"/></boundaryEvent>
+    <boundaryEvent id="onStop" attachedToRef="call"><messageEventDefinition messageRef="Stop"/></boundaryEvent>
+    <boundaryEvent id="onPing" attachedToRef="call" cancelActivity="false"><messageEventDefinition messageRef="Ping"/></boundaryEvent>
+    <serviceTask id="caught" name="caught" camunda:type="external" camunda:topic="diff-ca"/>
+    <serviceTask id="stopped" name="stopped" camunda:type="external" camunda:topic="diff-ca"/>
+    <serviceTask id="pinged" name="pinged" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e2"/>
+    <endEvent id="e3"/>
+    <endEvent id="e4"/>
+    <sequenceFlow id="s-call" sourceRef="s" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="call-after" sourceRef="call" targetRef="after"></sequenceFlow>
+    <sequenceFlow id="after-e" sourceRef="after" targetRef="e"></sequenceFlow>
+    <sequenceFlow id="onError-caught" sourceRef="onError" targetRef="caught"></sequenceFlow>
+    <sequenceFlow id="caught-e2" sourceRef="caught" targetRef="e2"></sequenceFlow>
+    <sequenceFlow id="onStop-stopped" sourceRef="onStop" targetRef="stopped"></sequenceFlow>
+    <sequenceFlow id="stopped-e3" sourceRef="stopped" targetRef="e3"></sequenceFlow>
+    <sequenceFlow id="onPing-pinged" sourceRef="onPing" targetRef="pinged"></sequenceFlow>
+    <sequenceFlow id="pinged-e4" sourceRef="pinged" targetRef="e4"></sequenceFlow>
+  </process>
+</definitions>

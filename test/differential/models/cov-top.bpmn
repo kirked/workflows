@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<escalation id="esc1" name="e1" escalationCode="e1"/><escalation id="esc2" name="e2" escalationCode="e2"/><error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covTop" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub"><multiInstanceLoopCharacteristics isSequential="true"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+<startEvent id="ss" name="ss"/>
+<callActivity id="cm" name="cm" calledElement="covMid"><extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements></callActivity>
+<endEvent id="se" name="se"/>
+<sequenceFlow id="f-ss-cm" sourceRef="ss" targetRef="cm"/><sequenceFlow id="f-cm-se" sourceRef="cm" targetRef="se"/>
+<boundaryEvent id="x1" name="x1" attachedToRef="cm" cancelActivity="false"><escalationEventDefinition escalationRef="esc1"/></boundaryEvent>
+<serviceTask id="t1" name="t1" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e1" name="e1"/>
+<sequenceFlow id="f-x1-t1" sourceRef="x1" targetRef="t1"/><sequenceFlow id="f-t1-e1" sourceRef="t1" targetRef="e1"/>
+</subProcess>
+<boundaryEvent id="x2" name="x2" attachedToRef="sub"><escalationEventDefinition escalationRef="esc2"/></boundaryEvent>
+<serviceTask id="t2" name="t2" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="x3" name="x3" attachedToRef="sub"><errorEventDefinition errorRef="boom"/></boundaryEvent>
+<serviceTask id="t3" name="t3" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="ok" name="ok" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<endEvent id="e2" name="e2"/>
+<endEvent id="e3" name="e3"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-ok" sourceRef="sub" targetRef="ok"/><sequenceFlow id="f-ok-e" sourceRef="ok" targetRef="e"/><sequenceFlow id="f-x2-t2" sourceRef="x2" targetRef="t2"/><sequenceFlow id="f-t2-e2" sourceRef="t2" targetRef="e2"/><sequenceFlow id="f-x3-t3" sourceRef="x3" targetRef="t3"/><sequenceFlow id="f-t3-e3" sourceRef="t3" targetRef="e3"/>
+</process>
+</definitions>

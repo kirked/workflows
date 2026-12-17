@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<message id="m-non" name="m-non"/>
+<error id="boom" errorCode="boom" name="boom" camunda:errorMessage="boom happened"/>
+<process id="esThr" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-a" sourceRef="ss" targetRef="a"/>
+  <sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+  <subProcess id="er" triggeredByEvent="true" >
+  <startEvent id="er-s"><errorEventDefinition errorRef="boom"/></startEvent>
+  <serviceTask id="er-t" name="er-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="er-e"></endEvent>
+  <sequenceFlow id="er-s-er-t" sourceRef="er-s" targetRef="er-t"/>
+  <sequenceFlow id="er-t-er-e" sourceRef="er-t" targetRef="er-e"/>
+</subProcess>
+  <subProcess id="non" triggeredByEvent="true">
+  <startEvent id="n-s" isInterrupting="false" ><messageEventDefinition messageRef="m-non"/></startEvent>
+  <serviceTask id="n-t" name="n-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="n-e"><terminateEventDefinition/></endEvent>
+  <serviceTask id="n-u" name="n-u" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <parallelGateway id="n-g"></parallelGateway>
+  <sequenceFlow id="n-s-n-g" sourceRef="n-s" targetRef="n-g"/>
+  <sequenceFlow id="n-g-n-t" sourceRef="n-g" targetRef="n-t"/>
+  <sequenceFlow id="n-t-n-e" sourceRef="n-t" targetRef="n-e"/>
+  <sequenceFlow id="n-g-n-u" sourceRef="n-g" targetRef="n-u"/>
+</subProcess>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<boundaryEvent id="be" attachedToRef="sub"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="bet" name="bet" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="be-bet" sourceRef="be" targetRef="bet"/>
+</process>
+</definitions>

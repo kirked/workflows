@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpO4" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-p" sourceRef="s" targetRef="p"/>
+<sequenceFlow id="p-m" sourceRef="p" targetRef="m"/>
+<sequenceFlow id="m-t" sourceRef="m" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-p" attachedToRef="p">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-p" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "p,"</script>
+</scriptTask><serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-m" attachedToRef="m">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-m" name="undo-m" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true" camunda:asyncBefore="true">
+</serviceTask><intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask><association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/><association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="undo-m"/></process>
+</definitions>

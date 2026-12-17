@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpO1" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-p" sourceRef="s" targetRef="p"/>
+<sequenceFlow id="p-m" sourceRef="p" targetRef="m"/>
+<sequenceFlow id="m-q" sourceRef="m" targetRef="q"/>
+<sequenceFlow id="q-t" sourceRef="q" targetRef="t"/>
+<sequenceFlow id="t-e" sourceRef="t" targetRef="e"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-p" attachedToRef="p">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-p" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "p,"</script>
+</scriptTask><serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-m" attachedToRef="m">
+<compensateEventDefinition/>
+</boundaryEvent>
+<subProcess id="undo-m" isForCompensation="true">
+<startEvent id="hs-m">
+</startEvent>
+<scriptTask id="h1-m" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "m1,"</script>
+</scriptTask>
+<scriptTask id="h2-m" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "m2,"</script>
+</scriptTask>
+<endEvent id="he-m">
+</endEvent>
+<sequenceFlow id="hs-m-h1-m" sourceRef="hs-m" targetRef="h1-m"/>
+<sequenceFlow id="h1-m-h2-m" sourceRef="h1-m" targetRef="h2-m"/>
+<sequenceFlow id="h2-m-he-m" sourceRef="h2-m" targetRef="he-m"/>
+</subProcess><serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-q" attachedToRef="q">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-q" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "q,"</script>
+</scriptTask><intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent><association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/><association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="undo-m"/><association id="as-q" associationDirection="One" sourceRef="c-q" targetRef="undo-q"/></process>
+</definitions>

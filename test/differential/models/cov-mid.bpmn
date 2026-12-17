@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+
+<process id="covMid" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<callActivity id="ck" name="ck" calledElement="covKid"><extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements></callActivity>
+<serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-ck" sourceRef="s" targetRef="ck"/><sequenceFlow id="f-ck-m" sourceRef="ck" targetRef="m"/><sequenceFlow id="f-m-e" sourceRef="m" targetRef="e"/>
+</process>
+</definitions>

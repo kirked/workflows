@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caVer" isExecutable="true" camunda:versionTag="two" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <exclusiveGateway id="x" default="x-v2"/>
+    <serviceTask id="v2" name="v2" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e"/>
+    <endEvent id="bad"><errorEventDefinition errorRef="Boom"/></endEvent>
+    <sequenceFlow id="s-x" sourceRef="s" targetRef="x"></sequenceFlow>
+    <sequenceFlow id="x-bad" sourceRef="x" targetRef="bad"><conditionExpression>${mode == 'error'}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="x-e" sourceRef="x" targetRef="e"><conditionExpression>${mode == 'none'}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="x-v2" sourceRef="x" targetRef="v2"></sequenceFlow>
+    <sequenceFlow id="v2-e" sourceRef="v2" targetRef="e"></sequenceFlow>
+  </process>
+</definitions>

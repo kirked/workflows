@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<escalation id="e1" escalationCode="e1" name="e1"/>
+<escalation id="e2" escalationCode="e2" name="e2"/>
+<process id="esEscB" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <intermediateThrowEvent id="th"><escalationEventDefinition escalationRef="e1"/></intermediateThrowEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"><escalationEventDefinition escalationRef="e2"/></endEvent>
+  <sequenceFlow id="ss-th" sourceRef="ss" targetRef="th"/>
+  <sequenceFlow id="th-a" sourceRef="th" targetRef="a"/>
+  <sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<boundaryEvent id="b1" attachedToRef="sub" cancelActivity="false"><escalationEventDefinition escalationRef="e1" camunda:escalationCodeVariable="code"/></boundaryEvent>
+<serviceTask id="t1" name="t1" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="b1-t1" sourceRef="b1" targetRef="t1"/>
+<boundaryEvent id="b2" attachedToRef="sub"><escalationEventDefinition escalationRef="e2"/></boundaryEvent>
+<serviceTask id="t2" name="t2" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="b2-t2" sourceRef="b2" targetRef="t2"/>
+</process>
+</definitions>

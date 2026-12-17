@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpChild" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<serviceTask id="k" name="k" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="k2" name="k2" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-k" sourceRef="s" targetRef="k"/>
+<sequenceFlow id="k-k2" sourceRef="k" targetRef="k2"/>
+<sequenceFlow id="k2-t" sourceRef="k2" targetRef="t"/>
+<sequenceFlow id="t-e" sourceRef="t" targetRef="e"/>
+<boundaryEvent id="c-k" attachedToRef="k">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-k" name="undo-k" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask><association id="as-k" associationDirection="One" sourceRef="c-k" targetRef="undo-k"/></process>
+</definitions>

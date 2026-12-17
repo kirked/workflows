@@ -41,7 +41,7 @@
              :jobs "lock_owner and lock_until are never logged; exclusive, held and payload changes have no events"
              :tasks "only what :task/created and :task/assigned carry; no complete, resolve, edit or standalone task events"
              :participants "candidates and replaced assignees only"
-             :subscriptions ":timer subscriptions have no row; compensation subscriptions have no event"}})
+             :subscriptions ":timer subscriptions have no row"}})
 
 (defn- instant ^Instant [x]
   (cond (instance? Instant x) x
@@ -89,6 +89,22 @@
   {:stream-kind (:stream/kind e) :period (or (:period e) (row/month-start (:at e)))
    :root-id (:root-id e)})
 
+(defn- caller-id [incident-id]
+  (java.util.UUID/nameUUIDFromBytes (.getBytes (str incident-id) "UTF-8")))
+
+(defn- propagate-incidents!
+  "An incident of a called run also shows on each calling activity up the chain."
+  [stmts tx {:keys [type data]}]
+  (when (and (= :incident/raised type) (:step-id data))
+    (loop [cause (:incident-id data)]
+      (let [id (caller-id cause)]
+        (when (pos? (psql/call-stmt stmts tx :insert-caller-incident
+                                    {:incident-id id :cause-incident-id cause}))
+          (recur id))))))
+
+(def ^:private closes-incidents
+  #{:incident/resolved :step/completed :step/cancelled :run/ended})
+
 (defn project!
   "Applies stored events to the derived tables within transaction `tx`.
   args: :run-id the run whose stream the run events belong to (nil when none); :root-id;
@@ -106,7 +122,10 @@
       (let [run? (and run-ctx0 (= run-id (:stream/id e)))
             c (if run? @ctx (other-ctx e))]
         (psql/exec! stmts tx (row/project-event c e))
+        (propagate-incidents! stmts tx e)
         (when run? (vreset! ctx (row/next-ctx c e)))))
+    (when-let [e (last (filter #(closes-incidents (:type %)) run-evs))]
+      (psql/call-stmt stmts tx :close-caller-incidents {:root-id (:root-id run-ctx0) :ended-at (:at e)}))
     (when run-ctx0
       (psql/exec! stmts tx
                   [[:set-run-seq {:run-id run-id :seq (apply max (map :seq run-evs))}]

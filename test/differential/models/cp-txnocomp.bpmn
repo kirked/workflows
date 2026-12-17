@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpTxnocomp" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-good" sourceRef="tx" targetRef="good"/>
+<sequenceFlow id="good-e" sourceRef="good" targetRef="e"/>
+<serviceTask id="good" name="good" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="cb" attachedToRef="tx" >
+<cancelEventDefinition/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="cb-bad" sourceRef="cb" targetRef="bad"/>
+<sequenceFlow id="bad-e" sourceRef="bad" targetRef="e"/>
+<transaction id="tx" >
+<startEvent id="is">
+</startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="no">
+<cancelEventDefinition/>
+</endEvent>
+<sequenceFlow id="is-a" sourceRef="is" targetRef="a"/>
+<sequenceFlow id="a-no" sourceRef="a" targetRef="no"/>
+</transaction></process>
+</definitions>

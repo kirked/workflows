@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caTerm" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <parallelGateway id="f"/>
+    <callActivity id="call" name="call" calledElement="caChild">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <serviceTask id="other" name="other" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e"/>
+    <endEvent id="kill"><terminateEventDefinition/></endEvent>
+    <sequenceFlow id="s-f" sourceRef="s" targetRef="f"></sequenceFlow>
+    <sequenceFlow id="f-call" sourceRef="f" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="f-other" sourceRef="f" targetRef="other"></sequenceFlow>
+    <sequenceFlow id="call-e" sourceRef="call" targetRef="e"></sequenceFlow>
+    <sequenceFlow id="other-kill" sourceRef="other" targetRef="kill"></sequenceFlow>
+  </process>
+</definitions>

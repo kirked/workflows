@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<signal id="sg1" name="cov-sg1"/><signal id="sg2" name="cov-sg2"/>
+<process id="covSig" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<parallelGateway id="f" name="f"/>
+<intermediateCatchEvent id="sc" name="sc"><signalEventDefinition signalRef="sg1"/></intermediateCatchEvent>
+<serviceTask id="x" name="x" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ex" name="ex"/>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="th" name="th"><signalEventDefinition signalRef="sg1"/></intermediateThrowEvent>
+<serviceTask id="w2" name="w2" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="es" name="es"><signalEventDefinition signalRef="sg2"/></endEvent>
+<serviceTask id="y" name="y" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ey" name="ey"/>
+<boundaryEvent id="by" name="by" attachedToRef="y"><signalEventDefinition signalRef="sg2"/></boundaryEvent>
+<serviceTask id="yb" name="yb" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="eyb" name="eyb"/>
+<serviceTask id="z" name="z" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ez" name="ez"/>
+<boundaryEvent id="bz" name="bz" attachedToRef="z" cancelActivity="false"><signalEventDefinition signalRef="sg2"/></boundaryEvent>
+<serviceTask id="zb" name="zb" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ezb" name="ezb"/>
+<sequenceFlow id="f-s-f" sourceRef="s" targetRef="f"/><sequenceFlow id="f-f-sc" sourceRef="f" targetRef="sc"/><sequenceFlow id="f-sc-x" sourceRef="sc" targetRef="x"/><sequenceFlow id="f-x-ex" sourceRef="x" targetRef="ex"/><sequenceFlow id="f-f-w" sourceRef="f" targetRef="w"/><sequenceFlow id="f-w-th" sourceRef="w" targetRef="th"/><sequenceFlow id="f-th-w2" sourceRef="th" targetRef="w2"/><sequenceFlow id="f-w2-es" sourceRef="w2" targetRef="es"/><sequenceFlow id="f-f-y" sourceRef="f" targetRef="y"/><sequenceFlow id="f-y-ey" sourceRef="y" targetRef="ey"/><sequenceFlow id="f-by-yb" sourceRef="by" targetRef="yb"/><sequenceFlow id="f-yb-eyb" sourceRef="yb" targetRef="eyb"/><sequenceFlow id="f-f-z" sourceRef="f" targetRef="z"/><sequenceFlow id="f-z-ez" sourceRef="z" targetRef="ez"/><sequenceFlow id="f-bz-zb" sourceRef="bz" targetRef="zb"/><sequenceFlow id="f-zb-ezb" sourceRef="zb" targetRef="ezb"/>
+</process>
+</definitions>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covExt" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<serviceTask id="x" name="x" camunda:type="external" camunda:topic="diff-cov"><extensionElements><camunda:errorEventDefinition id="d1" errorRef="boom" expression="${externalTask.getErrorMessage() == 'biz'}"/><camunda:errorEventDefinition id="d2" errorRef="boom" expression="${flag == 'yes'}"/></extensionElements></serviceTask>
+<boundaryEvent id="b" name="b" attachedToRef="x"><errorEventDefinition errorRef="boom"/></boundaryEvent>
+<serviceTask id="h" name="h" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="y" name="y" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<endEvent id="e2" name="e2"/>
+<sequenceFlow id="f-s-x" sourceRef="s" targetRef="x"/><sequenceFlow id="f-x-y" sourceRef="x" targetRef="y"/><sequenceFlow id="f-y-e" sourceRef="y" targetRef="e"/><sequenceFlow id="f-b-h" sourceRef="b" targetRef="h"/><sequenceFlow id="f-h-e2" sourceRef="h" targetRef="e2"/>
+</process>
+</definitions>

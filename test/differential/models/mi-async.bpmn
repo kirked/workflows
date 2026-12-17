@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+  <bpmn:process id="diff-mi-async" isExecutable="true" camunda:historyTimeToLive="1">
+    <bpmn:startEvent id="s"/>
+    <bpmn:serviceTask id="mi" camunda:asyncBefore="true" camunda:asyncAfter="true" camunda:jobPriority="7" camunda:expression="${z > 0 ? z : missing}"><bpmn:extensionElements><camunda:failedJobRetryTimeCycle>R7/PT1H</camunda:failedJobRetryTimeCycle></bpmn:extensionElements><bpmn:multiInstanceLoopCharacteristics isSequential="false" camunda:asyncBefore="true" camunda:asyncAfter="true"><bpmn:extensionElements><camunda:failedJobRetryTimeCycle>R5/PT1H</camunda:failedJobRetryTimeCycle></bpmn:extensionElements><bpmn:loopCardinality>2</bpmn:loopCardinality></bpmn:multiInstanceLoopCharacteristics></bpmn:serviceTask>
+    <bpmn:serviceTask id="after" camunda:type="external" camunda:topic="diff-mi"/><bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="mi"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="mi" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caMi" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="call" name="call" calledElement="caChild">
+      <extensionElements><camunda:in source="item" target="item"/><camunda:in source="loopCounter" target="i"/><camunda:in source="mode" target="mode"/><camunda:in businessKey="bk-${item}"/><camunda:out source="r" target="last"/></extensionElements>
+      <multiInstanceLoopCharacteristics isSequential="false" camunda:collection="items" camunda:elementVariable="item"><completionCondition>${nrOfCompletedInstances == done}</completionCondition></multiInstanceLoopCharacteristics>
+    </callActivity>
+    <serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="s-call" sourceRef="s" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="call-after" sourceRef="call" targetRef="after"></sequenceFlow>
+    <sequenceFlow id="after-e" sourceRef="after" targetRef="e"></sequenceFlow>
+    <boundaryEvent id="onError" attachedToRef="call"><errorEventDefinition errorRef="Boom"/></boundaryEvent>
+    <serviceTask id="caught" name="caught" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e2"/>
+    <sequenceFlow id="onError-caught" sourceRef="onError" targetRef="caught"></sequenceFlow>
+    <sequenceFlow id="caught-e2" sourceRef="caught" targetRef="e2"></sequenceFlow>
+  </process>
+</definitions>

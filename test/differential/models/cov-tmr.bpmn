@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><signal id="sg1" name="cov-sg1"/>
+<process id="covTmr" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub">
+<startEvent id="ss" name="ss"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="se" name="se"/>
+<sequenceFlow id="f-ss-a" sourceRef="ss" targetRef="a"/><sequenceFlow id="f-a-se" sourceRef="a" targetRef="se"/>
+</subProcess>
+<boundaryEvent id="ti" name="ti" attachedToRef="sub"><timerEventDefinition><timeDuration>PT5H</timeDuration></timerEventDefinition></boundaryEvent>
+<boundaryEvent id="tn" name="tn" attachedToRef="sub" cancelActivity="false"><timerEventDefinition><timeCycle>R2/PT1H</timeCycle></timerEventDefinition></boundaryEvent>
+<serviceTask id="late" name="late" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e1" name="e1"/>
+<serviceTask id="tick" name="tick" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e2" name="e2"/>
+<eventBasedGateway id="g" name="g"/>
+<intermediateCatchEvent id="gt" name="gt"><timerEventDefinition><timeDuration>PT2H</timeDuration></timerEventDefinition></intermediateCatchEvent>
+<intermediateCatchEvent id="gm" name="gm"><messageEventDefinition messageRef="m1"/></intermediateCatchEvent>
+<intermediateCatchEvent id="gs" name="gs"><signalEventDefinition signalRef="sg1"/></intermediateCatchEvent>
+<serviceTask id="timed" name="timed" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="msgd" name="msgd" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="sigd" name="sigd" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e3" name="e3"/>
+<endEvent id="e4" name="e4"/>
+<endEvent id="e5" name="e5"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-g" sourceRef="sub" targetRef="g"/><sequenceFlow id="f-ti-late" sourceRef="ti" targetRef="late"/><sequenceFlow id="f-late-g" sourceRef="late" targetRef="g"/><sequenceFlow id="f-tn-tick" sourceRef="tn" targetRef="tick"/><sequenceFlow id="f-tick-e2" sourceRef="tick" targetRef="e2"/><sequenceFlow id="f-g-gt" sourceRef="g" targetRef="gt"/><sequenceFlow id="f-gt-timed" sourceRef="gt" targetRef="timed"/><sequenceFlow id="f-timed-e3" sourceRef="timed" targetRef="e3"/><sequenceFlow id="f-g-gm" sourceRef="g" targetRef="gm"/><sequenceFlow id="f-gm-msgd" sourceRef="gm" targetRef="msgd"/><sequenceFlow id="f-msgd-e4" sourceRef="msgd" targetRef="e4"/><sequenceFlow id="f-g-gs" sourceRef="g" targetRef="gs"/><sequenceFlow id="f-gs-sigd" sourceRef="gs" targetRef="sigd"/><sequenceFlow id="f-sigd-e5" sourceRef="sigd" targetRef="e5"/>
+</process>
+</definitions>

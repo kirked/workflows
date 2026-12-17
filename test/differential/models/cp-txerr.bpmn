@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<error id="E" errorCode="boom"/><process id="cpTxerr" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-e" sourceRef="tx" targetRef="e"/>
+<transaction id="tx" >
+<startEvent id="is">
+</startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="c" name="c" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ie">
+</endEvent>
+<sequenceFlow id="is-a" sourceRef="is" targetRef="a"/>
+<sequenceFlow id="a-c" sourceRef="a" targetRef="c"/>
+<sequenceFlow id="c-ie" sourceRef="c" targetRef="ie"/>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/>
+</transaction>
+<boundaryEvent id="eb" attachedToRef="tx" >
+<errorEventDefinition errorRef="E"/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="eb-bad" sourceRef="eb" targetRef="bad"/>
+<sequenceFlow id="bad-t" sourceRef="bad" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask></process>
+</definitions>

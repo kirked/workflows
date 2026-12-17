@@ -378,6 +378,10 @@
             :step-id {:expr "i.step_id" :type :uuid :camel "executionId"}
             :process-step-id {:expr "i.process_step_id" :type :text :camel "activityId"}
             :job-id {:expr "i.job_id" :type :uuid}
+            :cause-id {:expr "i.cause_incident_id" :type :uuid
+                       :camel "causeIncidentId"}
+            :root-cause-id {:expr "i.root_incident_id" :type :uuid
+                            :camel "rootCauseIncidentId"}
             :job-definition-id {:expr "j.job_definition_id" :type :uuid :join "j"}
             :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
             :definition-version {:expr "d.version" :type :int :join "d"}
@@ -401,8 +405,8 @@
             "executionId" {:column :step-id :op :eq}
             "activityId" {:column :process-step-id :op :eq}
             "failedActivityId" {:column :process-step-id :op :eq}
-            "causeIncidentId" {:column :incident-id :op :eq}
-            "rootCauseIncidentId" {:column :incident-id :op :eq}
+            "causeIncidentId" {:column :cause-id :op :eq}
+            "rootCauseIncidentId" {:column :root-cause-id :op :eq}
             "configuration" {:column :configuration :op :eq}
             "jobDefinitionIdIn" {:column :job-definition-id :op :in}
             "incidentTimestampBefore" {:column :created-at :op :lt}
@@ -417,8 +421,8 @@
           "activityId" :process-step-id
           "processInstanceId" :run-id
           "processDefinitionId" :definition-id
-          "causeIncidentId" :incident-id
-          "rootCauseIncidentId" :incident-id
+          "causeIncidentId" :cause-id
+          "rootCauseIncidentId" :root-cause-id
           "configuration" :configuration
           "tenantId" :incident-id}
   :order [[:created-at :desc] [:incident-id :desc]]}

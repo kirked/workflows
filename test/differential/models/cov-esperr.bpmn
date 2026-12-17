@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covEsperr" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub">
+<startEvent id="ss" name="ss"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-a" name="c-a" attachedToRef="a"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="se" name="se"/>
+<sequenceFlow id="f-ss-a" sourceRef="ss" targetRef="a"/><sequenceFlow id="f-a-b" sourceRef="a" targetRef="b"/><sequenceFlow id="f-b-se" sourceRef="b" targetRef="se"/>
+<subProcess id="ev" name="ev" triggeredByEvent="true">
+<startEvent id="es" name="es"><errorEventDefinition errorRef="boom"/></startEvent>
+<serviceTask id="h1" name="h1" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-h1" name="c-h1" attachedToRef="h1"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-h1" name="undo-h1" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<endEvent id="ee" name="ee"><compensateEventDefinition/></endEvent>
+<sequenceFlow id="f-es-h1" sourceRef="es" targetRef="h1"/><sequenceFlow id="f-h1-ee" sourceRef="h1" targetRef="ee"/>
+<association id="as-h1" associationDirection="One" sourceRef="c-h1" targetRef="undo-h1"/></subProcess>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></subProcess>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="out" name="out"><compensateEventDefinition/></intermediateThrowEvent>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-w" sourceRef="sub" targetRef="w"/><sequenceFlow id="f-w-out" sourceRef="w" targetRef="out"/><sequenceFlow id="f-out-e" sourceRef="out" targetRef="e"/>
+</process>
+</definitions>

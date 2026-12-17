@@ -132,11 +132,31 @@ WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
 
 -- :name insert-incident :! :n
 INSERT INTO wf.incidents (incident_id, open, period, run_id, root_id, definition_id, step_id,
-                          process_step_id, job_id, type, configuration, message, status, created_at)
+                          process_step_id, job_id, type, configuration, message, status, created_at,
+                          cause_incident_id, root_incident_id)
 VALUES (:incident-id, true, :period, :run-id, :root-id, :definition-id, :step-id,
         COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
                  CAST(:process-step AS varchar)),
-        :job-id, :type, :configuration, :message, 'open', :created-at)
+        :job-id, :type, :configuration, :message, 'open', :created-at, :incident-id, :incident-id)
+
+-- :name insert-caller-incident :! :n
+INSERT INTO wf.incidents (incident_id, open, period, run_id, root_id, definition_id, step_id,
+                          process_step_id, type, status, created_at, cause_incident_id,
+                          root_incident_id)
+SELECT CAST(:incident-id AS uuid), true, i.period, s.run_id, i.root_id, r.definition_id, s.step_id,
+       s.process_step_id, i.type, 'open', i.created_at, i.incident_id, i.root_incident_id
+FROM wf.incidents i
+JOIN wf.steps s ON s.called_run_id = i.run_id
+JOIN wf.runs r ON r.run_id = s.run_id
+WHERE i.incident_id = :cause-incident-id
+
+-- :name close-caller-incidents :! :n
+UPDATE wf.incidents p SET open = false, ended_at = :ended-at,
+  status = COALESCE((SELECT r.status FROM wf.incidents r WHERE r.incident_id = p.root_incident_id),
+                    'deleted')
+WHERE p.root_id = :root-id AND p.open AND p.root_incident_id <> p.incident_id
+  AND NOT EXISTS (SELECT 1 FROM wf.incidents r
+                  WHERE r.incident_id = p.root_incident_id AND r.open)
 
 -- :name resolve-incident :! :n
 UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
@@ -144,11 +164,11 @@ WHERE incident_id = :incident-id AND open
 
 -- :name close-step-incidents :! :n
 UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
-WHERE step_id = :step-id AND open
+WHERE step_id = :step-id AND open AND root_incident_id = incident_id
 
 -- :name close-run-incidents :! :n
 UPDATE wf.incidents SET open = false, status = :status, ended_at = :ended-at
-WHERE run_id = :run-id AND open
+WHERE run_id = :run-id AND open AND root_incident_id = incident_id
 
 -- :name insert-job :! :n
 INSERT INTO wf.jobs (job_id, kind, definition_id, run_id, root_id, step_id, process_step_id, topic,
@@ -241,6 +261,15 @@ INSERT INTO wf.subscriptions (subscription_id, kind, name, definition_id, run_id
 VALUES (:subscription-id, :kind, :name, :definition-id, :run-id, :root-id, :step-id,
         (SELECT process_step_id FROM wf.steps WHERE step_id = :step-id), :created-at)
 
+-- :name insert-compensation-subscription :! :n
+INSERT INTO wf.subscriptions (subscription_id, kind, definition_id, run_id, root_id,
+                              process_step_id, created_at)
+VALUES (:subscription-id, 'compensation', :definition-id, :run-id, :root-id, :process-step-id,
+        :created-at)
+
+-- :name delete-subscription :! :n
+DELETE FROM wf.subscriptions WHERE subscription_id = :subscription-id
+
 -- :name insert-start-subscription :! :n
 INSERT INTO wf.subscriptions (subscription_id, kind, name, definition_id, process_step_id, created_at)
 VALUES (:subscription-id, :kind, :name, :definition-id, :process-step-id, :created-at)
@@ -276,7 +305,9 @@ DELETE FROM wf.steps WHERE run_id = :run-id
 DELETE FROM wf.variables WHERE run_id = :run-id
 
 -- :name delete-run-incidents :! :n
-DELETE FROM wf.incidents WHERE run_id = :run-id
+DELETE FROM wf.incidents
+WHERE (run_id = :run-id AND root_incident_id = incident_id)
+   OR root_incident_id IN (SELECT incident_id FROM wf.incidents WHERE run_id = :run-id)
 
 -- :name delete-run-decisions :! :n
 DELETE FROM wf.decisions WHERE run_id = :run-id

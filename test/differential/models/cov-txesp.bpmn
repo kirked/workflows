@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><escalation id="esc1" name="e1" escalationCode="e1"/><error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covTxesp" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<transaction id="tx" name="tx">
+<startEvent id="ts" name="ts"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-a" name="c-a" attachedToRef="a"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cov"/>
+<exclusiveGateway id="x" name="x" default="f-x-te"/>
+<endEvent id="te" name="te"/>
+<endEvent id="tno" name="tno"><cancelEventDefinition/></endEvent>
+<sequenceFlow id="f-ts-a" sourceRef="ts" targetRef="a"/><sequenceFlow id="f-a-b" sourceRef="a" targetRef="b"/><sequenceFlow id="f-b-x" sourceRef="b" targetRef="x"/><sequenceFlow id="f-x-te" sourceRef="x" targetRef="te"/>
+<sequenceFlow id="f-x-tno" sourceRef="x" targetRef="tno"><conditionExpression xsi:type="tFormalExpression">${no == true}</conditionExpression></sequenceFlow><subProcess id="mi" name="mi" triggeredByEvent="true">
+<startEvent id="ms" name="ms" isInterrupting="true"><messageEventDefinition messageRef="m1"/></startEvent>
+<serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-m" name="c-m" attachedToRef="m"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-m" name="undo-m" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<endEvent id="mok" name="mok"/>
+<sequenceFlow id="f-ms-m" sourceRef="ms" targetRef="m"/><sequenceFlow id="f-m-mok" sourceRef="m" targetRef="mok"/>
+<association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="undo-m"/></subProcess>
+<subProcess id="er" name="er" triggeredByEvent="true">
+<startEvent id="es" name="es"><errorEventDefinition errorRef="boom"/></startEvent>
+<serviceTask id="h" name="h" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="hth" name="hth"><compensateEventDefinition/></endEvent>
+<sequenceFlow id="f-es-h" sourceRef="es" targetRef="h"/><sequenceFlow id="f-h-hth" sourceRef="h" targetRef="hth"/>
+</subProcess>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></transaction>
+<boundaryEvent id="tc" name="tc" attachedToRef="tx"><cancelEventDefinition/></boundaryEvent>
+<boundaryEvent id="be" name="be" attachedToRef="tx"><errorEventDefinition errorRef="boom"/></boundaryEvent>
+<boundaryEvent id="xs" name="xs" attachedToRef="tx" cancelActivity="false"><escalationEventDefinition escalationRef="esc1"/></boundaryEvent>
+<serviceTask id="cx" name="cx" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="ex" name="ex" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="nx" name="nx" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="done" name="done" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<intermediateThrowEvent id="th" name="th"><compensateEventDefinition/></intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<sequenceFlow id="f-s-tx" sourceRef="s" targetRef="tx"/><sequenceFlow id="f-tx-done" sourceRef="tx" targetRef="done"/><sequenceFlow id="f-done-th" sourceRef="done" targetRef="th"/><sequenceFlow id="f-th-w" sourceRef="th" targetRef="w"/><sequenceFlow id="f-w-e" sourceRef="w" targetRef="e"/><sequenceFlow id="f-tc-cx" sourceRef="tc" targetRef="cx"/><sequenceFlow id="f-cx-th" sourceRef="cx" targetRef="th"/><sequenceFlow id="f-ex-th" sourceRef="ex" targetRef="th"/><sequenceFlow id="f-xs-nx" sourceRef="xs" targetRef="nx"/><sequenceFlow id="f-be-ex" sourceRef="be" targetRef="ex"/>
+</process>
+</definitions>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="esCond" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-a" sourceRef="ss" targetRef="a"/>
+  <sequenceFlow id="a-b" sourceRef="a" targetRef="b"/>
+  <sequenceFlow id="b-se" sourceRef="b" targetRef="se"/>
+  <boundaryEvent id="bn" attachedToRef="a" cancelActivity="false"><conditionalEventDefinition><condition>${x > 1}</condition></conditionalEventDefinition></boundaryEvent>
+  <serviceTask id="tn" name="tn" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <sequenceFlow id="bn-tn" sourceRef="bn" targetRef="tn"/>
+  <boundaryEvent id="bi" attachedToRef="a"><conditionalEventDefinition><condition>${x > 5}</condition></conditionalEventDefinition></boundaryEvent>
+  <serviceTask id="ti" name="ti" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <sequenceFlow id="bi-ti" sourceRef="bi" targetRef="ti"/>
+</subProcess>
+<intermediateCatchEvent id="w"><conditionalEventDefinition><condition>${z == 1}</condition></conditionalEventDefinition></intermediateCatchEvent>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-w" sourceRef="sub" targetRef="w"/>
+<sequenceFlow id="w-after" sourceRef="w" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<subProcess id="non" triggeredByEvent="true" >
+  <startEvent id="non-s" isInterrupting="false" ><conditionalEventDefinition><condition>${y == 1}</condition></conditionalEventDefinition></startEvent>
+  <serviceTask id="non-t" name="non-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="non-e"></endEvent>
+  <sequenceFlow id="non-s-non-t" sourceRef="non-s" targetRef="non-t"/>
+  <sequenceFlow id="non-t-non-e" sourceRef="non-t" targetRef="non-e"/>
+</subProcess>
+<subProcess id="int" triggeredByEvent="true" >
+  <startEvent id="int-s"><conditionalEventDefinition><condition>${y == 2}</condition></conditionalEventDefinition></startEvent>
+  <serviceTask id="int-t" name="int-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="int-e"></endEvent>
+  <sequenceFlow id="int-s-int-t" sourceRef="int-s" targetRef="int-t"/>
+  <sequenceFlow id="int-t-int-e" sourceRef="int-t" targetRef="int-e"/>
+</subProcess>
+</process>
+</definitions>

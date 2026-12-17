@@ -200,9 +200,21 @@
   (let [k (when-let [k (:kind event)] (get event-kind-types k))]
     (case type
       :start-event "startEvent"
-      :end-event (if (= :terminate (:kind event)) "terminateEndEvent" "noneEndEvent")
-      :intermediate-catch-event (str "intermediate" (or k "None") "Catch")
-      :intermediate-throw-event (str "intermediate" (or k "None") "Throw")
+      :end-event (case (:kind event)
+                   :terminate "terminateEndEvent"
+                   :compensation "compensationEndEvent"
+                   :cancel "cancelEndEvent"
+                   :error "errorEndEvent"
+                   :escalation "escalationEndEvent"
+                   :message "messageEndEvent"
+                   :signal "signalEndEvent"
+                   "noneEndEvent")
+      :intermediate-catch-event (case (:kind event)
+                                  :conditional "intermediateConditional"
+                                  :timer "intermediateTimer"
+                                  (str "intermediate" (or k "None") "Catch"))
+      :intermediate-throw-event (str "intermediate" (or k "None") "Throw"
+                                     (when-not (#{:signal :link} (:kind event)) "Event"))
       :boundary-event (str "boundary" (or k "None"))
       :sub-process "subProcess"
       :event-sub-process "subProcess"
@@ -212,14 +224,24 @@
 (defn activity-tree
   "Tree of an open run's steps, or nil when no such run. Nodes have :step-id, :process-step,
   :type, :name, :incidents [{:incident-id :process-step}] and :children; the root has :run-id,
-  :definition-id, :definition-text and :name. Boundary events are not activities."
+  :definition-id, :definition-text and :name. Armed boundary and event subprocess start events
+  are not activities."
   [svc run-id]
   (when-let [r (kebab (q svc :get-run {:run-id run-id}))]
     (let [m (model svc (:definition-id r))
           steps (mapv kebab (q svc :run-steps {:run-id run-id}))
           incidents (mapv kebab (q svc :run-incidents {:run-id run-id}))
           el (fn [s] (get-in m [:elements (:process-step-id s)]))
-          shown (remove #(= :boundary-event (:type (el %))) steps)
+          by-id (into {} (map (juxt :step-id identity)) steps)
+          armed? (fn [s]
+                   (let [{:keys [type scope]} (el s)]
+                     (or (= :boundary-event type)
+                         (= :event-based-gateway
+                            (:type (el (by-id (:parent-id s)))))
+                         (and (= :start-event type)
+                              (= :event-sub-process (get-in m [:elements scope :type]))
+                              (not= scope (:process-step-id (by-id (:parent-id s))))))))
+          shown (remove armed? steps)
           children (group-by :parent-id shown)
           node (fn node [s]
                  (let [e (el s)]

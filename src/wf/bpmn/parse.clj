@@ -216,6 +216,8 @@
 
 ;;; events
 
+(declare call-mapping)
+
 (def ^:private event-def-tags
   {"messageEventDefinition" :message "timerEventDefinition" :timer
    "signalEventDefinition" :signal "conditionalEventDefinition" :conditional
@@ -233,8 +235,11 @@
                    k ({"timeDuration" :duration "timeDate" :date "timeCycle" :cycle} (some-> t lname))]
                (cond-> {:kind :timer}
                  t (assoc k (lit-or-expr (text t)))))
-      :signal (let [r (attr d "signalRef")]
-                {:kind :signal :ref r :name (some-> (get-in defs [:signals r]) lit-or-expr)})
+      :signal (let [r (attr d "signalRef")
+                    in (not-empty (vec (map call-mapping (cext d "in"))))]
+                (when (bool (cattr d "async") false) (note! ctx :async-signal d "camunda:async"))
+                (cond-> {:kind :signal :ref r :name (some-> (get-in defs [:signals r]) lit-or-expr)}
+                  in (assoc :in in)))
       :conditional (cond-> {:kind :conditional
                             :condition (let [c (bkid d "condition")]
                                          (lang-expr (some-> c (attr "language")) (or (text c) "")))}
@@ -242,6 +247,7 @@
                      (cattr d "variableEvents") (assoc :variable-events (csv (cattr d "variableEvents"))))
       :error (let [r (attr d "errorRef")]
                (cond-> {:kind :error :ref r :code (get-in defs [:errors r])}
+                 (get-in defs [:error-messages r]) (assoc :message (get-in defs [:error-messages r]))
                  (cattr d "errorCodeVariable") (assoc :error-code-variable (cattr d "errorCodeVariable"))
                  (cattr d "errorMessageVariable") (assoc :error-message-variable
                                                          (cattr d "errorMessageVariable"))))
@@ -270,6 +276,10 @@
              :exclusive? (bool (cattr mi "exclusive") true)}
       (cattr mi "collection") (assoc :collection (lit-or-expr (cattr mi "collection")))
       (cattr mi "elementVariable") (assoc :element-variable (cattr mi "elementVariable"))
+      (text (bkid mi "loopDataInputRef"))
+      (assoc :collection (lit-or-expr (text (bkid mi "loopDataInputRef"))))
+      (bkid mi "inputDataItem") (assoc :element-variable (attr (bkid mi "inputDataItem") "name"))
+      (retry-cycle mi) (assoc :retry-cycle (retry-cycle mi))
       (bkid mi "loopCardinality") (assoc :cardinality (lit-or-expr (text (bkid mi "loopCardinality"))))
       (bkid mi "completionCondition")
       (assoc :completion-condition
@@ -324,7 +334,7 @@
 
 (def ^:private ignored
   #{"documentation" "extensionElements" "laneSet" "dataObject" "dataObjectReference"
-    "dataStoreReference" "textAnnotation" "association" "group" "auditing" "monitoring"
+    "dataStoreReference" "textAnnotation" "group" "auditing" "monitoring"
     "property" "resourceRole" "ioSpecification" "dataInputAssociation"
     "dataOutputAssociation" "incoming" "outgoing" "category" "categoryValue"
     "multiInstanceLoopCharacteristics" "standardLoopCharacteristics"})
@@ -379,7 +389,8 @@
   (let [id (or (attr n "id") (anon-id n))
         ce (bkid n "conditionExpression")
         lang (some-> ce (attr "language"))
-        el (listeners ctx n "executionListener")]
+        ;; a flow listener needs no event: it is always "take"
+        el (some->> (listeners ctx n "executionListener") (mapv #(assoc % :event "take")))]
     (when (and ce (not (#{:juel :feel} (lang-kw lang))))
       (note! ctx :non-feel-script n (str "condition language: " lang)))
     (swap! (:flows ctx) assoc id
@@ -456,6 +467,7 @@
   (let [local (lname n)]
     (cond
       (= "sequenceFlow" local) (parse-flow! ctx scope n)
+      (= "association" local) (swap! (:associations ctx) conj [(attr n "sourceRef") (attr n "targetRef")])
       (event-types local) (parse-event ctx scope n)
       (task-types local) (parse-task ctx scope n)
       (gateway-types local)
@@ -499,15 +511,27 @@
     (reduce (fn [els [fid f]] (-> els (add :out fid (:from f)) (add :in fid (:to f))))
             elements flows)))
 
+(defn- link-handlers
+  "A compensation boundary names its handler with an association."
+  [elements associations]
+  (reduce (fn [els [from to]]
+            (if (and (= :compensation (get-in els [from :event :kind]))
+                     (= :boundary-event (get-in els [from :type]))
+                     (contains? els to))
+              (assoc-in els [from :handler] to)
+              els))
+          elements associations))
+
 (defn- parse-process [defs outside p]
-  (let [ctx {:defs defs :elements (atom {}) :flows (atom (array-map)) :unsupported (atom [])}
+  (let [ctx {:defs defs :elements (atom {}) :flows (atom (array-map)) :unsupported (atom [])
+             :associations (atom [])}
         key (or (attr p "id") "_process")
         el (listeners ctx p "executionListener")]
     (parse-scope! ctx key p)
     (let [flows @(:flows ctx)]
       (cond-> {:model/key key
                :model/executable? (bool (attr p "isExecutable") false)
-               :elements (link-flows @(:elements ctx) flows)
+               :elements (link-handlers (link-flows @(:elements ctx) flows) @(:associations ctx))
                :flows flows
                :unsupported (vec (concat @(:unsupported ctx) (zeebe-scan p key) outside))}
         (attr p "name") (assoc :model/name (attr p "name"))

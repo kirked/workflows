@@ -153,7 +153,7 @@
   "A job whose step fails to evaluate rolls back and is retried, rather than leaving a token."
   [result]
   (when-let [e (first (filter #(and (= :incident/raised (:type %)) (= :expression (:kind (:data %))))
-                              (:events result)))]
+                              (concat (:events result) (:called-events result))))]
     (throw (ex-info (str (:message (:data e))) {:type :job/expression}))))
 
 (defn- fire-run-job! [{:keys [command] :as ex} j opts]
@@ -173,6 +173,13 @@
                ;; the transaction has rolled back; run the handler without one, then record
                (run (assoc-in invoked at (f)))
                (throw e)))))))
+
+(defn- retry-cycle
+  "The evaluated cycle of a start event, or nil."
+  [{:keys [load-model]} tx {:keys [definition-id process-step]} t]
+  (try (when-let [x (get-in (load-model tx definition-id) [:elements process-step :retry-cycle])]
+         (str (expr/evaluate x {:vars {} :now t})))
+       (catch clojure.lang.ExceptionInfo _ nil)))
 
 (defn- fire-start-job!
   "Starts a run from a timer start event, consuming the job and arming the next cycle."
@@ -203,7 +210,7 @@
                          (ev/decided :job/completed {:job-id job-id} job-id))
              due (conj (ev/decided :job/created
                                    (cond-> {:job-id id :process-step (:process-step j) :kind :timer
-                                            :due due :retries timer/default-retries
+                                            :due due :retries (timer/initial-retries (retry-cycle command tx j t))
                                             :priority (or (:priority o) (:priority j))
                                             :exclusive (:exclusive? j)}
                                      (:suspended o) (assoc :suspended true)
@@ -217,13 +224,6 @@
     (.printStackTrace t (PrintWriter. w true))
     (let [s (str w)]
       (subs s 0 (min 16000 (count s))))))
-
-(defn- retry-cycle
-  "The evaluated cycle of a start event, or nil."
-  [{:keys [load-model]} tx {:keys [definition-id process-step]} t]
-  (try (when-let [x (get-in (load-model tx definition-id) [:elements process-step :retry-cycle])]
-         (str (expr/evaluate x {:vars {} :now t})))
-       (catch clojure.lang.ExceptionInfo _ nil)))
 
 (defn- record-start-failure! [{:keys [command owner]} {:keys [job-id definition-id]} message details]
   (in-tx

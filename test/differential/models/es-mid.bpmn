@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="esCaller3Mid" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<callActivity id="call" calledElement="esChild"><extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements></callActivity>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-call" sourceRef="s" targetRef="call"/>
+<sequenceFlow id="call-e" sourceRef="call" targetRef="e"/>
+</process>
+</definitions>

@@ -72,8 +72,11 @@
   (assoc (select-keys r [:id :processInstanceId :executionId :incidentTimestamp :incidentType
                          :activityId :configuration :jobDefinitionId :incidentMessage :annotation])
          :processDefinitionId (definition-text r)
-         :failedActivityId (:activityId r)
-         :causeIncidentId id :rootCauseIncidentId id
+         ;; Camunda leaves it unset for an external task's own incident
+         :failedActivityId (when-not (and (= "failedExternalTask" (:incidentType r))
+                                          (= id (:causeIncidentId r)))
+                             (:activityId r))
+         :causeIncidentId (:causeIncidentId r) :rootCauseIncidentId (:rootCauseIncidentId r)
          :tenantId nil))
 
 ;;; Lists

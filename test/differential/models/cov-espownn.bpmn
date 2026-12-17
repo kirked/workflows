@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/>
+<process id="covEspownn" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-a" name="c-a" attachedToRef="a"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="out" name="out"><compensateEventDefinition/></intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-a" sourceRef="s" targetRef="a"/><sequenceFlow id="f-a-b" sourceRef="a" targetRef="b"/><sequenceFlow id="f-b-out" sourceRef="b" targetRef="out"/><sequenceFlow id="f-out-w" sourceRef="out" targetRef="w"/><sequenceFlow id="f-w-e" sourceRef="w" targetRef="e"/>
+<subProcess id="ev" name="ev" triggeredByEvent="true">
+<startEvent id="es" name="es" isInterrupting="false"><messageEventDefinition messageRef="m1"/></startEvent>
+<serviceTask id="h1" name="h1" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-h1" name="c-h1" attachedToRef="h1"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-h1" name="undo-h1" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<serviceTask id="h2" name="h2" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-h2" name="c-h2" attachedToRef="h2"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-h2" name="undo-h2" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<intermediateThrowEvent id="th" name="th"><compensateEventDefinition/></intermediateThrowEvent>
+<serviceTask id="h3" name="h3" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="ee" name="ee"/>
+<sequenceFlow id="f-es-h1" sourceRef="es" targetRef="h1"/><sequenceFlow id="f-h1-h2" sourceRef="h1" targetRef="h2"/><sequenceFlow id="f-h2-th" sourceRef="h2" targetRef="th"/><sequenceFlow id="f-th-h3" sourceRef="th" targetRef="h3"/><sequenceFlow id="f-h3-ee" sourceRef="h3" targetRef="ee"/>
+<association id="as-h1" associationDirection="One" sourceRef="c-h1" targetRef="undo-h1"/><association id="as-h2" associationDirection="One" sourceRef="c-h2" targetRef="undo-h2"/></subProcess>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></process>
+</definitions>

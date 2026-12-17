@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpDeep" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-t" sourceRef="tx" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<transaction id="tx" >
+<startEvent id="is">
+</startEvent>
+<callActivity id="call" calledElement="cpChild">
+<multiInstanceLoopCharacteristics isSequential="false">
+<loopCardinality>2</loopCardinality>
+</multiInstanceLoopCharacteristics>
+</callActivity>
+<boundaryEvent id="c-call" attachedToRef="call">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-call" name="undo-call" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<endEvent id="ie">
+</endEvent>
+<sequenceFlow id="is-call" sourceRef="is" targetRef="call"/>
+<sequenceFlow id="call-ie" sourceRef="call" targetRef="ie"/>
+<association id="as-call" associationDirection="One" sourceRef="c-call" targetRef="undo-call"/>
+</transaction>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask></process>
+</definitions>

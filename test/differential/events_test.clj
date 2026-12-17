@@ -34,6 +34,6 @@
             target (start-target)]
         (try
           (doseq [[id d] (h/run (h/read-scenarios (io/file "test/differential/events.edn"))
-                                (:url camunda) (:url target))]
+                                (:url camunda) target)]
             (testing (name id) (is (nil? d) (pr-str d))))
           (finally ((:stop target)) ((:stop camunda))))))))

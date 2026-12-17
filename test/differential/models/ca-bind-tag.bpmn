@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <process id="caTag" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="call" name="call" calledElement="caVer" camunda:calledElementBinding="versionTag" camunda:calledElementVersionTag="${tag}">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <endEvent id="e"/>
+    <sequenceFlow id="s-call" sourceRef="s" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="call-e" sourceRef="call" targetRef="e"></sequenceFlow>
+  </process>
+</definitions>

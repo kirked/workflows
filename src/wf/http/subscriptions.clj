@@ -54,13 +54,15 @@
     (cond-> f
       (= "conditional" (get f "eventType")) (assoc "eventType" "condition")
       (= "condition" (get f "eventType")) (assoc "eventType" "")
+      (= "compensate" (get f "eventType")) (assoc "eventType" "compensation")
+      (= "compensation" (get f "eventType")) (assoc "eventType" "")
       ;; no subscription has a tenant, so this asks for all of them
       (= "true" (get qp "includeEventSubscriptionsWithoutTenantId")) (dissoc "tenantIdIn"))))
 
 (defn- dto [r]
   (-> (select-keys r [:id :eventType :eventName :executionId :processInstanceId :activityId
                       :createdDate :tenantId])
-      (update :eventType #(if (= "condition" %) "conditional" %))))
+      (update :eventType #(case % "condition" "conditional" "compensation" "compensate" %))))
 
 (defn- ok [body] {:status 200 :headers {"Cache-Control" "no-cache"} :body body})
 

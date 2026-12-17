@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="diff">
+<process id="caRetriesTimer" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"><extensionElements><camunda:failedJobRetryTimeCycle>R7/PT1M</camunda:failedJobRetryTimeCycle></extensionElements><timerEventDefinition><timeDate>2099-01-01T00:00:00Z</timeDate></timerEventDefinition></startEvent>
+<endEvent id="e"/>
+<sequenceFlow id="q" sourceRef="s" targetRef="e"/>
+</process></definitions>

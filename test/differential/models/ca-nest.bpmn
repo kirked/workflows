@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caNest" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="mid" name="mid" calledElement="caMid">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <endEvent id="e"/>
+    <sequenceFlow id="s-mid" sourceRef="s" targetRef="mid"></sequenceFlow>
+    <sequenceFlow id="mid-e" sourceRef="mid" targetRef="e"></sequenceFlow>
+    <boundaryEvent id="onError" attachedToRef="mid"><errorEventDefinition errorRef="Boom" camunda:errorCodeVariable="code"/></boundaryEvent>
+    <serviceTask id="caught" name="caught" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e2"/>
+    <sequenceFlow id="onError-caught" sourceRef="onError" targetRef="caught"></sequenceFlow>
+    <sequenceFlow id="caught-e2" sourceRef="caught" targetRef="e2"></sequenceFlow>
+  </process>
+  <process id="caMid" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="ms"/>
+    <callActivity id="inner" name="call" calledElement="caChild">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <endEvent id="me"/>
+    <sequenceFlow id="ms-inner" sourceRef="ms" targetRef="inner"></sequenceFlow>
+    <sequenceFlow id="inner-me" sourceRef="inner" targetRef="me"></sequenceFlow>
+  </process>
+</definitions>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<message id="m-non" name="m-non"/>
+<error id="boom" errorCode="boom" name="boom" camunda:errorMessage="boom happened"/>
+<process id="esMiSub" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" ><multiInstanceLoopCharacteristics><loopCardinality>2</loopCardinality></multiInstanceLoopCharacteristics>
+  <startEvent id="ss"></startEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-a" sourceRef="ss" targetRef="a"/>
+  <sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+  <subProcess id="non" triggeredByEvent="true" >
+  <startEvent id="non-s" isInterrupting="false" ><messageEventDefinition messageRef="m-non"/></startEvent>
+  <serviceTask id="non-t" name="non-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="non-e"></endEvent>
+  <sequenceFlow id="non-s-non-t" sourceRef="non-s" targetRef="non-t"/>
+  <sequenceFlow id="non-t-non-e" sourceRef="non-t" targetRef="non-e"/>
+</subProcess>
+  <subProcess id="er" triggeredByEvent="true" >
+  <startEvent id="er-s"><errorEventDefinition errorRef="boom"/></startEvent>
+  <serviceTask id="er-t" name="er-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="er-e"></endEvent>
+  <sequenceFlow id="er-s-er-t" sourceRef="er-s" targetRef="er-t"/>
+  <sequenceFlow id="er-t-er-e" sourceRef="er-t" targetRef="er-e"/>
+</subProcess>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+</process>
+</definitions>

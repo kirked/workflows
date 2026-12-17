@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpMitx" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-t" sourceRef="sub" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<subProcess id="sub" >
+<multiInstanceLoopCharacteristics isSequential="false">
+<loopCardinality>2</loopCardinality>
+</multiInstanceLoopCharacteristics>
+<startEvent id="is">
+</startEvent>
+<transaction id="tx" >
+<startEvent id="ts">
+</startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="te">
+</endEvent>
+<sequenceFlow id="ts-a" sourceRef="ts" targetRef="a"/>
+<sequenceFlow id="a-te" sourceRef="a" targetRef="te"/>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/>
+</transaction>
+<boundaryEvent id="cb" attachedToRef="tx" >
+<cancelEventDefinition/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ie">
+</endEvent>
+<sequenceFlow id="is-tx" sourceRef="is" targetRef="tx"/>
+<sequenceFlow id="tx-ie" sourceRef="tx" targetRef="ie"/>
+<sequenceFlow id="cb-bad" sourceRef="cb" targetRef="bad"/>
+<sequenceFlow id="bad-ie" sourceRef="bad" targetRef="ie"/>
+</subProcess>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask></process>
+</definitions>

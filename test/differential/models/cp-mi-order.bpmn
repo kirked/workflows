@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpMiOrder" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-m" sourceRef="s" targetRef="m"/>
+<sequenceFlow id="m-t" sourceRef="m" targetRef="t"/>
+<sequenceFlow id="t-w" sourceRef="t" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<serviceTask id="m" name="m" camunda:type="external" camunda:topic="diff-cp" >
+<multiInstanceLoopCharacteristics isSequential="false">
+<loopCardinality>3</loopCardinality>
+</multiInstanceLoopCharacteristics>
+</serviceTask>
+<boundaryEvent id="c-m" attachedToRef="m">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-m" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "m,"</script>
+</scriptTask><intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask><association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="undo-m"/></process>
+</definitions>

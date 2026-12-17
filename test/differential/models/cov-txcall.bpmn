@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<escalation id="esc1" name="e1" escalationCode="e1"/><escalation id="esc2" name="e2" escalationCode="e2"/><error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covTxcall" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<transaction id="tx" name="tx">
+<startEvent id="ts" name="ts"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-p" name="c-p" attachedToRef="p"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-p" name="undo-p" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<callActivity id="cm" name="cm" calledElement="covMid"><extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements><multiInstanceLoopCharacteristics isSequential="false"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics></callActivity>
+<endEvent id="te" name="te"/>
+<sequenceFlow id="f-ts-p" sourceRef="ts" targetRef="p"/><sequenceFlow id="f-p-cm" sourceRef="p" targetRef="cm"/><sequenceFlow id="f-cm-te" sourceRef="cm" targetRef="te"/>
+<boundaryEvent id="x1" name="x1" attachedToRef="cm" cancelActivity="false"><escalationEventDefinition escalationRef="esc1"/></boundaryEvent>
+<serviceTask id="t1" name="t1" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e1" name="e1"/>
+<sequenceFlow id="f-x1-t1" sourceRef="x1" targetRef="t1"/><sequenceFlow id="f-t1-e1" sourceRef="t1" targetRef="e1"/>
+<association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/></transaction>
+<boundaryEvent id="x2" name="x2" attachedToRef="tx"><escalationEventDefinition escalationRef="esc2"/></boundaryEvent>
+<serviceTask id="t2" name="t2" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="x3" name="x3" attachedToRef="tx"><errorEventDefinition errorRef="boom"/></boundaryEvent>
+<serviceTask id="t3" name="t3" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="ok" name="ok" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<intermediateThrowEvent id="th" name="th"><compensateEventDefinition/></intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<sequenceFlow id="f-s-tx" sourceRef="s" targetRef="tx"/><sequenceFlow id="f-tx-ok" sourceRef="tx" targetRef="ok"/><sequenceFlow id="f-ok-e" sourceRef="ok" targetRef="e"/><sequenceFlow id="f-x2-t2" sourceRef="x2" targetRef="t2"/><sequenceFlow id="f-t2-th" sourceRef="t2" targetRef="th"/><sequenceFlow id="f-x3-t3" sourceRef="x3" targetRef="t3"/><sequenceFlow id="f-t3-th" sourceRef="t3" targetRef="th"/><sequenceFlow id="f-th-w" sourceRef="th" targetRef="w"/><sequenceFlow id="f-w-e" sourceRef="w" targetRef="e"/>
+</process>
+</definitions>

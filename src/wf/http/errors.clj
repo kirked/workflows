@@ -47,6 +47,8 @@
     (cond
       status                          (error-response status type (ex-message ex) (or code 0))
       (= t :authz/denied)             (denied ex)
+      ;; a called run's end reaching a suspended caller
+      (= t :engine/suspended)         (error-response 400 "RestException" (ex-message ex) 0)
       (= t ::coercion/request-coercion) (invalid-request ex)
       :else                           (unexpected ex))))
 

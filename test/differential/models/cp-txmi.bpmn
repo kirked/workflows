@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpTxmi" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-good" sourceRef="tx" targetRef="good"/>
+<sequenceFlow id="good-e" sourceRef="good" targetRef="e"/>
+<serviceTask id="good" name="good" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="cb" attachedToRef="tx" >
+<cancelEventDefinition/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="cb-bad" sourceRef="cb" targetRef="bad"/>
+<sequenceFlow id="bad-e" sourceRef="bad" targetRef="e"/>
+<transaction id="tx" >
+<multiInstanceLoopCharacteristics isSequential="false">
+<loopCardinality>2</loopCardinality>
+</multiInstanceLoopCharacteristics>
+<startEvent id="is">
+</startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="c" name="c" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<exclusiveGateway id="g" default="g-ok"/>
+<endEvent id="ok">
+</endEvent>
+<endEvent id="no">
+<cancelEventDefinition/>
+</endEvent>
+<sequenceFlow id="is-a" sourceRef="is" targetRef="a"/>
+<sequenceFlow id="a-c" sourceRef="a" targetRef="c"/>
+<sequenceFlow id="c-g" sourceRef="c" targetRef="g"/>
+<sequenceFlow id="g-ok" sourceRef="g" targetRef="ok"/>
+<sequenceFlow id="g-no" sourceRef="g" targetRef="no">
+<conditionExpression>${no}</conditionExpression>
+</sequenceFlow>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/>
+</transaction></process>
+</definitions>

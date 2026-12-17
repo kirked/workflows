@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="esLink" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<parallelGateway id="g"></parallelGateway>
+<intermediateThrowEvent id="l1"><linkEventDefinition name="A"/></intermediateThrowEvent>
+<intermediateThrowEvent id="l2"><linkEventDefinition name="A"/></intermediateThrowEvent>
+<intermediateCatchEvent id="c"><linkEventDefinition name="A"/></intermediateCatchEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-g" sourceRef="s" targetRef="g"/>
+<sequenceFlow id="g-l1" sourceRef="g" targetRef="l1"/>
+<sequenceFlow id="g-l2" sourceRef="g" targetRef="l2"/>
+<sequenceFlow id="c-a" sourceRef="c" targetRef="a"/>
+<sequenceFlow id="a-e" sourceRef="a" targetRef="e"/>
+</process>
+</definitions>

@@ -17,7 +17,7 @@
    :service-task :send-task :receive-task :user-task :business-rule-task :manual-task :task
    :script-task :call-activity
    :exclusive-gateway :parallel-gateway :inclusive-gateway :event-based-gateway :complex-gateway
-   :sub-process :event-sub-process :transaction])
+   :sub-process :event-sub-process :transaction :multi-instance-body])
 
 (def event-kinds
   [:none :message :timer :signal :conditional :error :escalation :compensation :cancel
@@ -37,6 +37,7 @@
    [:code {:optional true} [:maybe :string]]
    [:error-message-variable {:optional true} :string]
    [:activity-ref {:optional true} :string]
+   [:in {:optional true} [:vector :map]]
    [:wait-for-completion? {:optional true} :boolean]
    [:defs {:optional true} [:vector [:ref ::event]]]])
 
@@ -86,6 +87,8 @@
    [:attached-to {:optional true} :string]
    [:interrupting? {:optional true} :boolean]
    [:compensation? {:optional true} :boolean]
+   ;; compensation boundary: the associated activity
+   [:handler {:optional true} :string]
    [:triggered-by-event? {:optional true} :boolean]
    [:multi-instance {:optional true} :map]
    [:form {:optional true} :map]
@@ -107,7 +110,7 @@
 
 (def Unsupported
   [:map
-   [:kind [:enum :non-feel-script :complex-gateway :cmmn-call :zeebe-extension
+   [:kind [:enum :non-feel-script :complex-gateway :cmmn-call :async-signal :zeebe-extension
            :ad-hoc-sub-process :standard-loop :unknown-element :unsupported-listener-script]]
    [:id {:optional true} [:maybe :string]]
    [:detail {:optional true} :string]

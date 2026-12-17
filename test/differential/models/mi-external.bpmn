@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+  <bpmn:error id="E" errorCode="boom"/>
+  <bpmn:message id="M" name="diff-mi-note"/>
+  <bpmn:process id="diff-mi-external" isExecutable="true" camunda:historyTimeToLive="1">
+    <bpmn:startEvent id="s"/>
+    <bpmn:serviceTask id="mi" camunda:type="external" camunda:topic="diff-mi"><bpmn:multiInstanceLoopCharacteristics isSequential="false" camunda:collection="items" camunda:elementVariable="item" ></bpmn:multiInstanceLoopCharacteristics></bpmn:serviceTask>
+    <bpmn:boundaryEvent id="err" attachedToRef="mi"><bpmn:errorEventDefinition errorRef="E"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="msg" attachedToRef="mi" cancelActivity="false"><bpmn:messageEventDefinition messageRef="M"/></bpmn:boundaryEvent>
+    <bpmn:serviceTask id="after" camunda:type="external" camunda:topic="diff-mi"/><bpmn:serviceTask id="failed" camunda:type="external" camunda:topic="diff-mi"/><bpmn:serviceTask id="noted" camunda:type="external" camunda:topic="diff-mi"/><bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="mi"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="mi" targetRef="after"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${nrOfCompletedInstances == nrOfInstances}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="e"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="err" targetRef="failed"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="msg" targetRef="noted"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="failed" targetRef="e"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="noted" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

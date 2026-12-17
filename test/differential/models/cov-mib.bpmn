@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><signal id="sg1" name="cov-sg1"/><escalation id="esc1" name="e1" escalationCode="e1"/><message id="m2" name="cov-m2"/><error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covMib" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub"><multiInstanceLoopCharacteristics isSequential="false"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+<startEvent id="ss" name="ss"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="se" name="se"/>
+<sequenceFlow id="f-ss-a" sourceRef="ss" targetRef="a"/><sequenceFlow id="f-a-se" sourceRef="a" targetRef="se"/>
+</subProcess>
+<boundaryEvent id="bi" name="bi" attachedToRef="sub"><messageEventDefinition messageRef="m1"/></boundaryEvent>
+<boundaryEvent id="bn" name="bn" attachedToRef="sub" cancelActivity="false"><messageEventDefinition messageRef="m2"/></boundaryEvent>
+<boundaryEvent id="be" name="be" attachedToRef="sub"><errorEventDefinition errorRef="boom"/></boundaryEvent>
+<boundaryEvent id="bc" name="bc" attachedToRef="sub" cancelActivity="false"><conditionalEventDefinition><condition xsi:type="tFormalExpression">${x == 1}</condition></conditionalEventDefinition></boundaryEvent>
+<boundaryEvent id="bt" name="bt" attachedToRef="sub" cancelActivity="false"><timerEventDefinition><timeDuration>PT5H</timeDuration></timerEventDefinition></boundaryEvent>
+<boundaryEvent id="bs" name="bs" attachedToRef="sub"><signalEventDefinition signalRef="sg1"/></boundaryEvent>
+<boundaryEvent id="bx" name="bx" attachedToRef="sub" cancelActivity="false"><escalationEventDefinition escalationRef="esc1"/></boundaryEvent>
+<serviceTask id="ok" name="ok" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-ok" name="e-ok"/>
+<serviceTask id="ti" name="ti" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-ti" name="e-ti"/>
+<serviceTask id="tn" name="tn" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-tn" name="e-tn"/>
+<serviceTask id="te" name="te" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-te" name="e-te"/>
+<serviceTask id="tc" name="tc" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-tc" name="e-tc"/>
+<serviceTask id="tt" name="tt" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-tt" name="e-tt"/>
+<serviceTask id="ts" name="ts" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-ts" name="e-ts"/>
+<serviceTask id="tx" name="tx" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e-tx" name="e-tx"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-ok" sourceRef="sub" targetRef="ok"/><sequenceFlow id="f-ok-e-ok" sourceRef="ok" targetRef="e-ok"/><sequenceFlow id="f-bi-ti" sourceRef="bi" targetRef="ti"/><sequenceFlow id="f-ti-e-ti" sourceRef="ti" targetRef="e-ti"/><sequenceFlow id="f-bn-tn" sourceRef="bn" targetRef="tn"/><sequenceFlow id="f-tn-e-tn" sourceRef="tn" targetRef="e-tn"/><sequenceFlow id="f-be-te" sourceRef="be" targetRef="te"/><sequenceFlow id="f-te-e-te" sourceRef="te" targetRef="e-te"/><sequenceFlow id="f-bc-tc" sourceRef="bc" targetRef="tc"/><sequenceFlow id="f-tc-e-tc" sourceRef="tc" targetRef="e-tc"/><sequenceFlow id="f-bt-tt" sourceRef="bt" targetRef="tt"/><sequenceFlow id="f-tt-e-tt" sourceRef="tt" targetRef="e-tt"/><sequenceFlow id="f-bs-ts" sourceRef="bs" targetRef="ts"/><sequenceFlow id="f-ts-e-ts" sourceRef="ts" targetRef="e-ts"/><sequenceFlow id="f-bx-tx" sourceRef="bx" targetRef="tx"/><sequenceFlow id="f-tx-e-tx" sourceRef="tx" targetRef="e-tx"/>
+</process>
+</definitions>

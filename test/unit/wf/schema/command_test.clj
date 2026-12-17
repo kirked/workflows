@@ -9,7 +9,7 @@
   (:import (java.time Instant)))
 
 (deftest commands
-  (is (= 22 (count c/types)))
+  (is (= 26 (count c/types)))
   (let [step (id/uuid7)]
     (doseq [x [{:type :run/start :definition-id (id/uuid7)
                 :variables {"a" {:type :long :value 1}}}

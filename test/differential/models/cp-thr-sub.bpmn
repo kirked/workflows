@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpThrSub" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-a" sourceRef="s" targetRef="a"/>
+<sequenceFlow id="a-sub" sourceRef="a" targetRef="sub"/>
+<sequenceFlow id="sub-w" sourceRef="sub" targetRef="w"/>
+<sequenceFlow id="w-e" sourceRef="w" targetRef="e"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask><subProcess id="sub" >
+<startEvent id="is">
+</startEvent>
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<serviceTask id="x" name="x" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ie">
+</endEvent>
+<sequenceFlow id="is-b" sourceRef="is" targetRef="b"/>
+<sequenceFlow id="b-t" sourceRef="b" targetRef="t"/>
+<sequenceFlow id="t-x" sourceRef="t" targetRef="x"/>
+<sequenceFlow id="x-ie" sourceRef="x" targetRef="ie"/>
+<boundaryEvent id="c-b" attachedToRef="b">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-b" name="undo-b" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-b" associationDirection="One" sourceRef="c-b" targetRef="undo-b"/>
+</subProcess>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask><association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></process>
+</definitions>

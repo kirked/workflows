@@ -2,7 +2,8 @@
   "Job definitions follow from the model: one per step and kind of job. Ids are derived, so
   events and projections agree on them without storing a mapping."
   (:require [next.jdbc :as jdbc]
-            [next.jdbc.result-set :as rs])
+            [next.jdbc.result-set :as rs]
+            [wf.bpmn.multi-instance :as mi])
   (:import (java.util UUID)))
 
 (defn id
@@ -24,12 +25,13 @@
   (str (peek x)))
 
 (defn- timer
-  [{:keys [type event]} scope-start?]
+  [{:keys [type event]} scope-start? event-start?]
   (let [[k x] (some (fn [k] (when-let [x (get event k)] [k x])) [:duration :date :cycle])]
     (when k
       {:variant "timer"
        :type (case type
-               :start-event (when scope-start? "timer-start-event")
+               :start-event (cond scope-start? "timer-start-event"
+                                  event-start? "timer-start-event-subprocess")
                :boundary-event "timer-transition"
                "timer-intermediate-transition")
        :configuration (str (.toUpperCase (name k)) ": " (expr-text x))})))
@@ -47,13 +49,15 @@
 
 (defn of-model
   "[{:process-step :variant :type :configuration}] of a parsed process."
-  [{k :model/key :keys [elements]}]
-  (vec (for [e (sort-by :loc (vals elements))
-             d (cond->> (async e)
-                 (= :timer (get-in e [:event :kind]))
-                 (cons (timer e (= k (:scope e)))))
-             :when (:type d)]
-         (assoc d :process-step (:id e)))))
+  [model]
+  (let [{k :model/key :keys [elements]} (mi/expand model)]
+    (vec (for [e (sort-by (juxt :loc :id) (vals elements))
+               d (cond->> (async e)
+                   (= :timer (get-in e [:event :kind]))
+                   (cons (timer e (= k (:scope e))
+                                (= :event-sub-process (get-in elements [(:scope e) :type])))))
+               :when (:type d)]
+           (assoc d :process-step (:id e))))))
 
 (defn overrides
   "{job-definition-id {:suspended :priority}} of a definition's job definitions that have either."

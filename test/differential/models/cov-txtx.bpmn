@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+
+<process id="covTxtx" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<transaction id="outer" name="outer">
+<startEvent id="os" name="os"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-p" name="c-p" attachedToRef="p"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-p" name="undo-p" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<transaction id="inner" name="inner">
+<startEvent id="is" name="is"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-a" name="c-a" attachedToRef="a"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<serviceTask id="b" name="b" camunda:type="external" camunda:topic="diff-cov"/>
+<exclusiveGateway id="x" name="x" default="f-x-ok"/>
+<endEvent id="ok" name="ok"/>
+<endEvent id="no" name="no"><cancelEventDefinition/></endEvent>
+<sequenceFlow id="f-is-a" sourceRef="is" targetRef="a"/><sequenceFlow id="f-a-b" sourceRef="a" targetRef="b"/><sequenceFlow id="f-b-x" sourceRef="b" targetRef="x"/><sequenceFlow id="f-x-ok" sourceRef="x" targetRef="ok"/>
+<sequenceFlow id="f-x-no" sourceRef="x" targetRef="no"><conditionExpression xsi:type="tFormalExpression">${no == true}</conditionExpression></sequenceFlow><association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/></transaction>
+<boundaryEvent id="ic" name="ic" attachedToRef="inner"><cancelEventDefinition/></boundaryEvent>
+<serviceTask id="ih" name="ih" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="c-q" name="c-q" attachedToRef="q"><compensateEventDefinition/></boundaryEvent>
+<serviceTask id="undo-q" name="undo-q" camunda:type="external" camunda:topic="diff-cov" isForCompensation="true"/>
+
+<exclusiveGateway id="y" name="y" default="f-y-ok2"/>
+<endEvent id="ok2" name="ok2"/>
+<endEvent id="no2" name="no2"><cancelEventDefinition/></endEvent>
+<sequenceFlow id="f-os-p" sourceRef="os" targetRef="p"/><sequenceFlow id="f-p-inner" sourceRef="p" targetRef="inner"/><sequenceFlow id="f-inner-q" sourceRef="inner" targetRef="q"/><sequenceFlow id="f-q-y" sourceRef="q" targetRef="y"/><sequenceFlow id="f-ic-ih" sourceRef="ic" targetRef="ih"/><sequenceFlow id="f-ih-q" sourceRef="ih" targetRef="q"/><sequenceFlow id="f-y-ok2" sourceRef="y" targetRef="ok2"/>
+<sequenceFlow id="f-y-no2" sourceRef="y" targetRef="no2"><conditionExpression xsi:type="tFormalExpression">${no2 == true}</conditionExpression></sequenceFlow><association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/><association id="as-q" associationDirection="One" sourceRef="c-q" targetRef="undo-q"/></transaction>
+<boundaryEvent id="oc" name="oc" attachedToRef="outer"><cancelEventDefinition/></boundaryEvent>
+<serviceTask id="oh" name="oh" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="done" name="done" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<intermediateThrowEvent id="th" name="th"><compensateEventDefinition/></intermediateThrowEvent>
+<serviceTask id="w" name="w" camunda:type="external" camunda:topic="diff-cov"/>
+<sequenceFlow id="f-s-outer" sourceRef="s" targetRef="outer"/><sequenceFlow id="f-outer-done" sourceRef="outer" targetRef="done"/><sequenceFlow id="f-done-th" sourceRef="done" targetRef="th"/><sequenceFlow id="f-th-w" sourceRef="th" targetRef="w"/><sequenceFlow id="f-w-e" sourceRef="w" targetRef="e"/><sequenceFlow id="f-oc-oh" sourceRef="oc" targetRef="oh"/><sequenceFlow id="f-oh-th" sourceRef="oh" targetRef="th"/>
+</process>
+</definitions>

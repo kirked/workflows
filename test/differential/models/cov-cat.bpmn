@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><signal id="sg1" name="cov-sg1"/>
+<process id="covCat" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<intermediateCatchEvent id="tc" name="tc"><timerEventDefinition><timeDuration>PT10H</timeDuration></timerEventDefinition></intermediateCatchEvent>
+<intermediateThrowEvent id="tn" name="tn"/>
+<intermediateThrowEvent id="tm" name="tm"><messageEventDefinition camunda:expression="${1}" messageRef="m1"/></intermediateThrowEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="ts" name="ts"><signalEventDefinition signalRef="sg1"/></intermediateThrowEvent>
+<endEvent id="me" name="me"><messageEventDefinition camunda:expression="${1}" messageRef="m1"/></endEvent>
+<sequenceFlow id="f-s-tc" sourceRef="s" targetRef="tc"/><sequenceFlow id="f-tc-tn" sourceRef="tc" targetRef="tn"/><sequenceFlow id="f-tn-tm" sourceRef="tn" targetRef="tm"/><sequenceFlow id="f-tm-a" sourceRef="tm" targetRef="a"/><sequenceFlow id="f-a-ts" sourceRef="a" targetRef="ts"/><sequenceFlow id="f-ts-me" sourceRef="ts" targetRef="me"/>
+</process>
+</definitions>

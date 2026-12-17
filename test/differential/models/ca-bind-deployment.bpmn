@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caDeployment" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="call" name="call" calledElement="caVer" camunda:calledElementBinding="deployment">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <endEvent id="e"/>
+    <sequenceFlow id="s-call" sourceRef="s" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="call-e" sourceRef="call" targetRef="e"></sequenceFlow>
+  </process>
+  <process id="caVer" isExecutable="true" camunda:versionTag="dep" camunda:historyTimeToLive="1">
+    <startEvent id="cs"/>
+    <exclusiveGateway id="x" default="x-bundled"/>
+    <serviceTask id="bundled" name="bundled" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="ce"/>
+    <endEvent id="bad"><errorEventDefinition errorRef="Boom"/></endEvent>
+    <sequenceFlow id="cs-x" sourceRef="cs" targetRef="x"></sequenceFlow>
+    <sequenceFlow id="x-bad" sourceRef="x" targetRef="bad"><conditionExpression>${mode == 'error'}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="x-ce" sourceRef="x" targetRef="ce"><conditionExpression>${mode == 'none'}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="x-bundled" sourceRef="x" targetRef="bundled"></sequenceFlow>
+    <sequenceFlow id="bundled-ce" sourceRef="bundled" targetRef="ce"></sequenceFlow>
+  </process>
+</definitions>

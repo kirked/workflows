@@ -32,6 +32,7 @@
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
             [wf.service.identity :as identity]
+            [wf.bpmn.multi-instance :as mi]
             [wf.bpmn.parse :as bpmn]
             [wf.bpmn.validate :as validate]
             [wf.dmn.parse :as dmn]
@@ -266,7 +267,7 @@
                   (throw (failure :deploy/not-found "no such definition"
                                   {:definition-id definition-id})))
             key (:model_key r)]
-        (or (first (filter #(= key (:model/key %)) (bpmn/parse (:content r))))
+        (or (some-> (first (filter #(= key (:model/key %)) (bpmn/parse (:content r)))) mi/expand)
             (throw (failure :deploy/not-found "definition not in its resource"
                             {:definition-id definition-id})))))))
 
@@ -282,10 +283,11 @@
     (vec (for [e (sort-by :loc (vals (:elements m)))
                :let [k (get-in e [:event :kind])]
                :when (and (= :start-event (:type e)) (= (:model/key m) (:scope e))
-                          (#{:message :signal} k))
+                          (#{:message :signal :conditional} k))
                :let [n (some-> (get-in e [:event :name]) literal)]
-               :when n]
-           {:subscription-id (ids) :element-id (:id e) :kind k :name n}))))
+               :when (or n (= :conditional k))]
+           (cond-> {:subscription-id (ids) :element-id (:id e) :kind k}
+             n (assoc :name n))))))
 
 (defn- start-timers
   "Data of the :job/created events for the timer start events."
@@ -298,7 +300,9 @@
              (let [[k x] (some (fn [k] (when-let [x (get (:event e) k)] [k x])) [:duration :date :cycle])
                    {:keys [due repeat]} (timer/arm k (expr/evaluate x {:vars {} :now now}) now)]
                (cond-> {:job-id (ids) :process-step (:id e) :kind :timer :due due
-                        :retries timer/default-retries
+                        :retries (timer/initial-retries
+                                  (try (some-> (:retry-cycle e) (expr/evaluate {:vars {} :now now}) str)
+                                       (catch clojure.lang.ExceptionInfo _ nil)))
                         :exclusive (:exclusive? e true)}
                  repeat (assoc :repeat repeat)))
              (catch clojure.lang.ExceptionInfo ex
@@ -329,7 +333,7 @@
   (let [dropped (set (for [[d e] changes :when (= :definition/unsubscribed (:type e))] d))
         added (for [[d e] changes, s (get-in e [:data :subscriptions])] (assoc s :definition-id d))
         sq {:stmts (statements kind)}]
-    (doseq [[[_ k n] dups] (group-by (juxt :definition-id :kind :name) added)
+    (doseq [[[_ k n] dups] (group-by (juxt :definition-id :kind :name) (filter :name added))
             :when (next dups)]
       (duplicate! (:resource (q sq tx :definition-resource
                                 {:definition-id (:definition-id (first dups)) :period base-period}))

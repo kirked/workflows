@@ -245,6 +245,8 @@ The `http://camunda.org/schema/1.0/bpmn` extension namespace and the older `http
 | Structure | Embedded, event and transaction subprocesses; call activities; sequential and parallel multi-instance |
 | Extensions | Async before/after, exclusive, job priority, retry cycle, input/output mappings, execution and task listeners, field injection, connectors, form keys, result variables, error event definitions on external tasks |
 
+Conditional events are evaluated when armed and on each variable written or removed in or above their scope. An incident in a called run also appears on each calling activity; `causeIncidentId` names the one below it and `rootCauseIncidentId` the original.
+
 Script tasks are supported when the language is FEEL. Rejected with a clear message: scripts in any other language (deferred, section 1.3), complex gateways, calls to CMMN cases, and models with `zeebe:` extensions. Data objects, lanes, pools and text annotations are accepted and ignored at execution, as in Camunda.
 
 ### 4.3 DMN coverage
@@ -357,6 +359,10 @@ All ids are UUIDs, shortened here. There are no separate ids for scopes and toke
 - A scope is the run itself or a step that contains others (a subprocess, a multi-instance body) or has an input or output mapping or a boundary event. It has the id of that run or step.
 - A token is where a path currently is, and has the id of the step it is at. The id is allocated on arrival, so a token waiting at an async-before step already has one, although the row in `steps` is added only when the step starts.
 
+Multi-instance splits an activity into a body `X#multiInstanceBody`, which takes the flows, boundary events and body async settings, and the activity `X` inside it (`wf.bpmn.multi-instance`). The body token is the scope of one token per instance and holds the `nrOf` counters. `loopCounter` and the element variable are on the instance token when parallel and on the body when sequential. Instances are queued, and a token is created only when one starts.
+
+Compensation is held in `:compensations`, one subscription per completed activity with a compensation boundary, owned by the enclosing scope (events `:compensation/subscribed` and `removed`). A subprocess, transaction, event subprocess or multi-instance body that completes holding subscriptions (or having a compensation event subprocess) keeps its local variables and becomes a subscription of its parent. A throw takes its own scope's subscriptions, starts every handler at once as siblings of the throw, and waits for them; a compensated scope gets a new token that takes over its variables. A cancel end cancels the rest of the transaction, compensates it and leaves by the cancel boundary. Differences from Camunda 7: a compensated multi-instance subprocess shows one node per instance, and a completed scope's kept variables are not listed.
+
 The compatible API returns these as `executionId` (section 8.2). Variables are kept outside this map and loaded with it. File values are loaded as references, and their content is fetched only when read; other values, bytes included, are held in full.
 
 ### 5.2 Decide and evolve
@@ -382,7 +388,7 @@ One command, with everything it triggers up to the next wait state or async boun
 4. Insert hash-chained events; update the derived tables, including the new snapshot.
 5. Commit. Notifications are delivered only on commit: `NOTIFY` on PostgreSQL, an in-process signal on H2.
 
-Locking the root covers a whole call activity tree, so parent and child never deadlock. Work on different root runs never contends. If the run ends while another command waits for its lock, PostgreSQL reports a serialization failure, because the row has moved to another partition (section 6.2); the command service retries once and then answers as for any ended run. The event table's primary key on stream and sequence number is a second guard against lost updates.
+Locking the root covers a whole call activity tree, so parent and child never deadlock. Work on different root runs never contends. If the run ends while another command waits for its lock, PostgreSQL reports a serialization failure, because the row has moved to another partition (section 6.2); the command service retries once and then answers as for any ended run. The event table's primary key on stream and sequence number is a second guard against lost updates. One command may drive several runs of a tree (a call starting, returning, failing or being cancelled); all commit in its transaction.
 
 A failure rolls back to the previous wait state, and the caller (or the job's retry logic) sees the error, as in Camunda. The trade-off is that a synchronous handler holds a connection while it runs. Two mitigations:
 

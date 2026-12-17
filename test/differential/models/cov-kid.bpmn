@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<escalation id="esc1" name="e1" escalationCode="e1"/><escalation id="esc2" name="e2" escalationCode="e2"/>
+<process id="covKid" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<parallelGateway id="f" name="f"/>
+<serviceTask id="k" name="k" camunda:type="external" camunda:topic="diff-cov"/>
+<intermediateThrowEvent id="t1" name="t1"><escalationEventDefinition escalationRef="esc1"/></intermediateThrowEvent>
+<serviceTask id="k2" name="k2" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e2" name="e2"><escalationEventDefinition escalationRef="esc2"/></endEvent>
+<endEvent id="n" name="n"/>
+<serviceTask id="z" name="z" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="nz" name="nz"/>
+<sequenceFlow id="f-s-k" sourceRef="s" targetRef="k"/><sequenceFlow id="f-k-t1" sourceRef="k" targetRef="t1"/><sequenceFlow id="f-t1-k2" sourceRef="t1" targetRef="k2"/><sequenceFlow id="f-k2-e2" sourceRef="k2" targetRef="e2"/>
+</process>
+</definitions>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><message id="m2" name="cov-m2"/>
+<process id="covAsync" isExecutable="true" camunda:historyTimeToLive="1" camunda:jobPriority="5">
+<startEvent id="s" name="s" camunda:asyncAfter="true"/>
+<subProcess id="sub" name="sub" camunda:asyncBefore="true" camunda:asyncAfter="true" camunda:jobPriority="3">
+<startEvent id="ss" name="ss" camunda:asyncBefore="true"/>
+<parallelGateway id="f" name="f" camunda:asyncBefore="true" camunda:asyncAfter="true"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cov" camunda:jobPriority="${p + 1}"/>
+<intermediateThrowEvent id="n" name="n" camunda:asyncBefore="true" camunda:asyncAfter="true"/>
+<parallelGateway id="j" name="j"/>
+<endEvent id="se" name="se" camunda:asyncAfter="true"/>
+<sequenceFlow id="f-ss-f" sourceRef="ss" targetRef="f"/><sequenceFlow id="f-f-a" sourceRef="f" targetRef="a"/><sequenceFlow id="f-a-j" sourceRef="a" targetRef="j"/><sequenceFlow id="f-f-n" sourceRef="f" targetRef="n"/><sequenceFlow id="f-n-j" sourceRef="n" targetRef="j"/><sequenceFlow id="f-j-se" sourceRef="j" targetRef="se"/>
+</subProcess>
+<intermediateCatchEvent id="c" name="c" camunda:asyncBefore="true" camunda:asyncAfter="true"><messageEventDefinition messageRef="m1"/></intermediateCatchEvent>
+<exclusiveGateway id="x" name="x" camunda:asyncBefore="true"/>
+<endEvent id="e" name="e" camunda:asyncBefore="true"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-c" sourceRef="sub" targetRef="c"/><sequenceFlow id="f-c-x" sourceRef="c" targetRef="x"/><sequenceFlow id="f-x-e" sourceRef="x" targetRef="e"/>
+<boundaryEvent id="b" name="b" attachedToRef="sub"><messageEventDefinition messageRef="m2"/></boundaryEvent>
+<serviceTask id="bt" name="bt" camunda:type="external" camunda:topic="diff-cov" camunda:asyncBefore="true"/>
+<sequenceFlow id="f-b-bt" sourceRef="b" targetRef="bt"/><sequenceFlow id="f-bt-e" sourceRef="bt" targetRef="e"/>
+</process>
+</definitions>

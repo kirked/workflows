@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+  <error id="Boom" errorCode="boom" name="Boom" camunda:errorMessage="it broke"/>
+  <process id="caOuter" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <subProcess id="sub">
+    <startEvent id="ss"/>
+    <callActivity id="call" name="call" calledElement="caChild">
+      <extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements>
+    </callActivity>
+    <endEvent id="se"/>
+    <sequenceFlow id="ss-call" sourceRef="ss" targetRef="call"></sequenceFlow>
+    <sequenceFlow id="call-se" sourceRef="call" targetRef="se"></sequenceFlow>
+    </subProcess>
+    <boundaryEvent id="onError" attachedToRef="sub"><errorEventDefinition errorRef="Boom" camunda:errorCodeVariable="code"/></boundaryEvent>
+    <serviceTask id="caught" name="caught" camunda:type="external" camunda:topic="diff-ca"/>
+    <endEvent id="e"/>
+    <endEvent id="e2"/>
+    <sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"></sequenceFlow>
+    <sequenceFlow id="sub-e" sourceRef="sub" targetRef="e"></sequenceFlow>
+    <sequenceFlow id="onError-caught" sourceRef="onError" targetRef="caught"></sequenceFlow>
+    <sequenceFlow id="caught-e2" sourceRef="caught" targetRef="e2"></sequenceFlow>
+  </process>
+</definitions>

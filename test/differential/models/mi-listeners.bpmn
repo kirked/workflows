@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+  <bpmn:process id="diff-mi-listeners" isExecutable="true" camunda:historyTimeToLive="1">
+    <bpmn:startEvent id="s"/>
+    <bpmn:serviceTask id="mi" camunda:type="external" camunda:topic="diff-mi"><bpmn:extensionElements><camunda:executionListener event="start" expression="${execution.setVariable('trace', trace.concat('s'))}"/><camunda:executionListener event="end" expression="${execution.setVariable('trace', trace.concat('e'))}"/><camunda:inputOutput><camunda:inputParameter name="local">${loopCounter * 10}</camunda:inputParameter></camunda:inputOutput></bpmn:extensionElements><bpmn:multiInstanceLoopCharacteristics isSequential="false" ><bpmn:loopCardinality>3</bpmn:loopCardinality><bpmn:completionCondition>${nrOfActiveInstances == 1}</bpmn:completionCondition></bpmn:multiInstanceLoopCharacteristics></bpmn:serviceTask>
+    <bpmn:serviceTask id="after" camunda:type="external" camunda:topic="diff-mi"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="mi"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="mi" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

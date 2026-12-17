@@ -4,7 +4,9 @@
   :signal/deliver :timer/fire :job/execute :job/fail :job/update
   :incident/resolve :incident/annotate
   :variables/set :conditions/evaluate :task/claim :task/complete
-  :run/suspend :run/activate :run/modify :run/migrate :run/cancel.
+  :run/suspend :run/activate :run/modify :run/migrate :run/cancel,
+  and, sent by the command service to a calling run, :call/return :call/error
+  :call/escalation :call/cancel.
   Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
   (:require [malli.core :as m]
             [malli.error :as me]
@@ -86,7 +88,15 @@
    (cmd :run/migrate
         [:target-definition-id Id]
         [:mapping [:map-of {:gen/max 3} :string :string]])
-   (cmd :run/cancel [:reason {:optional true} :string])])
+   (cmd :run/cancel [:reason {:optional true} :string])
+   (cmd :call/return [:step-id Id] [:called-run-id Id] [:variables [:map-of {:gen/max 3} :string v/Value]])
+   (cmd :call/error
+        [:step-id Id] [:called-run-id Id] [:variables [:map-of {:gen/max 3} :string v/Value]]
+        [:code [:maybe :string]] [:message [:maybe :string]])
+   (cmd :call/escalation
+        [:step-id Id] [:called-run-id Id] [:variables [:map-of {:gen/max 3} :string v/Value]]
+        [:code [:maybe :string]])
+   (cmd :call/cancel [:step-id Id] [:called-run-id Id] [:reason {:optional true} [:maybe :string]])])
 
 (def types (->> (rest Command) (mapv first)))
 

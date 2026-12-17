@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="esCStart" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="c1"><conditionalEventDefinition><condition>${x > 1}</condition></conditionalEventDefinition></startEvent>
+<startEvent id="c2"><conditionalEventDefinition camunda:variableName="y"><condition>${y == 1}</condition></conditionalEventDefinition></startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="c1-a" sourceRef="c1" targetRef="a"/>
+<sequenceFlow id="a-e" sourceRef="a" targetRef="e"/>
+<sequenceFlow id="c2-a" sourceRef="c2" targetRef="a"/>
+</process>
+</definitions>

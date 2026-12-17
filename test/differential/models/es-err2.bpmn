@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<error id="boom" errorCode="boom" name="boom" camunda:errorMessage="boom happened"/>
+<error id="other" errorCode="other" name="other" camunda:errorMessage="other happened"/>
+<process id="esErr2" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<subProcess id="sub" >
+  <startEvent id="ss"></startEvent>
+  <serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="se"></endEvent>
+  <sequenceFlow id="ss-a" sourceRef="ss" targetRef="a"/>
+  <sequenceFlow id="a-se" sourceRef="a" targetRef="se"/>
+  <subProcess id="inner" triggeredByEvent="true" >
+  <startEvent id="inner-s"><errorEventDefinition errorRef="boom"/></startEvent>
+  <serviceTask id="inner-t" name="inner-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="inner-e"></endEvent>
+  <sequenceFlow id="inner-s-inner-t" sourceRef="inner-s" targetRef="inner-t"/>
+  <sequenceFlow id="inner-t-inner-e" sourceRef="inner-t" targetRef="inner-e"/>
+</subProcess>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<endEvent id="e"></endEvent>
+<sequenceFlow id="s-sub" sourceRef="s" targetRef="sub"/>
+<sequenceFlow id="sub-after" sourceRef="sub" targetRef="after"/>
+<sequenceFlow id="after-e" sourceRef="after" targetRef="e"/>
+<boundaryEvent id="bm" attachedToRef="sub"><errorEventDefinition/></boundaryEvent>
+<serviceTask id="bt" name="bt" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="bm-bt" sourceRef="bm" targetRef="bt"/>
+<subProcess id="top" triggeredByEvent="true" >
+  <startEvent id="top-s"><errorEventDefinition/></startEvent>
+  <serviceTask id="top-t" name="top-t" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+  <endEvent id="top-e"></endEvent>
+  <sequenceFlow id="top-s-top-t" sourceRef="top-s" targetRef="top-t"/>
+  <sequenceFlow id="top-t-top-e" sourceRef="top-t" targetRef="top-e"/>
+</subProcess>
+</process>
+</definitions>

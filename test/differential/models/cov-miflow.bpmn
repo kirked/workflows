@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<message id="m1" name="cov-m1"/><message id="m2" name="cov-m2"/>
+<process id="covMiflow" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<subProcess id="sub" name="sub"><multiInstanceLoopCharacteristics isSequential="false"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+<startEvent id="ss" name="ss"/>
+<intermediateThrowEvent id="lt" name="lt"><linkEventDefinition name="L"/></intermediateThrowEvent>
+<intermediateCatchEvent id="lc" name="lc"><linkEventDefinition name="L"/></intermediateCatchEvent>
+<inclusiveGateway id="ig" name="ig"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cov"/>
+<serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cov"/>
+<inclusiveGateway id="ij" name="ij"/>
+<eventBasedGateway id="g" name="g"/>
+<intermediateCatchEvent id="gm" name="gm"><messageEventDefinition messageRef="m1"/></intermediateCatchEvent>
+<intermediateCatchEvent id="gc" name="gc"><conditionalEventDefinition><condition xsi:type="tFormalExpression">${x == 1}</condition></conditionalEventDefinition></intermediateCatchEvent>
+<exclusiveGateway id="xj" name="xj"/>
+<endEvent id="se" name="se"/>
+<serviceTask id="k" name="k" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="te" name="te"><terminateEventDefinition/></endEvent>
+<sequenceFlow id="f-ss-lt" sourceRef="ss" targetRef="lt"/><sequenceFlow id="f-lc-ig" sourceRef="lc" targetRef="ig"/><sequenceFlow id="f-ij-g" sourceRef="ij" targetRef="g"/><sequenceFlow id="f-g-gm" sourceRef="g" targetRef="gm"/><sequenceFlow id="f-gm-xj" sourceRef="gm" targetRef="xj"/><sequenceFlow id="f-g-gc" sourceRef="g" targetRef="gc"/><sequenceFlow id="f-gc-xj" sourceRef="gc" targetRef="xj"/><sequenceFlow id="f-xj-k" sourceRef="xj" targetRef="k"/><sequenceFlow id="f-k-se" sourceRef="k" targetRef="se"/><sequenceFlow id="f-k2-te" sourceRef="k2" targetRef="te"/>
+<sequenceFlow id="f-ig-p" sourceRef="ig" targetRef="p"><conditionExpression xsi:type="tFormalExpression">${true}</conditionExpression></sequenceFlow><sequenceFlow id="f-ig-q" sourceRef="ig" targetRef="q"><conditionExpression xsi:type="tFormalExpression">${true}</conditionExpression></sequenceFlow><sequenceFlow id="f-p-ij" sourceRef="p" targetRef="ij"/><sequenceFlow id="f-q-ij" sourceRef="q" targetRef="ij"/>
+<serviceTask id="k2" name="k2" camunda:type="external" camunda:topic="diff-cov"/>
+<boundaryEvent id="bk" name="bk" attachedToRef="k" cancelActivity="false"><messageEventDefinition messageRef="m2"/></boundaryEvent>
+<sequenceFlow id="f-bk-k2" sourceRef="bk" targetRef="k2"/>
+</subProcess>
+<serviceTask id="after" name="after" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-sub" sourceRef="s" targetRef="sub"/><sequenceFlow id="f-sub-after" sourceRef="sub" targetRef="after"/><sequenceFlow id="f-after-e" sourceRef="after" targetRef="e"/>
+</process>
+</definitions>

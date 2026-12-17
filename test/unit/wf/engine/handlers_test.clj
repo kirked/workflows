@@ -97,7 +97,7 @@
       (let [drv (start-model m nil opts)]
         (d/correlate! drv "m")
         (check! drv)
-        (is (= ["process-start" "take" "u-start" "b-start" "u-end" "process-end"] (map first @seen)))))))
+        (is (= ["process-start" "take" "u-start" "u-end" "b-start" "process-end"] (map first @seen)))))))
 
 (deftest listener-delegates-and-task-listeners
   (let [seen (atom [])

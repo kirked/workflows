@@ -214,6 +214,8 @@
                                  :process-step process-step :kind (job-kinds kind) :topic topic
                                  :priority (or priority 0) :retries retries
                                  :exclusive (boolean exclusive) :due-at due :created-at at)]]
+      ;; the event was received; only its async-after continuation is left
+      (= :after phase) (conj [:delete-step-subscriptions {:step-id step-id}])
       (= :external-task kind)
       (conj [:set-step-type {:step-id step-id :step-type (:activity-type data "serviceTask")}])
       (and (nil? step-id) (:repeat data))
@@ -253,6 +255,14 @@
                                   :kind k :name (:name data) :step-id (:step-id data)
                                   :created-at at)]]
     []))
+
+(defmethod project-event :compensation/subscribed [ctx {:keys [data at]}]
+  [[:insert-compensation-subscription
+    (assoc (step-ctx ctx) :subscription-id (:subscription-id data)
+           :process-step-id (:process-step data) :created-at at)]])
+
+(defmethod project-event :compensation/removed [_ {:keys [data]}]
+  [[:delete-subscription {:subscription-id (:subscription-id data)}]])
 
 (def ^:private incident-types
   {:failed-job "failedJob" :failed-external-task "failedExternalTask"

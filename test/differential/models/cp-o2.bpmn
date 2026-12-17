@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpO2" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-p" sourceRef="s" targetRef="p"/>
+<sequenceFlow id="p-m" sourceRef="p" targetRef="m"/>
+<sequenceFlow id="m-n" sourceRef="m" targetRef="n"/>
+<sequenceFlow id="n-q" sourceRef="n" targetRef="q"/>
+<sequenceFlow id="q-t" sourceRef="q" targetRef="t"/>
+<sequenceFlow id="t-e" sourceRef="t" targetRef="e"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-p" attachedToRef="p">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-p" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "p,"</script>
+</scriptTask><subProcess id="m" >
+<startEvent id="ism">
+</startEvent>
+<serviceTask id="mx" name="mx" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="iem">
+</endEvent>
+<sequenceFlow id="ism-mx" sourceRef="ism" targetRef="mx"/>
+<sequenceFlow id="mx-iem" sourceRef="mx" targetRef="iem"/>
+<boundaryEvent id="c-mx" attachedToRef="mx">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-mx" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "mx,"</script>
+</scriptTask>
+<subProcess id="esm" triggeredByEvent="true">
+<startEvent id="es-sm">
+<compensateEventDefinition/>
+</startEvent>
+<scriptTask id="h1m" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "m1,"</script>
+</scriptTask>
+<intermediateThrowEvent id="es-tm" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<scriptTask id="h2m" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "m2,"</script>
+</scriptTask>
+<endEvent id="es-em">
+</endEvent>
+<sequenceFlow id="es-sm-h1m" sourceRef="es-sm" targetRef="h1m"/>
+<sequenceFlow id="h1m-es-tm" sourceRef="h1m" targetRef="es-tm"/>
+<sequenceFlow id="es-tm-h2m" sourceRef="es-tm" targetRef="h2m"/>
+<sequenceFlow id="h2m-es-em" sourceRef="h2m" targetRef="es-em"/>
+</subProcess>
+<association id="as-mx" associationDirection="One" sourceRef="c-mx" targetRef="undo-mx"/>
+</subProcess>
+<subProcess id="n" >
+<startEvent id="isn">
+</startEvent>
+<serviceTask id="nx" name="nx" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ien">
+</endEvent>
+<sequenceFlow id="isn-nx" sourceRef="isn" targetRef="nx"/>
+<sequenceFlow id="nx-ien" sourceRef="nx" targetRef="ien"/>
+<boundaryEvent id="c-nx" attachedToRef="nx">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-nx" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "nx,"</script>
+</scriptTask>
+<subProcess id="esn" triggeredByEvent="true">
+<startEvent id="es-sn">
+<compensateEventDefinition/>
+</startEvent>
+<scriptTask id="h1n" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "n1,"</script>
+</scriptTask>
+<intermediateThrowEvent id="es-tn" >
+<compensateEventDefinition/>
+</intermediateThrowEvent>
+<scriptTask id="h2n" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "n2,"</script>
+</scriptTask>
+<endEvent id="es-en">
+</endEvent>
+<sequenceFlow id="es-sn-h1n" sourceRef="es-sn" targetRef="h1n"/>
+<sequenceFlow id="h1n-es-tn" sourceRef="h1n" targetRef="es-tn"/>
+<sequenceFlow id="es-tn-h2n" sourceRef="es-tn" targetRef="h2n"/>
+<sequenceFlow id="h2n-es-en" sourceRef="h2n" targetRef="es-en"/>
+</subProcess>
+<association id="as-nx" associationDirection="One" sourceRef="c-nx" targetRef="undo-nx"/>
+</subProcess>
+<serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-q" attachedToRef="q">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-q" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "q,"</script>
+</scriptTask><intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent><association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/><association id="as-q" associationDirection="One" sourceRef="c-q" targetRef="undo-q"/></process>
+</definitions>

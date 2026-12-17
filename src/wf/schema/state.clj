@@ -34,7 +34,9 @@
   [:map
    [:process-step :string]
    [:scope :uuid]
-   [:waiting {:optional true} Waiting]])
+   [:waiting {:optional true} Waiting]
+   [:thrown-by {:optional true} :uuid]
+   [:records {:optional true} :uuid]])
 
 (def Join
   [:map
@@ -44,10 +46,11 @@
 
 (def Compensation
   [:map
-   [:process-step :string]
+   [:id :uuid]
    [:scope :uuid]
-   [:step-id :uuid]
-   [:handler {:optional true} :string]])
+   [:activity :string]
+   [:process-step :string]
+   [:holder {:optional true} :uuid]])
 
 (def State
   [:map

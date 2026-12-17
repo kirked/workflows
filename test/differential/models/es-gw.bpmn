@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<message id="m-b" name="m-b"/>
+<process id="esGw" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"></startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<eventBasedGateway id="g"></eventBasedGateway>
+<intermediateCatchEvent id="c1"><conditionalEventDefinition><condition>${x == 1}</condition></conditionalEventDefinition></intermediateCatchEvent>
+<intermediateCatchEvent id="c2"><messageEventDefinition messageRef="m-b"/></intermediateCatchEvent>
+<serviceTask id="t1" name="t1" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<serviceTask id="t2" name="t2" camunda:type="external" camunda:topic="diff-es" ></serviceTask>
+<sequenceFlow id="s-a" sourceRef="s" targetRef="a"/>
+<sequenceFlow id="a-g" sourceRef="a" targetRef="g"/>
+<sequenceFlow id="g-c1" sourceRef="g" targetRef="c1"/>
+<sequenceFlow id="c1-t1" sourceRef="c1" targetRef="t1"/>
+<sequenceFlow id="g-c2" sourceRef="g" targetRef="c2"/>
+<sequenceFlow id="c2-t2" sourceRef="c2" targetRef="t2"/>
+</process>
+</definitions>

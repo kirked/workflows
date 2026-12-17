@@ -143,3 +143,35 @@
       (is (not-any? #(= :gateway/missing-condition (:code %)) (filter #(= "bare2" (:process %)) (:warnings r))))
       (is (has? r :warnings :gateway/missing-condition "c2"))
       (is (not (has? r :errors :gateway/no-conditions "g4"))))))
+
+(deftest call-activities
+  (let [r (v/validate-source
+           (.getBytes (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                           " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                           "<process id=\"p\" isExecutable=\"true\">"
+                           "<callActivity id=\"none\"/>"
+                           "<callActivity id=\"version\" calledElement=\"c\" camunda:calledElementBinding=\"version\"/>"
+                           "<callActivity id=\"case\" camunda:caseRef=\"c\"/>"
+                           "</process></definitions>")))]
+    (is (has? r :errors :call/no-called-element "none"))
+    (is (has? r :errors :call/binding "version"))
+    (is (has? r :errors :call/unsupported "case"))))
+
+(defn- process-codes
+  [body]
+  (codes (v/validate-source
+          (.getBytes (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                          " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                          "<process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))
+         :errors))
+
+(deftest boundary-on-compensation-handler
+  (is (contains? (process-codes (str "<startEvent id=\"s\"/><userTask id=\"u\" isForCompensation=\"true\"/>"
+                                     "<boundaryEvent id=\"b\" attachedToRef=\"u\"><timerEventDefinition>"
+                                     "<timeDuration>PT1H</timeDuration></timerEventDefinition></boundaryEvent>"))
+                 [:boundary/compensation-host "b"])))
+
+(deftest none-and-timer-start
+  (is (contains? (process-codes (str "<startEvent id=\"s\"/><startEvent id=\"t\"><timerEventDefinition>"
+                                     "<timeDuration>PT1H</timeDuration></timerEventDefinition></startEvent>"))
+                 [:scope/multiple-none-start "p"])))

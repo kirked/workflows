@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpTxcancelWait" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-good" sourceRef="tx" targetRef="good"/>
+<sequenceFlow id="good-e" sourceRef="good" targetRef="e"/>
+<serviceTask id="good" name="good" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="cb" attachedToRef="tx" >
+<cancelEventDefinition/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="cb-bad" sourceRef="cb" targetRef="bad"/>
+<sequenceFlow id="bad-e" sourceRef="bad" targetRef="e"/>
+<transaction id="tx" >
+<startEvent id="is">
+</startEvent>
+<parallelGateway id="f"/>
+<sequenceFlow id="is-f" sourceRef="is" targetRef="f"/>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="pe">
+</endEvent>
+<sequenceFlow id="f-a" sourceRef="f" targetRef="a"/>
+<sequenceFlow id="a-p" sourceRef="a" targetRef="p"/>
+<sequenceFlow id="p-pe" sourceRef="p" targetRef="pe"/>
+<endEvent id="no">
+<cancelEventDefinition/>
+</endEvent>
+<serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="f-q" sourceRef="f" targetRef="q"/>
+<sequenceFlow id="q-no" sourceRef="q" targetRef="no"/>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/>
+</transaction></process>
+</definitions>

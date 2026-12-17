@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+  <bpmn:process id="diff-mi-subprocess" isExecutable="true" camunda:historyTimeToLive="1">
+    <bpmn:startEvent id="s"/>
+    <bpmn:subProcess id="mi"><bpmn:multiInstanceLoopCharacteristics isSequential="false" camunda:collection="items" camunda:elementVariable="item" ></bpmn:multiInstanceLoopCharacteristics>
+    <bpmn:startEvent id="ss"/><bpmn:serviceTask id="in" camunda:type="external" camunda:topic="diff-mi"/><bpmn:endEvent id="se"/>
+    <bpmn:sequenceFlow id="g1" sourceRef="ss" targetRef="in"/>
+    <bpmn:sequenceFlow id="g2" sourceRef="in" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:serviceTask id="after" camunda:type="external" camunda:topic="diff-mi"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="mi"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="mi" targetRef="after"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="after" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

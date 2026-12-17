@@ -24,6 +24,7 @@
   {:non-feel-script "scripts and conditions in languages other than FEEL are not supported"
    :complex-gateway "complex gateways are not supported"
    :cmmn-call "calls to CMMN cases are not supported"
+   :async-signal "asynchronous signal events are not supported"
    :zeebe-extension "zeebe: extensions (Camunda 8) are not supported"
    :ad-hoc-sub-process "ad-hoc sub-processes are not supported"
    :standard-loop "standard loop characteristics are not supported"
@@ -214,8 +215,9 @@
               [(err :scope/event-subprocess-start (first starts)
                     (str "start event of " label " needs an event definition"))])
             (empty? starts) [(err :scope/no-start-event s (str label " has no start event"))]
-            (< 1 (count (filter #(= :none (:kind (:event %))) starts)))
-            [(err :scope/multiple-none-start s (str label " has more than one none start event"))])
+            (< 1 (count (filter #((if (= :process (:type s)) #{:none :timer} #{:none}) (:kind (:event %)))
+                                starts)))
+            [(err :scope/multiple-none-start s (str label " has more than one none or timer start event"))])
           (when (and (empty? ends) (seq els))
             [(warn :scope/no-end-event s (str label " has no end event (it ends implicitly)"))]))))
      scopes)))
@@ -298,6 +300,12 @@
   (let [ev (:event e)]
     (if (= :multiple (:kind ev)) (:defs ev) (when ev [ev]))))
 
+(defn- event-sub-scope
+  "The scope that the event subprocess scope belongs to, or nil."
+  [model scope]
+  (let [e (get-in model [:elements scope])]
+    (when (= :event-sub-process (:type e)) (:scope e))))
+
 (defn- def-findings [model e d]
   (let [t (:type e)
         k (:kind d)
@@ -336,7 +344,10 @@
        :compensation
        (when-let [a (:activity-ref d)]
          (let [target (get (:elements model) a)]
-           (when-not (and target (activity? (:type target)))
+           (when-not (and target (activity? (:type target))
+                        ;; an event subprocess acts for the scope around it
+                          (some #(= (:scope target) %)
+                                (take-while some? (iterate #(event-sub-scope model %) (:scope e)))))
              [(err :event/compensation-activity e
                    (str "compensation event " (at e) " refers to unknown activity " a))])))
        :link
@@ -391,6 +402,9 @@
           (str/blank? id) [(err :boundary/no-attachment e (str "boundary event " (at e) " has no attachedToRef"))]
           (nil? target) [(err :boundary/missing-host e
                               (str "boundary event " (at e) " is attached to missing element " id))]
+          (:compensation? target)
+          [(err :boundary/compensation-host e
+                (str "boundary event " (at e) " cannot be attached to compensation activity " id))]
           (not (activity? (:type target)))
           [(err :boundary/not-activity e
                 (str "boundary event " (at e) " is attached to " (name (:type target)) " " id
@@ -402,23 +416,106 @@
                  (str (name kind) " boundary event " (at e) " is always interrupting"))])]
     finding))
 
+;;; compensation and catch-all clashes
+
+(defn- compensation-boundary? [e]
+  (and (= :boundary-event (:type e)) (= :compensation (:kind (:event e)))))
+
+(defn- escalation-clashes
+  "Camunda allows one escalation catcher per code, and a catch-all only alone."
+  [catchers label]
+  (let [codes (map #(:code (:event %)) catchers)
+        e (last (sort-by :loc catchers))
+        bad (fn [what] [(err :event/escalation-duplicate e (str what " on " label))])]
+    (cond
+      (< 1 (count (filter str/blank? codes))) (bad "more than one escalation catch-all")
+      (and (< 1 (count codes)) (some str/blank? codes)) (bad "escalation catch-all beside a coded catcher")
+      (not= (count codes) (count (distinct codes))) (bad "more than one catcher of one escalation code"))))
+
+(defn- compensation-findings [model]
+  (let [els (:elements model)
+        es (vals els)
+        of-kind (fn [k] #(= k (:kind (:event %))))
+        in-esp? #(= :event-sub-process (:type (els (:scope %))))
+        esp-scope #(:scope (els (:scope %)))
+        boundaries (group-by :attached-to (filter #(= :boundary-event (:type %)) es))
+        esp-starts (filter #(and (= :start-event (:type %)) (in-esp? %)) es)]
+    (concat
+     (for [e es
+           :when (and (compensation-boundary? e) (:handler e) (not (:compensation? (els (:handler e)))))]
+       (err :boundary/compensation-handler e
+            (str "compensation boundary " (at e) " must be associated with an isForCompensation activity")))
+     (for [e es
+           :when (and (:compensation? e) (some #(or (= (:id e) (:from %)) (= (:id e) (:to %)))
+                                               (vals (:flows model))))]
+       (err :activity/compensation-flow e
+            (str "compensation activity " (at e) " cannot have sequence flows")))
+     (for [[host bs] boundaries
+           kind [:compensation :cancel]
+           :let [same (sort-by :loc (filter (of-kind kind) bs))]
+           :when (< 1 (count same))]
+       (err :boundary/duplicate (second same)
+            (str "more than one " (name kind) " boundary event on " host)))
+     (mapcat (fn [[host bs]] (escalation-clashes (filter (of-kind :escalation) bs) host)) boundaries)
+     (mapcat (fn [[scope starts]] (escalation-clashes starts scope))
+             (group-by esp-scope (filter (of-kind :escalation) esp-starts)))
+     (for [[scope starts] (group-by esp-scope (filter (of-kind :compensation) esp-starts))
+           :let [[a b] (sort-by :loc starts)]
+           [e why] [[b "is one too many"]
+                    [(when-not (els scope) a) "is only supported in an embedded subprocess"]
+                    [(when (some compensation-boundary? (boundaries scope)) a)
+                     "cannot be combined with a compensation boundary on the same subprocess"]]
+           :when e]
+       (err :scope/compensation-event-subprocess e
+            (str "compensation event subprocess " (at e) " " why)))
+     (for [[_ starts] (group-by #(:condition (:event %))
+                                (filter #(and (= :start-event (:type %)) (= (:model/key model) (:scope %))
+                                              ((of-kind :conditional) %))
+                                        es))
+           :when (< 1 (count starts))]
+       (err :start-event/duplicate-condition (second (sort-by :loc starts))
+            "more than one conditional start event with the same condition")))))
+
 ;;; activities
+
+(defn- loop-findings [e]
+  (when-let [mi (:multi-instance e)]
+    (concat
+     (when-not (or (:cardinality mi) (:collection mi))
+       [(err :activity/no-loop-size e
+             (str "multi-instance " (at e) " needs loopCardinality or a collection"))])
+     (when (seq (:outputs e))
+       [(err :activity/loop-output e
+             (str "camunda:outputParameter is not allowed on multi-instance " (at e)))]))))
+
+(defn- call-findings [e]
+  (let [{:keys [called-element binding version version-tag case-ref
+                variable-mapping-class variable-mapping-delegate]} (:call e)
+        bad (fn [code what] (err code e (str "call activity " (at e) " " what)))]
+    (cond-> []
+      (and (nil? called-element) (not case-ref)) (conj (bad :call/no-called-element "has no calledElement"))
+      (or case-ref variable-mapping-class variable-mapping-delegate)
+      (conj (bad :call/unsupported "uses caseRef or a variable mapping delegate, which are not supported"))
+      (not (contains? #{nil "latest" "deployment" "version" "versionTag"} binding))
+      (conj (bad :call/binding (str "has unknown calledElementBinding " binding)))
+      (and (= "version" binding) (not version)) (conj (bad :call/binding "has no calledElementVersion"))
+      (and (= "versionTag" binding) (not version-tag)) (conj (bad :call/binding "has no calledElementVersionTag")))))
 
 (defn- activity-findings [model]
   (for [e (vals (:elements model))
         finding
-        (case (:type e)
+        (concat
+         (loop-findings e)
+         (case (:type e)
           (:service-task :send-task :business-rule-task)
           (when (nil? (:impl e))
             [(err :task/no-implementation e
                   (str (name (:type e)) " " (at e) " needs class, delegateExpression, expression, type or decisionRef"))])
-          :call-activity
-          (when (and (nil? (get-in e [:call :called-element])) (not (get-in e [:call :case-ref])))
-            [(err :call/no-called-element e (str "call activity " (at e) " has no calledElement"))])
+          :call-activity (call-findings e)
           :receive-task
           (when (and (:message e) (nil? (get-in e [:message :name])))
             [(err :event/message-ref e (str "message reference of " (at e) " does not resolve to a message"))])
-          nil)]
+          nil))]
     finding))
 
 (defn- tag [model fs]
@@ -477,6 +574,7 @@
             (gateway-findings model)
             (event-findings model)
             (boundary-findings model)
+            (compensation-findings model)
             (activity-findings model)
             (mapcat expr-findings (vals (:elements model)))
             (mapcat expr-findings (vals (:flows model)))

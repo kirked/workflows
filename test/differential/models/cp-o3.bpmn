@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpO3" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-p" sourceRef="s" targetRef="p"/>
+<sequenceFlow id="p-m" sourceRef="p" targetRef="m"/>
+<sequenceFlow id="m-t" sourceRef="m" targetRef="t"/>
+<sequenceFlow id="t-e" sourceRef="t" targetRef="e"/>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="c-p" attachedToRef="p">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-p" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "p,"</script>
+</scriptTask><subProcess id="m" >
+<startEvent id="is">
+</startEvent>
+<serviceTask id="x" name="x" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="y" name="y" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ie">
+</endEvent>
+<sequenceFlow id="is-x" sourceRef="is" targetRef="x"/>
+<sequenceFlow id="x-y" sourceRef="x" targetRef="y"/>
+<sequenceFlow id="y-ie" sourceRef="y" targetRef="ie"/>
+<boundaryEvent id="c-x" attachedToRef="x">
+<compensateEventDefinition/>
+</boundaryEvent>
+<subProcess id="undo-x" isForCompensation="true">
+<startEvent id="hs-x">
+</startEvent>
+<scriptTask id="h1-x" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "x1,"</script>
+</scriptTask>
+<scriptTask id="h2-x" scriptFormat="feel" camunda:resultVariable="trace" >
+<script>trace + "x2,"</script>
+</scriptTask>
+<endEvent id="he-x">
+</endEvent>
+<sequenceFlow id="hs-x-h1-x" sourceRef="hs-x" targetRef="h1-x"/>
+<sequenceFlow id="h1-x-h2-x" sourceRef="h1-x" targetRef="h2-x"/>
+<sequenceFlow id="h2-x-he-x" sourceRef="h2-x" targetRef="he-x"/>
+</subProcess>
+<boundaryEvent id="c-y" attachedToRef="y">
+<compensateEventDefinition/>
+</boundaryEvent>
+<scriptTask id="undo-y" scriptFormat="feel" camunda:resultVariable="trace" isForCompensation="true">
+<script>trace + "y,"</script>
+</scriptTask>
+<association id="as-x" associationDirection="One" sourceRef="c-x" targetRef="undo-x"/>
+<association id="as-y" associationDirection="One" sourceRef="c-y" targetRef="undo-y"/>
+</subProcess>
+<intermediateThrowEvent id="t" >
+<compensateEventDefinition/>
+</intermediateThrowEvent><association id="as-p" associationDirection="One" sourceRef="c-p" targetRef="undo-p"/></process>
+</definitions>

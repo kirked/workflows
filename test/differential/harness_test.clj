@@ -59,6 +59,6 @@
       (let [camunda (h/start-camunda cfg)
             target (h/start-target cfg)]
         (try
-          (doseq [[id d] (h/run (h/read-scenarios) (:url camunda) (:url target))]
+          (doseq [[id d] (h/run (h/read-scenarios) (:url camunda) target)]
             (testing (name id) (is (nil? d))))
           (finally ((:stop target)) ((:stop camunda))))))))

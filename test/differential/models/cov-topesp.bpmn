@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="diff">
+<escalation id="esc1" name="e1" escalationCode="e1"/><escalation id="esc2" name="e2" escalationCode="e2"/><error id="boom" name="boom" errorCode="boom" camunda:errorMessage="boom happened"/>
+<process id="covTopesp" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s" name="s"/>
+<callActivity id="cm" name="cm" calledElement="covMid"><extensionElements><camunda:in variables="all"/><camunda:out variables="all"/></extensionElements><multiInstanceLoopCharacteristics isSequential="false"><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics></callActivity>
+<serviceTask id="ok" name="ok" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="e" name="e"/>
+<sequenceFlow id="f-s-cm" sourceRef="s" targetRef="cm"/><sequenceFlow id="f-cm-ok" sourceRef="cm" targetRef="ok"/><sequenceFlow id="f-ok-e" sourceRef="ok" targetRef="e"/>
+<subProcess id="p1" name="p1" triggeredByEvent="true">
+<startEvent id="p1s" name="p1s" isInterrupting="false"><escalationEventDefinition escalationRef="esc1"/></startEvent>
+<serviceTask id="p1t" name="p1t" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="p1e" name="p1e"/>
+<sequenceFlow id="f-p1s-p1t" sourceRef="p1s" targetRef="p1t"/><sequenceFlow id="f-p1t-p1e" sourceRef="p1t" targetRef="p1e"/>
+</subProcess>
+<subProcess id="p2" name="p2" triggeredByEvent="true">
+<startEvent id="p2s" name="p2s"><escalationEventDefinition escalationRef="esc2"/></startEvent>
+<serviceTask id="p2t" name="p2t" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="p2e" name="p2e"/>
+<sequenceFlow id="f-p2s-p2t" sourceRef="p2s" targetRef="p2t"/><sequenceFlow id="f-p2t-p2e" sourceRef="p2t" targetRef="p2e"/>
+</subProcess>
+<subProcess id="p3" name="p3" triggeredByEvent="true">
+<startEvent id="p3s" name="p3s"><errorEventDefinition errorRef="boom"/></startEvent>
+<serviceTask id="p3t" name="p3t" camunda:type="external" camunda:topic="diff-cov"/>
+<endEvent id="p3e" name="p3e"/>
+<sequenceFlow id="f-p3s-p3t" sourceRef="p3s" targetRef="p3t"/><sequenceFlow id="f-p3t-p3e" sourceRef="p3t" targetRef="p3e"/>
+</subProcess>
+</process>
+</definitions>

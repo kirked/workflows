@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="diff">
+<process id="caRetries" isExecutable="true" camunda:historyTimeToLive="1">
+<startEvent id="s"/>
+<parallelGateway id="f"/>
+<serviceTask id="a" camunda:asyncBefore="true" camunda:expression="${1}"><extensionElements><camunda:failedJobRetryTimeCycle>R5/PT1M</camunda:failedJobRetryTimeCycle></extensionElements></serviceTask>
+<serviceTask id="b" camunda:asyncAfter="true" camunda:expression="${1}"><extensionElements><camunda:failedJobRetryTimeCycle>PT1M,PT2M,PT3M</camunda:failedJobRetryTimeCycle></extensionElements></serviceTask>
+<userTask id="c"><extensionElements><camunda:failedJobRetryTimeCycle>R9/PT1M</camunda:failedJobRetryTimeCycle></extensionElements></userTask>
+<boundaryEvent id="t" attachedToRef="c"><extensionElements><camunda:failedJobRetryTimeCycle>R4/PT1M</camunda:failedJobRetryTimeCycle></extensionElements><timerEventDefinition><timeDuration>PT10H</timeDuration></timerEventDefinition></boundaryEvent>
+<boundaryEvent id="t2" attachedToRef="c" cancelActivity="false"><timerEventDefinition><timeDuration>PT11H</timeDuration></timerEventDefinition></boundaryEvent>
+<serviceTask id="d" camunda:asyncBefore="true" camunda:expression="${1}"><extensionElements><camunda:failedJobRetryTimeCycle>${'R6/PT1M'}</camunda:failedJobRetryTimeCycle></extensionElements></serviceTask>
+<serviceTask id="ex" camunda:type="external" camunda:topic="diff-ca"><extensionElements><camunda:failedJobRetryTimeCycle>R8/PT1M</camunda:failedJobRetryTimeCycle></extensionElements></serviceTask>
+<serviceTask id="g" camunda:asyncBefore="true" camunda:expression="${1}"><extensionElements><camunda:failedJobRetryTimeCycle>R0/PT1M</camunda:failedJobRetryTimeCycle></extensionElements></serviceTask>
+<sequenceFlow id="q0" sourceRef="s" targetRef="f"/>
+<sequenceFlow id="q2" sourceRef="f" targetRef="a"/><sequenceFlow id="q3" sourceRef="f" targetRef="b"/><sequenceFlow id="q4" sourceRef="f" targetRef="c"/><sequenceFlow id="q5" sourceRef="f" targetRef="d"/><sequenceFlow id="q6" sourceRef="f" targetRef="ex"/><sequenceFlow id="q7" sourceRef="f" targetRef="g"/>
+</process></definitions>

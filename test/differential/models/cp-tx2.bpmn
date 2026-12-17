@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+  targetNamespace="diff">
+<process id="cpTx2" isExecutable="true" camunda:historyTimeToLive="1"><startEvent id="s">
+</startEvent>
+<endEvent id="e">
+</endEvent>
+<sequenceFlow id="s-tx" sourceRef="s" targetRef="tx"/>
+<sequenceFlow id="tx-good" sourceRef="tx" targetRef="good"/>
+<sequenceFlow id="good-e" sourceRef="good" targetRef="e"/>
+<serviceTask id="good" name="good" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<boundaryEvent id="cb" attachedToRef="tx" >
+<cancelEventDefinition/>
+</boundaryEvent>
+<serviceTask id="bad" name="bad" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<sequenceFlow id="cb-bad" sourceRef="cb" targetRef="bad"/>
+<sequenceFlow id="bad-e" sourceRef="bad" targetRef="e"/>
+<transaction id="tx" >
+<startEvent id="is">
+</startEvent>
+<parallelGateway id="f"/>
+<sequenceFlow id="is-f" sourceRef="is" targetRef="f"/>
+<subProcess id="n" >
+<startEvent id="ns">
+</startEvent>
+<serviceTask id="a" name="a" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="ne">
+</endEvent>
+<sequenceFlow id="ns-a" sourceRef="ns" targetRef="a"/>
+<sequenceFlow id="a-ne" sourceRef="a" targetRef="ne"/>
+<boundaryEvent id="c-a" attachedToRef="a">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-a" name="undo-a" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-a" associationDirection="One" sourceRef="c-a" targetRef="undo-a"/>
+</subProcess>
+<serviceTask id="p" name="p" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="pe">
+</endEvent>
+<sequenceFlow id="f-n" sourceRef="f" targetRef="n"/>
+<sequenceFlow id="n-p" sourceRef="n" targetRef="p"/>
+<sequenceFlow id="p-pe" sourceRef="p" targetRef="pe"/>
+<serviceTask id="q" name="q" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<serviceTask id="r" name="r" camunda:type="external" camunda:topic="diff-cp" >
+</serviceTask>
+<endEvent id="no">
+<cancelEventDefinition/>
+</endEvent>
+<sequenceFlow id="f-q" sourceRef="f" targetRef="q"/>
+<sequenceFlow id="q-r" sourceRef="q" targetRef="r"/>
+<sequenceFlow id="r-no" sourceRef="r" targetRef="no"/>
+<boundaryEvent id="c-q" attachedToRef="q">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-q" name="undo-q" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask>
+<association id="as-q" associationDirection="One" sourceRef="c-q" targetRef="undo-q"/>
+</transaction>
+<boundaryEvent id="c-tx" attachedToRef="tx">
+<compensateEventDefinition/>
+</boundaryEvent>
+<serviceTask id="undo-tx" name="undo-tx" camunda:type="external" camunda:topic="diff-cp" isForCompensation="true">
+</serviceTask><association id="as-tx" associationDirection="One" sourceRef="c-tx" targetRef="undo-tx"/></process>
+</definitions>

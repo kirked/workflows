@@ -12,6 +12,10 @@
   count. A token inside a subprocess is represented by the subprocess token in the parent scope.
   Re-evaluation also happens after any token leaves, not only on arrival (see settle!).
 
+  Call activities. decide handles one run: it returns :calls for the shell to start as new runs
+  and :raised for a BPMN error that leaves this run. The shell reports the outcome to the caller
+  with :call/return, :call/error or :call/cancel (wf.service.command).
+
   Handlers (D5.5). Delegates, beans and connectors are only called through :invoke; the result goes in ctx
   :invoked {site {key result}} and decide runs again from the same state. A site is one place of
   one token, so a call in a loop runs each time round. ${execution.setVariable(..)} is applied
@@ -47,15 +51,24 @@
     retire the boundary token. Interrupting cycle timers fire once.
   - event-based gateway: one token per following catch event in the gateway's own scope; the
     first to fire cancels the others (:interrupted) and the gateway token.
-  Conditions are evaluated on arrival at an intermediate catch or gateway branch, and by
-  :conditions/evaluate (every waiting conditional, each firing again while true; the variable
-  filters of the definition are ignored). :message/correlate wakes the first waiting token
+  Conditions are evaluated when armed (filters ignored), once per variable written or removed in
+  or above the event's scope (variableName and variableEvents apply, interrupting events first),
+  and by :conditions/evaluate (every waiting conditional). :message/correlate wakes the first waiting token
   (sorted by id) with that name and, when the command has a key, an equal key; :signal/deliver
   wakes all. A message or timer command that finds nothing fails; a signal is a no-op.
-  Signal throw events, and message throw events without an implementation, are no-ops here:
-  delivery to other runs is the shell's job and in-run delivery is not needed yet. A message throw
-  or end event with an implementation behaves as a service task. Compensation boundaries are not
-  armed.
+  A signal throw wakes the run's own waiting tokens at once; the :calls entry it adds has the shell
+  deliver to other runs and signal start events. A message throw or end event with an
+  implementation behaves as a service task, else it is a no-op.
+
+  Compensation (Camunda 7.24). Completing an activity with a compensation boundary subscribes its
+  handler in the enclosing scope (:compensation/subscribed); boundaries are never armed. A scope
+  that completes holding subscriptions, or with a compensation event subprocess, keeps its local
+  variables and becomes a subscription of its parent (:holder names the completed step).
+  Cancelling a scope discards them. A throw takes the subscriptions of its own scope only (with
+  activityRef, of that activity) and starts every handler at once as its siblings, marked
+  :thrown-by, then waits. A compensated scope is a new token (:records = the completed step) that
+  takes over the variables and runs the event subprocess, or else its own handlers. A cancel end
+  cancels the rest of the transaction, compensates it and leaves by the cancel boundary.
 
   Errors (phase 2 item 6). Error and escalation boundaries are armed as tokens like the others but
   open no subscription or job. :step/bpmn-error on a task token (external task, handler) and error
@@ -66,7 +79,8 @@
   thrown code and message in errorCodeVariable/errorMessageVariable (written from the holder's
   scope outward) and follows the boundary's flows in the holder's parent scope.
   Uncaught (Camunda 7 BpmnExceptionHandler, execution.end(true)): the thrower's path just ends as
-  at a none end event, no incident, no run failure. UNCERTAIN, see differential testing.
+  at a none end event, no incident, no run failure. In a called run an escalation the caller
+  catches interrupting cancels the run; non-interrupting, it is reported in :escalated.
   Escalation: intermediate throw and end events with an escalation definition propagate the same
   way from their scope; an interrupting boundary cancels as for errors, a non-interrupting one
   spawns a token and stays armed and the thrower continues. Uncaught escalations are ignored.
@@ -77,9 +91,18 @@
   after output mappings and flow selection, the chosen flows kept in the job. A boundary event or
   gateway branch that must wait after firing moves to a new token outside what it guarded.
   :job/execute resumes an async token; :job/fail applies the element's retry cycle.
-  TODO phase 6: event subprocesses (error, escalation, message, timer, signal start); a run of a
-  model that has any is rejected with :engine/unsupported at :run/start."
+  Multi-instance (wf.bpmn.multi-instance). The body token holds nrOfInstances,
+  nrOfActiveInstances and nrOfCompletedInstances; loopCounter and the element variable are on the
+  instance token, in sequential loops on the body (as in Camunda). Instances are queued as [:instance body-id i] and get their token only when started, so a completion
+  condition met by an earlier one leaves the rest without history.
+
+  Event subprocesses. Message, signal, timer and conditional starts are armed with their scope
+  (run or subprocess) as a token at the start event, like boundary tokens. Error and escalation
+  starts open nothing; they are searched before the scope's boundaries. An interrupting one cancels
+  the rest of the scope, including its boundary subscriptions and jobs but not its error and
+  escalation boundaries. A link throw stands for the link catch of its name."
   (:require [clojure.string :as str]
+            [wf.bpmn.multi-instance :as mi]
             [wf.engine.evolve :as evo]
             [wf.engine.expr :as expr]
             [wf.engine.timer :as timer]
@@ -139,13 +162,14 @@
       event (assoc :event-name event))))
 
 (defn- ectx [env]
-  (let [{:keys [extra task]} @(:v env)
+  (let [{:keys [extra task external-task]} @(:v env)
         sc (eval-scope env)]
     (cond-> (assoc (:ctx env)
                    :vars (merge (visible env sc) extra)
                    :local-vars (merge (scope-plain env sc) extra)
                    :execution (execution env))
-      task (assoc :task task))))
+      task (assoc :task task)
+      external-task (assoc :external-task external-task))))
 
 (declare put!)
 
@@ -212,7 +236,8 @@
     (emit! env :variable/set (cond-> {:name n :scope scope :value typed}
                                (:seq old) (assoc :replaces (:seq old))
                                language (assoc :language language)))
-    (vswap! (:v env) assoc-in [:vs scope n] {:value typed :seq sq})))
+    (vswap! (:v env) assoc-in [:vs scope n] {:value typed :seq sq})
+    (vswap! (:v env) update :changed (fnil conj []) [scope n (if old "update" "create")])))
 
 (defn- owner [env scope n]
   (some #(when (contains? (get-in @(:v env) [:vs %]) n) %) (chain env scope)))
@@ -226,7 +251,13 @@
   (when-let [sq (:seq (get-in @(:v env) [:vs scope n]))]
     (emit! env :variable/removed {:name n :scope scope :set-seq sq}))
   (vswap! (:v env) update :vs (fn [vs] (let [vs (update vs scope dissoc n)]
-                                          (cond-> vs (empty? (get vs scope)) (dissoc scope))))))
+                                         (cond-> vs (empty? (get vs scope)) (dissoc scope))))))
+
+(defn- quietly
+  "Writes made by f raise no variable events for conditional events."
+  [env f]
+  (let [before (:changed @(:v env))]
+    (try (f) (finally (vswap! (:v env) assoc :changed before)))))
 
 (defn- drop-scope-vars! [env scope]
   (doseq [n (sort (keys (get-in @(:v env) [:vs scope])))] (drop-var! env scope n)))
@@ -265,9 +296,18 @@
 (defn- write-outputs! [env tok e]
   (doseq [[n t l] (eval-outputs env (:outputs e))] (put! env (:scope tok) n t l)))
 
+(defn- unmapped?
+  "A step with locals was mapped already; a loop instance starts with its counter and element."
+  [env tid {:keys [mi-body]}]
+  (if mi-body
+    (let [element (get-in (elem env mi-body) [:multi-instance :element-variable])]
+      (every? #{"loopCounter" element} (keys (get-in @(:v env) [:vs tid]))))
+    (not (contains? (:scopes (st env)) tid))))
+
 (defn- start-mappings! [env tid e]
-  (when (and (seq (:inputs e)) (not (contains? (:scopes (st env)) tid)))
-    (doseq [[n t l] (eval-inputs env (:inputs e))] (put-local! env tid n t l))))
+  (when (and (seq (:inputs e)) (unmapped? env tid e))
+    (let [inputs (eval-inputs env (:inputs e))]
+      (quietly env #(doseq [[n t l] inputs] (put-local! env tid n t l))))))
 
 (defn- enqueue-front! [env ids] (vswap! (:v env) update :queue #(into (vec ids) %)))
 
@@ -386,6 +426,17 @@
 
 ;;; reachability
 
+(defn- link-target
+  "A link throw stands for the link catch of the same name in its scope."
+  [env id]
+  (let [e (elem env id)]
+    (if (and (= :intermediate-throw-event (:type e)) (= :link (get-in e [:event :kind])))
+      (some (fn [c] (when (and (= :intermediate-catch-event (:type c)) (= (:scope e) (:scope c))
+                               (= (get-in e [:event :name]) (get-in c [:event :name])))
+                      (:id c)))
+            (vals (get-in env [:model :elements])))
+      id)))
+
 (defn- reachable? [env from to]
   (loop [todo [from] seen #{}]
     (cond
@@ -395,7 +446,7 @@
         (cond
           (= x to) true
           (seen x) (recur todo seen)
-          :else (recur (into todo (map #(get-in env [:model :flows % :to])) (:out (elem env x)))
+          :else (recur (into todo (map #(link-target env (get-in env [:model :flows % :to]))) (:out (elem env x)))
                        (conj seen x)))))))
 
 (defn- can-reach-join? [env j-id]
@@ -404,11 +455,13 @@
         target (:process-step jt)]
     (some (fn [[id t]]
             (and (not= id j-id)
+                 (not (:thrown-by t))
                  (= (:scope t) (:scope jt))
                  (not (contains? (:joins s) id))
                  ;; a token at the gateway itself is the join token; others must travel on
                  (some #(reachable? env % target)
-                       (map #(get-in env [:model :flows % :to]) (:out (elem env (:process-step t)))))))
+                       (map #(link-target env (get-in env [:model :flows % :to]))
+                            (:out (elem env (:process-step t)))))))
           (:tokens s))))
 
 (defn- join-ready? [env j-id e]
@@ -417,8 +470,8 @@
          (case (:type e)
            :parallel-gateway (>= (count (:arrived j)) (count (:in e)))
            :inclusive-gateway (and (seq (:arrived j))
-                                       (or (>= (count (:arrived j)) (count (:in e)))
-                                           (not (can-reach-join? env j-id))))))))
+                                   (or (>= (count (:arrived j)) (count (:in e)))
+                                       (not (can-reach-join? env j-id))))))))
 
 ;;; flow selection
 
@@ -440,9 +493,9 @@
 
 ;;; moving tokens
 
-(defn- start-token! [env step scope]
+(defn- start-token! [env step scope & [extra]]
   (let [id (new-id env)]
-    (emit! env :step/started {:step-id id :process-step step :scope scope})
+    (emit! env :step/started (merge {:step-id id :process-step step :scope scope} extra))
     id))
 
 (defn- find-join-token [env step scope]
@@ -453,7 +506,7 @@
         (:tokens (st env))))
 
 (defn- arrive! [env flow from scope]
-  (let [to (:to flow)
+  (let [to (link-target env (:to flow))
         e (elem env to)
         src (elem env (:from flow))
         language (when (and (:condition flow) (not= :parallel-gateway (:type src))
@@ -471,8 +524,10 @@
         (emit! env :step/started {:step-id id :process-step to :scope scope})
         id))))
 
-(declare raise-error! leave! guarded boundary? gateway-child? out-scope cancel-boundaries! end-of-path!
-         cancelling!)
+(declare raise-error! leave! guarded boundary? esp-start? armed? gateway-child? out-scope cancel-boundaries!
+         end-of-path! cancelling! instance-ended! retry-cycle-text dispatch-conditions! handler-done!
+         record-completion! preserved? forget! esp-starts fire-boundary!
+         run-element!)
 
 (defn- async-wait? [t] (= :async (get-in t [:waiting :kind])))
 
@@ -492,13 +547,17 @@
           (throw (ex-info "task priority is not a number" {::expr/error "task priority is not a number"}))))
     0))
 
+(defn- initial-retries [env tid e]
+  (timer/initial-retries (retry-cycle-text env tid e)))
+
 (defn- job! [env tid e kind data]
-  (let [{:keys [suspended priority]}
+  (let [retries (initial-retries env tid e)
+        {:keys [suspended priority]}
         (get-in env [:ctx :job-overrides (jobdef/id (:definition/id (st env)) (:id e)
                                                     (jobdef/variant kind (:phase data)))])]
     (emit! env :job/created
            (cond-> (merge {:job-id (new-id env) :step-id tid :process-step (:id e) :kind kind
-                           :retries timer/default-retries
+                           :retries retries
                            :priority (or priority (job-priority env e))
                            :exclusive (:exclusive? e true)}
                           data)
@@ -508,40 +567,52 @@
   "Park token tid behind an async-after job; a boundary or gateway branch token is replaced by one
   outside the guarded step, so that the caller can cancel it."
   [env tid tok e flows]
-  (drop-scope-vars! env tid)
+  (if-let [body (:mi-body e)]
+    (let [keep? #{"loopCounter" (get-in (elem env body) [:multi-instance :element-variable])}]
+      (when-not (preserved? env tid)
+        (doseq [n (sort (remove keep? (keys (get-in @(:v env) [:vs tid]))))] (drop-var! env tid n))))
+    (when-not (preserved? env tid) (drop-scope-vars! env tid)))
   (cancel-boundaries! env tid)
   (let [tid (if (or (boundary? env tok) (gateway-child? env tok))
               (let [scope (out-scope env tok)]
                 (emit! env :step/completed {:step-id tid :process-step (:process-step tok)})
                 (start-token! env (:process-step tok) scope))
-              tid)]
-    (job! env tid e :async (cond-> {:phase :after} (seq flows) (assoc :flows (mapv :id flows))))))
+              tid)
+        scope (:scope (token env tid))]
+    ;; as in Camunda, each flow taken is a job of its own
+    (doseq [[i fs] (map-indexed vector (if (seq flows) (map vector flows) [nil]))]
+      (let [tid (if (zero? i) tid (start-token! env (:process-step tok) scope))]
+        (job! env tid e :async (cond-> {:phase :after} fs (assoc :flows (mapv :id fs))))))))
 
 (defn- finish-step!
   "Complete the token and follow flows from scope `to`."
   [env tid tok to flows]
-  (drop-scope-vars! env tid)
-  (cancel-boundaries! env tid)
-  (emit! env :step/completed {:step-id tid :process-step (:process-step tok)})
-  (if (empty? flows)
-    (end-of-path! env to)
-    (enqueue-front! env (mapv #(arrive! env % tid to) flows))))
+  (cond
+    (:thrown-by tok) (handler-done! env tid tok)
+    (:mi-body (elem env (:process-step tok))) (instance-ended! env tid tok)
+    :else (do (when-not (preserved? env tid) (drop-scope-vars! env tid))
+              (cancel-boundaries! env tid)
+              (emit! env :step/completed {:step-id tid :process-step (:process-step tok)})
+              (if (empty? flows)
+                (end-of-path! env to)
+                (enqueue-front! env (mapv #(arrive! env % tid to) flows))))))
 
 (defn- end-of-path! [env scope]
   (when (and (not= scope (:run/id (st env)))
              (token env scope)
-             (not-any? #(and (= scope (:scope %)) (not (boundary? env %))) (vals (:tokens (st env)))))
+             (not-any? #(and (= scope (:scope %)) (not (armed? env %))) (vals (:tokens (st env)))))
     (leave! env scope)))
 
 (defn- cancel-token! [env id reason]
   (when-let [t (token env id)]
     (cancelling! env id)
+    (forget! env id t)
     (drop-scope-vars! env id)
     (emit! env :step/cancelled {:step-id id :process-step (:process-step t) :reason reason})))
 
 (defn- cancel-boundaries! [env tid]
   (doseq [id (->> (:tokens (st env))
-                  (filter (fn [[_ t]] (and (= tid (:scope t)) (boundary? env t))))
+                  (filter (fn [[_ t]] (and (= tid (:scope t)) (armed? env t))))
                   (map key) (sort-by str))]
     (cancel-token! env id :canceled)))
 
@@ -560,7 +631,10 @@
        (element-listen! env tid "end")
        (vswap! (:v env) update :ended conj tid)
        (write-outputs! env tok e)
-       (let [flows (with-es env (:scope tok) (fn [] (select-flows env e)))]
+       (record-completion! env tid tok e)
+       ;; conditions after a multi-instance body still see its nrOf... variables
+       (let [sc (if (= :multi-instance-body (:type e)) tid (:scope tok))
+             flows (with-es env sc (fn [] (select-flows env e)))]
          (if (or park? (:async-after? e))
            (async-after! env tid tok e flows)
            (finish-step! env tid tok (out-scope env tok) flows)))))))
@@ -571,16 +645,31 @@
 (defn- within? [state scope root]
   (loop [s scope] (cond (nil? s) false (= s root) true :else (recur (get-in state [:scopes s :parent])))))
 
-(defn- cancel-scope! [env root reason]
+(defn- cancel-scope! [env root reason & [keep?]]
   (let [s (st env)]
     (doseq [[id t] (->> (:tokens s)
-                        (filter (fn [[_ t]] (within? s (:scope t) root)))
+                        (filter (fn [[id t]] (and (within? s (:scope t) root) (not (and keep? (keep? id t))))))
                         (sort-by (fn [[id t]] [(- (depth s (:scope t))) (str id)])))]
       (cancelling! env id)
+      (forget! env id t)
       (drop-scope-vars! env id)
       (emit! env :step/cancelled {:step-id id :process-step (:process-step t) :reason reason}))))
 
-(declare throw-from!)
+(defn- interrupt-listeners!
+  "Runs the listeners of the activity of token root, and of all inside it, ahead of its
+  cancellation."
+  [env root]
+  (let [s (st env)]
+    (doseq [id (concat (->> (:tokens s)
+                            (filter (fn [[_ t]] (within? s (:scope t) root)))
+                            (sort-by (fn [[id t]] [(- (depth s (:scope t))) (str id)]))
+                            (map key))
+                       [root])
+            :when (token env id)]
+      (cancelling! env id)
+      (vswap! (:v env) update :ended conj id))))
+
+(declare throw-from! throw-compensation! throw-signal! cancel-end!)
 
 (defn- end-step! [env tid e]
   (let [tok (token env tid)]
@@ -590,18 +679,28 @@
       (cancel-scope! env (:scope tok) :terminated))
     (end-of-path! env (:scope tok))))
 
+(defn- finish-end! [env tid e]
+  ;; a caught interrupting throw has cancelled this token
+  (when (token env tid)
+    (if (:async-after? e)
+      (async-after! env tid (token env tid) e nil)
+      (end-step! env tid e))))
+
 (defn- end! [env tid e]
   (let [tok (token env tid)
         kind (get-in e [:event :kind])]
     (element-listen! env tid "end")
     (vswap! (:v env) update :ended conj tid)
     (write-outputs! env tok e)
-    (when (#{:error :escalation} kind) (throw-from! env (:scope tok) kind (get-in e [:event :code]) nil))
-    ;; a caught interrupting throw has cancelled this token
+    (when (#{:error :escalation} kind)
+      (throw-from! env (:scope tok) kind (get-in e [:event :code]) (get-in e [:event :message])))
+    (when (= :signal kind) (throw-signal! env tid e))
+    ;; the signal may have interrupted the thrower
     (when (token env tid)
-      (if (:async-after? e)
-        (async-after! env tid (token env tid) e nil)
-        (end-step! env tid e)))))
+      (case kind
+        :cancel (cancel-end! env tid)
+        :compensation (when-not (throw-compensation! env tid e) (finish-end! env tid e))
+        (finish-end! env tid e)))))
 
 (defn- start-element [env scope-key]
   (->> (vals (get-in env [:model :elements]))
@@ -610,10 +709,293 @@
        (sort-by :loc)
        first))
 
+(defn- initial-element
+  "Where a start by key begins: the none start event, else the only start event of the process."
+  [env]
+  (let [k (get-in env [:model :model/key])
+        starts (filter #(and (= :start-event (:type %)) (= k (:scope %)))
+                       (vals (get-in env [:model :elements])))]
+    (or (start-element env k)
+        (when (= 1 (count starts)) (first starts)))))
+
 (defn- enter-scope! [env tid e]
   (if-let [s (start-element env (:id e))]
     (enqueue-front! env [(start-token! env (:id s) tid)])
     (throw (ex-info "subprocess has no none start event" {::expr/error "subprocess has no none start event"}))))
+
+;;; multi-instance
+
+(defn- expr-fail [msg] (throw (ex-info msg {::expr/error msg})))
+
+(defn- loop-collection [env {[kind x :as c] :collection}]
+  (let [v (if (and (= :el/lit kind) (string? x))
+            (get (visible env (eval-scope env)) x)
+            (eval-expr env c))]
+    (if (or (sequential? v) (instance? java.util.Collection v))
+      (vec v)
+      (expr-fail "multi-instance collection is not a collection"))))
+
+(defn- instance-count [env {:keys [cardinality] :as spec}]
+  (let [n (if cardinality
+            (let [v (eval-expr env cardinality)]
+              (cond (number? v) (long v)
+                    (string? v) (parse-long (str/trim v))))
+            (count (loop-collection env spec)))]
+    (if (and n (not (neg? n)))
+      n
+      (expr-fail "number of multi-instance instances must be a non-negative number"))))
+
+(defn- counter [env scope n]
+  (long (or (get-in @(:v env) [:vs scope n :value :value])
+            (expr-fail (str "multi-instance variable " n " is missing")))))
+
+;; as in Camunda, conditional events see the loop counters being written
+(defn- set-counter! [env scope n x]
+  (put-local! env scope n (expr/->value x)))
+
+(defn- start-instances! [env tid {{:keys [sequential?] :as spec} :multi-instance}]
+  (let [n (instance-count env spec)]
+    (if (zero? n)
+      (leave! env tid)
+      (let [started (if sequential? 1 n)]
+        (set-counter! env tid "nrOfInstances" n)
+        (set-counter! env tid "nrOfCompletedInstances" 0)
+        (set-counter! env tid "nrOfActiveInstances" started)
+        (enqueue-front! env (mapv (fn [i] [:instance tid i]) (range started)))))))
+
+(defn- start-instance!
+  "The new token, or nil when the body is gone or its element cannot be evaluated."
+  [env body i]
+  (when-let [tok (token env body)]
+    (let [{:keys [inner] {:keys [element-variable collection] :as spec} :multi-instance}
+          (elem env (:process-step tok))
+          tid (volatile! nil)]
+      (vswap! (:v env) assoc :current body)
+      (guarded
+       env body
+       (fn []
+         (let [item (when (and element-variable collection)
+                      (vswap! (:v env) assoc :extra {"loopCounter" i})
+                      (try (let [c (loop-collection env spec)]
+                             (when-not (< i (count c))
+                               (expr-fail "multi-instance collection has too few elements"))
+                             [(expr/->value (nth c i))])
+                           (finally (vswap! (:v env) dissoc :extra))))]
+           (vreset! tid (start-token! env inner body))
+           (let [sc (if (:sequential? spec) body @tid)]
+             (set-counter! env sc "loopCounter" i)
+             (when item (quietly env #(put-local! env sc element-variable (first item))))))))
+      @tid)))
+
+(defn- instance-ended!
+  "Counts the instance, then leaves the body, or starts the next one of a sequential loop."
+  [env tid tok]
+  (let [body (:scope tok)
+        {{:keys [sequential? completion-condition]} :multi-instance} (elem env (:process-step (token env body)))
+        n (counter env body "nrOfInstances")
+        done (inc (counter env body "nrOfCompletedInstances"))
+        active (cond-> (counter env body "nrOfActiveInstances") (not sequential?) dec)
+        i (counter env (if sequential? body tid) "loopCounter")
+        ;; handlers do not see the loop variables of one instance
+        _ (when (preserved? env tid)
+            (doseq [v ["loopCounter" (get-in (elem env (:process-step (token env body)))
+                                             [:multi-instance :element-variable])]
+                    :when v]
+              (drop-var! env tid v)))
+        met? (when completion-condition
+               (at-site env tid [tid :completion] nil nil
+                        (fn []
+                          (vswap! (:v env) assoc :extra {"nrOfInstances" n
+                                                         "nrOfCompletedInstances" done
+                                                         "nrOfActiveInstances" active})
+                          (try (eval-cond env completion-condition)
+                               (finally (vswap! (:v env) dissoc :extra))))))]
+    (set-counter! env body "nrOfCompletedInstances" done)
+    (when-not sequential? (set-counter! env body "nrOfActiveInstances" active))
+    (when-not (preserved? env tid) (drop-scope-vars! env tid))
+    (cancel-boundaries! env tid)
+    (emit! env :step/completed {:step-id tid :process-step (:process-step tok)})
+    (cond
+      (or met? (if sequential? (>= (inc i) n) (or (>= done n) (zero? active))))
+      ;; the body's boundary events are still armed for the last counter writes
+      (do (dispatch-conditions! env)
+          (when (token env body)
+            (cancel-scope! env body :canceled)
+            (leave! env body)))
+      sequential? (enqueue-front! env [[:instance body (inc i)]]))))
+
+;;; compensation
+
+(defn- subscriptions
+  "Compensation subscriptions owned by scope, oldest first."
+  [env scope]
+  (filterv #(= scope (:scope %)) (:compensations (st env))))
+
+(defn- preserved? [env tid]
+  (boolean (some #(= tid (:holder %)) (:compensations (st env)))))
+
+(defn- unsubscribe! [env {:keys [id]}]
+  (emit! env :compensation/removed {:subscription-id id}))
+
+(defn- discard!
+  "Drop the subscriptions of scope, and what completed scopes among them still hold."
+  [env scope]
+  (doseq [{:keys [holder] :as r} (subscriptions env scope)]
+    (unsubscribe! env r)
+    (when holder
+      (discard! env holder)
+      (drop-scope-vars! env holder))))
+
+(defn- forget! [env tid tok]
+  (discard! env tid)
+  (when-let [old (:records tok)]
+    (discard! env old)
+    (drop-scope-vars! env old)))
+
+(defn- compensation-handler
+  "Element run to compensate activity e, or nil."
+  [env e]
+  (when-let [h (some #(when (and (= :boundary-event (:type %)) (= (:id e) (:attached-to %))
+                                 (= :compensation (get-in % [:event :kind])))
+                        (:handler %))
+                     (vals (get-in env [:model :elements])))]
+    (or (:mi-body (elem env h)) h)))
+
+(defn- compensation-es
+  "Start event of the compensation event subprocess of scope-key, or nil."
+  [env scope-key]
+  (some #(when (= :compensation (get-in % [:event :kind])) %) (esp-starts env scope-key)))
+
+(def ^:private scope-types #{:sub-process :transaction :event-sub-process :multi-instance-body})
+
+(defn- record-completion! [env tid tok e]
+  (when-not (or (:thrown-by tok) (:records tok))
+    (let [owner (out-scope env tok)
+          subscribe! (fn [step holder]
+                       (emit! env :compensation/subscribed
+                              (cond-> {:subscription-id (new-id env) :scope-id owner
+                                       :activity (:id e) :process-step step}
+                                holder (assoc :holder holder))))]
+      (when (scope-types (:type e))
+        (let [es (compensation-es env (:id e))]
+          (when (or es (seq (subscriptions env tid)))
+            (subscribe! (if es (:scope es) (:id e)) tid))))
+      ;; newest, so that it runs ahead of what the scope holds
+      (when-let [h (compensation-handler env e)]
+        (subscribe! h nil)))))
+
+(defn- own-scopes
+  "The event subprocesses between a throw in scope and the scope it acts for."
+  [env scope acting]
+  (take-while #(not= % acting) (iterate #(:scope (token env %)) scope)))
+
+(defn- start-handler!
+  "Token in scope for subscription r, waited for by thrower."
+  [env thrower scope {:keys [activity process-step holder]}]
+  (if holder
+    (let [id (start-token! env activity scope {:thrown-by thrower :records holder})]
+      (quietly env #(doseq [[n {:keys [value]}] (sort-by key (get-in @(:v env) [:vs holder]))]
+                      (put-local! env id n value)
+                      (drop-var! env holder n)))
+      id)
+    (start-token! env process-step scope {:thrown-by thrower})))
+
+(defn- compensate!
+  "Start the handlers of rs in (scope-of r), newest first; handlers that are scopes run after the
+  plain ones, the last found first. True when thrower has to wait."
+  [env thrower scope-of rs]
+  (when (seq rs)
+    (doseq [r rs] (unsubscribe! env r))
+    (let [scoped? (fn [{:keys [activity process-step holder]}]
+                    (if holder
+                      (not= activity process-step)
+                      (contains? scope-types (:type (elem env process-step)))))
+          started (mapv (fn [r] [(scoped? r) (start-handler! env thrower (scope-of r) r)]) (rseq (vec rs)))]
+      (enqueue-front! env (mapv (fn [[_ id]] [:compensate id])
+                                (concat (remove first started) (reverse (filter first started))))))
+    true))
+
+(defn- acting-scope
+  "The scope a throw in scope acts for: an event subprocess stands for the one around it."
+  [env scope]
+  (let [tok (token env scope)]
+    (if (and tok
+             (not (:records tok))
+             (= :event-sub-process (:type (elem env (:process-step tok)))))
+      (recur env (:scope tok))
+      scope)))
+
+(defn- throw-compensation! [env tid e]
+  (let [from (:scope (token env tid))
+        scope (acting-scope env from)
+        owner (or (:records (token env scope)) scope)
+        own (set (own-scopes env from scope))
+        a (get-in e [:event :activity-ref])
+        activities (when a #{a (:mi-body (elem env a))})]
+    (compensate! env tid #(if (own (:scope %)) (:scope %) scope)
+                 (cond->> (filterv #(or (= owner (:scope %)) (own (:scope %))) (:compensations (st env)))
+                   a (filterv #(activities (:activity %)))))))
+
+(defn- leave-transaction!
+  "The cancel end tid has compensated: follow the cancel boundary, cancelling the transaction (the
+  whole body of a multi-instance one)."
+  [env tid]
+  (let [{:keys [scope process-step]} (token env tid)
+        holder (if (:mi-body (elem env (:process-step (token env scope))))
+                 (:scope (token env scope))
+                 scope)
+        host (:process-step (token env holder))
+        be (some #(when (and (= :boundary-event (:type %)) (= host (:attached-to %))
+                             (= :cancel (get-in % [:event :kind])))
+                    %)
+                 (vals (get-in env [:model :elements])))]
+    (when-not be
+      (fail! :engine/no-cancel-boundary (str "no cancel boundary event for cancel end event " process-step)))
+    (drop-scope-vars! env tid)
+    (emit! env :step/completed {:step-id tid :process-step process-step})
+    (fire-boundary! env (start-token! env (:id be) holder) be nil :canceled)))
+
+(defn- cancel-end! [env tid]
+  (let [{tx :scope} (token env tid)
+        rs (subscriptions env tx)]
+    (cancel-scope! env tx :canceled (fn [id _] (= id tid)))
+    (when-not (compensate! env tid (constantly tx) rs)
+      (leave-transaction! env tid))))
+
+(defn- resume-thrower! [env tid]
+  (when-let [tok (token env tid)]
+    (let [e (elem env (:process-step tok))]
+      (vswap! (:v env) assoc :current tid)
+      (cond
+        (:records tok) (handler-done! env tid tok)
+        (not= :end-event (:type e)) (leave! env tid)
+        (= :cancel (get-in e [:event :kind])) (leave-transaction! env tid)
+        :else (finish-end! env tid e)))))
+
+(defn- handler-done! [env tid {:keys [thrown-by process-step] :as tok}]
+  (forget! env tid tok)
+  (drop-scope-vars! env tid)
+  (cancel-boundaries! env tid)
+  (emit! env :step/completed {:step-id tid :process-step process-step})
+  (when-not (some #(= thrown-by (:thrown-by %)) (vals (:tokens (st env))))
+    (resume-thrower! env thrown-by)))
+
+(defn- run-handler!
+  "Run a started handler. Returns nil."
+  [env tid]
+  (when-let [{:keys [records] :as tok} (token env tid)]
+    (let [e (elem env (:process-step tok))]
+      (vswap! (:v env) assoc :current tid)
+      (guarded
+       env tid
+       (fn []
+         (if records
+           (if-let [se (compensation-es env (:id e))]
+             (run-handler! env (start-token! env (:scope se) tid {:thrown-by tid}))
+             (when-not (compensate! env tid (constantly tid) (subscriptions env records))
+               (handler-done! env tid tok)))
+           (run-element! env tid tok e))))))
+  nil)
 
 ;;; wait states
 
@@ -623,6 +1005,18 @@
   (let [e (elem env (:process-step tok))]
     (and (= :boundary-event (:type e))
          (= (:attached-to e) (:process-step (token env (:scope tok)))))))
+
+(defn- esp-start?
+  "Armed event subprocess start token: held by the scope that contains the event subprocess."
+  [env tok]
+  (let [e (elem env (:process-step tok))
+        p (elem env (:scope e))]
+    (and (= :start-event (:type e))
+         (= :event-sub-process (:type p))
+         (not= (:id p) (:process-step (token env (:scope tok)))))))
+
+(defn- armed? [env tok]
+  (or (boundary? env tok) (esp-start? env tok)))
 
 (defn- gateway-child? [env tok]
   (some->> (token env (:scope tok)) :process-step (elem env) :type (= :event-based-gateway)))
@@ -649,9 +1043,17 @@
         (try (timer/arm k (eval-expr env x) (get-in env [:ctx :now]))
              (catch clojure.lang.ExceptionInfo ex
                (if-let [m (::timer/error (ex-data ex))] (throw (ex-info m {::expr/error m})) (throw ex))))
-        ;; only non-interrupting boundary timers repeat
-        repeat (when (and (boundary? env (token env tid)) (false? (:interrupting? e))) repeat)]
+        ;; only non-interrupting boundary and event subprocess timers repeat
+        repeat (when (and (armed? env (token env tid)) (false? (:interrupting? e))) repeat)]
     (job! env tid e :timer (cond-> {:due due} repeat (assoc :repeat repeat)))))
+
+(defn- holds?
+  "A conditional that cannot be evaluated, e.g. over a missing variable, is false."
+  [env tid e]
+  (vswap! (:v env) assoc :current tid)
+  (try (boolean (eval-cond env (get-in e [:event :condition])))
+       (catch clojure.lang.ExceptionInfo ex
+         (if (::expr/error (ex-data ex)) false (throw ex)))))
 
 (defn- arm-wait!
   "Open the subscription or job of the catch event, receive task or boundary event e held by
@@ -663,22 +1065,49 @@
     (case (:kind ev)
       (:message :signal) (do (sub! env tid (:kind ev) (:name ev) (:correlation-key ev)) false)
       :conditional (do (sub! env tid :conditional nil nil)
-                       (and (not (boundary? env (token env tid)))
-                            (do (vswap! (:v env) assoc :current tid)
-                                (boolean (eval-cond env (:condition ev))))))
+                       (and (not (armed? env (token env tid))) (holds? env tid e)))
       :timer (do (timer-job! env tid e ev) false)
       false)))
 
 (def ^:private armable-boundary #{:message :signal :timer :conditional :error :escalation})
 (def ^:private attachable #{:user-task :receive-task :service-task :send-task :business-rule-task
-                            :manual-task :task :call-activity :sub-process :transaction})
+                            :manual-task :task :call-activity :sub-process :transaction :multi-instance-body})
+
+(defn- interrupting? [e]
+  (not (false? (:interrupting? e))))
+
+(defn- check-conditions!
+  "Evaluate newly armed conditionals, interrupting ones first."
+  [env armed]
+  (enqueue-front! env (->> armed
+                           (filter (fn [[_ e]] (= :conditional (get-in e [:event :kind]))))
+                           (sort-by (fn [[_ e]] (if (interrupting? e) 0 1)))
+                           (map (fn [[id _]] [:condition id])))))
+
+(defn- arm! [env scope elements]
+  (check-conditions! env (mapv (fn [e]
+                                 (let [id (start-token! env (:id e) scope)]
+                                   (arm-wait! env id e)
+                                   [id e]))
+                               (sort-by :loc elements))))
 
 (defn- arm-boundaries! [env tid e]
-  (doseq [b (->> (vals (get-in env [:model :elements]))
-                 (filter #(and (= :boundary-event (:type %)) (= (:id e) (:attached-to %))
-                               (armable-boundary (get-in % [:event :kind]))))
-                 (sort-by :loc))]
-    (arm-wait! env (start-token! env (:id b) tid) b)))
+  (arm! env tid (->> (vals (get-in env [:model :elements]))
+                     (filter #(and (= :boundary-event (:type %)) (= (:id e) (:attached-to %))
+                                   (armable-boundary (get-in % [:event :kind])))))))
+
+(defn- esp-starts
+  "Start events of the event subprocesses directly in scope-key."
+  [env scope-key]
+  (let [elements (get-in env [:model :elements])]
+    (->> (vals elements)
+         (filter #(and (= :start-event (:type %))
+                       (let [p (get elements (:scope %))]
+                         (and (= :event-sub-process (:type p)) (= scope-key (:scope p)))))))))
+
+(defn- arm-event-subprocesses! [env scope scope-key]
+  (arm! env scope (filter #(#{:message :signal :timer :conditional} (get-in % [:event :kind]))
+                          (esp-starts env scope-key))))
 
 (declare trigger!)
 
@@ -738,14 +1167,50 @@
 (defn- message-impl? [e]
   (and (:impl e) (= :message (get-in e [:event :kind]))))
 
+(defn- typed-visible [env scope]
+  (into {} (mapcat (fn [sc] (map (fn [[k v]] [k (:value v)]) (get-in @(:v env) [:vs sc]))))
+        (reverse (chain env scope))))
+
+(defn- typed-local [env scope]
+  (update-vals (get-in @(:v env) [:vs scope] {}) :value))
+
+(def ^:private null-value {:type :null :value nil})
+
+(defn- in-variables [env tid mappings]
+  (reduce (fn [acc {:keys [all? local? source source-expression target]}]
+            (let [from (if local?
+                         (typed-local env tid)
+                         (typed-visible env (nearest-scope env tid)))]
+              (cond
+                all? (merge acc from)
+                source-expression (assoc acc target (expr/->value (eval-expr env source-expression)))
+                :else (assoc acc target (get from source null-value)))))
+          {} mappings))
+
+(defn- call! [env tid e]
+  (let [{:keys [called-element binding version version-tag business-key in]} (:call e)
+        text (fn [x] (when x (some-> (eval-expr env x) str)))
+        call (cond-> {:step-id tid
+                      :run-id (new-id env)
+                      :key (text called-element)
+                      :binding (or binding "latest")
+                      :variables (in-variables env tid in)}
+               version (assoc :version (text version))
+               version-tag (assoc :version-tag (text version-tag))
+               business-key (assoc :business-key (text business-key)))]
+    (emit! env :call/started {:step-id tid :process-step (:id e) :called-run-id (:run-id call)})
+    (vswap! (:v env) update :calls (fnil conj []) call)))
+
 (defn- wait! [env tid e]
   (case (:type e)
+    :call-activity (call! env tid e)
     :user-task (let [task-id (new-id env)]
                  (emit! env :task/created
                         (cond-> {:task-id task-id :step-id tid :process-step (:id e)}
                           (:name e) (assoc :name (:name e))))
                  (task-listen! env tid task-id "create"))
-    (:receive-task :intermediate-catch-event) (when (arm-wait! env tid e) (leave! env tid))
+    (:receive-task :intermediate-catch-event)
+    (when (or (= :link (get-in e [:event :kind])) (arm-wait! env tid e)) (leave! env tid))
     (:service-task :send-task :business-rule-task) (run-impl! env tid e)
     nil))
 
@@ -764,7 +1229,7 @@
 (defn- raise! [env tid msg language]
   (vswap! (:v env) update :failed (fnil conj #{}) tid)
   (emit! env :incident/raised (cond-> {:incident-id (new-id env) :step-id tid :kind :expression :message msg}
-                                 language (assoc :language language))))
+                                language (assoc :language language))))
 
 (defn- guarded [env tid f]
   (try (f)
@@ -781,8 +1246,14 @@
   (case (:type e)
     :script-task (do (run-script! env e) (leave! env tid))
     :intermediate-throw-event
-    (if (message-impl? e)
-      (run-impl! env tid e)
+    (cond
+      (message-impl? e) (run-impl! env tid e)
+      (= :compensation (get-in e [:event :kind]))
+      (when-not (throw-compensation! env tid e) (leave! env tid))
+      (= :signal (get-in e [:event :kind]))
+      (do (throw-signal! env tid e)
+          (when (token env tid) (leave! env tid)))
+      :else
       (do (when (= :escalation (get-in e [:event :kind]))
             (throw-from! env (:scope tok) :escalation (get-in e [:event :code]) nil))
           (when (token env tid) (leave! env tid))))
@@ -793,14 +1264,27 @@
       (leave! env tid))
     :end-event (if (message-impl? e) (run-impl! env tid e) (end! env tid e))
     :event-based-gateway (open-gateway! env tid e)
-    (:sub-process :transaction) (do (arm-boundaries! env tid e) (enter-scope! env tid e))
+    (:sub-process :transaction) (do (arm-boundaries! env tid e)
+                                    (arm-event-subprocesses! env tid (:id e))
+                                    (enter-scope! env tid e))
+    :event-sub-process (let [se (first (filter #(= (:id e) (:scope %)) (esp-starts env (:scope e))))]
+                         (arm-event-subprocesses! env tid (:id e))
+                         (enqueue-front! env [(start-token! env (:id se) tid)]))
+    :multi-instance-body (do (arm-boundaries! env tid e) (start-instances! env tid e))
     ;; a boundary token only gets here when resumed
     :boundary-event (leave! env tid)
     (do (when (attachable (:type e)) (arm-boundaries! env tid e))
         (wait! env tid e))))
 
-(defn- process! [env tid]
-  (when-let [tok (token env tid)]
+(declare check-condition! run-handler!)
+
+(defn- process! [env item]
+  (when-let [[tid tok] (let [tid (cond
+                                   (not (vector? item)) item
+                                   (= :instance (first item)) (start-instance! env (nth item 1) (nth item 2))
+                                   (= :compensate (first item)) (run-handler! env (nth item 1))
+                                   :else (check-condition! env (nth item 1)))]
+                         (when-let [tok (token env tid)] [tid tok]))]
     (when-not (async-wait? tok)
       (let [e (elem env (:process-step tok))]
         (vswap! (:v env) assoc :current tid)
@@ -812,6 +1296,7 @@
 
 (defn- drain! [env]
   (loop []
+    (dispatch-conditions! env)
     (let [[id & more] (:queue @(:v env))]
       (when id
         (vswap! (:v env) assoc :queue (vec more))
@@ -834,7 +1319,8 @@
 
 (defn- finish! [env]
   (let [s (st env)]
-    (when (and (= :active (:run/status s)) (empty? (:tokens s)))
+    (when (and (= :active (:run/status s)) (every? #(esp-start? env %) (vals (:tokens s))))
+      (cancel-boundaries! env (run-id env))
       (process-listen! env "end")
       (emit! env :run/ended {:status :completed}))))
 
@@ -842,13 +1328,14 @@
   "End and delete listeners of a token about to be cancelled, if its step had started."
   [env id]
   (let [tok (token env id)]
-    (when-not (or (boundary? env tok)
+    (when-not (or (armed? env tok)
                   (gateway-child? env tok)
                   (async-wait? tok)
                   (contains? (:joins (st env)) id)
+                  (:records tok)
                   (contains? (:ended @(:v env)) id))
-      (when-let [task-id (get-in tok [:waiting :task-id])] (task-listen! env id task-id "delete"))
-      (element-listen! env id "end"))))
+      (element-listen! env id "end")
+      (when-let [task-id (get-in tok [:waiting :task-id])] (task-listen! env id task-id "delete")))))
 
 (defn- run-loop! [env] (settle! env) (finish! env))
 
@@ -859,43 +1346,76 @@
 
 ;;; errors and escalations
 
-(declare completable-token close-job! fire-boundary! resolve-incident!)
+(declare completable-token close-job! resolve-incident!)
+
+(defn- best-match
+  "Of [code value] pairs ordered by preference, the value of a matching code, else of a catch-all."
+  [code cands]
+  (second (or (first (filter #(= code (first %)) (remove #(str/blank? (first %)) cands)))
+              (first (filter #(str/blank? (first %)) cands)))))
+
+(defn- boundary-catcher [env h kind code]
+  (best-match code (->> (:tokens (st env))
+                        (keep (fn [[id t]]
+                                (let [be (elem env (:process-step t))]
+                                  (when (and (= h (:scope t)) (boundary? env t) (= kind (get-in be [:event :kind])))
+                                    [(:loc be) (get-in be [:event :code]) id]))))
+                        (sort-by first)
+                        (map rest))))
+
+(defn- esp-catcher [env scope-key from kind code]
+  (best-match code (->> (esp-starts env scope-key)
+                        (filter #(and (= kind (get-in % [:event :kind])) (not= from (:scope %))))
+                        (sort-by :loc)
+                        (map (fn [se] [(get-in se [:event :code]) se])))))
 
 (defn- find-catcher
-  "Armed boundary token of kind that catches code on step token h, else on the nearest enclosing
-  step scope outward; a matching code beats a catch-all."
+  "What catches code thrown at step token (or scope) h: at each level outward the event
+  subprocesses inside, then the armed boundaries on it. An event subprocess does not catch what is
+  thrown inside itself."
   [env h kind code]
-  (loop [h h]
-    (when-let [tok (token env h)]
-      (let [cands (for [[id t] (:tokens (st env))
-                        :when (and (= h (:scope t)) (boundary? env t))
-                        :let [be (elem env (:process-step t))
-                              c (get-in be [:event :code])]
-                        :when (and (= kind (get-in be [:event :kind]))
-                                   (or (str/blank? c) (= c code)))]
-                    [(str/blank? c) (:loc be) id])]
-        (or (some-> (seq (sort-by (juxt first second) cands)) first peek)
-            (recur (:scope tok)))))))
+  (loop [h h from nil]
+    (let [tok (token env h)
+          scope-key (if tok (:process-step tok) (get-in env [:model :model/key]))]
+      (if-let [se (esp-catcher env scope-key from kind code)]
+        {:scope h :element se}
+        (when tok
+          (if-let [b (boundary-catcher env h kind code)]
+            {:boundary b :element (elem env (:process-step (token env b)))}
+            (recur (:scope tok) (:process-step tok))))))))
 
-(defn- catch! [env bid code message]
-  (let [tok (token env bid)
-        be (elem env (:process-step tok))
-        ev (:event be)
-        holder (:scope tok)
-        vscope (:scope (token env holder))]
-    (vswap! (:v env) assoc :current bid)
+(declare fire-event-subprocess!)
+
+(defn- catch! [env {:keys [boundary scope element]} code message]
+  (let [ev (:event element)
+        vscope (if boundary (:scope (token env (:scope (token env boundary)))) scope)]
+    (when boundary (vswap! (:v env) assoc :current boundary))
     (doseq [[k v] [[(or (:error-code-variable ev) (:escalation-code-variable ev)) code]
                    [(:error-message-variable ev) message]]
             :when k]
       (put! env vscope k (expr/->value v)))
-    (fire-boundary! env bid be nil :error)))
+    (if boundary
+      (fire-boundary! env boundary element nil :error)
+      (fire-event-subprocess! env scope element :error))))
+
+;; the caller cancels this run and handles the error at its call activity
+(defn- propagate! [env kind code message]
+  (cancel-scope! env (run-id env) :error)
+  (vswap! (:v env) assoc :queue [] :raised {:kind kind :code code :message message})
+  (process-listen! env "end")
+  (emit! env :run/ended {:status :canceled :reason (str (name kind) " caught by calling process")}))
 
 (defn- throw-from!
-  "Propagate from step token h (usually a scope). True when a boundary caught it."
+  "Propagate from step token h (usually a scope). True when something caught it."
   [env h kind code message]
-  (when-let [b (find-catcher env h kind code)]
-    (catch! env b code message)
-    true))
+  (if-let [c (find-catcher env h kind code)]
+    (do (catch! env c code message)
+        true)
+    (when (:run/parent (st env))
+      (case (some-> (get-in env [:ctx :caught-by-caller?]) (apply [kind code]))
+        :interrupting (do (propagate! env kind code message) true)
+        :non-interrupting (do (vswap! (:v env) update :escalated (fnil conj []) {:code code}) true)
+        nil))))
 
 ;; no error boundary caught it: the path ends here, as in Camunda
 (defn- raise-error! [env tid code message]
@@ -903,10 +1423,7 @@
     (close-job! env (:waiting tok))
     (when-not (throw-from! env tid :error code message)
       (element-listen! env tid "end")
-      (drop-scope-vars! env tid)
-      (cancel-boundaries! env tid)
-      (emit! env :step/completed {:step-id tid :process-step (:process-step tok)})
-      (end-of-path! env (:scope tok)))))
+      (finish-step! env tid tok (:scope tok) []))))
 
 (defn- bpmn-error! [env {:keys [step-id error-code error-message variables]}]
   (let [tid (completable-token env step-id)]
@@ -925,13 +1442,13 @@
   (let [tok (token env tid)]
     (when (= :external-task (get-in tok [:waiting :kind]))
       (vswap! (:v env) assoc :current tid)
-      (vswap! (:v env) assoc-in [:extra "externalTask"] info)
+      (vswap! (:v env) assoc :external-task info)
       (try (some (fn [d] (when (and (:expression d) (eval-cond env (:expression d))) d))
                  (:error-event-definitions (elem env (:process-step tok))))
-           (finally (vswap! (:v env) dissoc :extra))))))
+           (finally (vswap! (:v env) dissoc :external-task))))))
 
 (defn- fail-step! [env {:keys [step-id message details worker-id retries retry-timeout-ms
-                              variables local-variables]}]
+                               variables local-variables]}]
   (let [tid (completable-token env step-id)]
     (vswap! (:v env) assoc :current tid)
     (set-result-vars! env tid variables local-variables)
@@ -965,10 +1482,15 @@
 (defn- completable-token [env tid]
   (let [tok (or (token env tid) (fail! :engine/no-such-step "no such step" :step-id tid))
         e (elem env (:process-step tok))]
-    (when (or (contains? #{:sub-process :transaction :event-based-gateway :boundary-event} (:type e))
+    (when (or (contains? #{:sub-process :transaction :event-sub-process :event-based-gateway
+                           :boundary-event :multi-instance-body}
+                         (:type e))
+              (esp-start? env tok)
+              (= :call-activity (get-in tok [:waiting :kind]))
               (async-wait? tok)
               (gateway-child? env tok)
-              (contains? (:joins (st env)) tid))
+              (contains? (:joins (st env)) tid)
+              (some #(= tid (:thrown-by %)) (vals (:tokens (st env)))))
       (fail! :engine/not-completable "step is not a wait state" :step-id tid))
     tid))
 
@@ -985,18 +1507,25 @@
   (let [tok (token env (completable-token env tid))]
     (vswap! (:v env) assoc :current tid)
     (set-vars! env (nearest-scope env tid) vars)
-    (when-let [task-id (get-in tok [:waiting :task-id])] (task-listen! env tid task-id "complete"))
-    (close-job! env (:waiting tok))
-    (leave! env tid)))
+    (dispatch-conditions! env)
+    (when (token env tid)
+      (vswap! (:v env) assoc :current tid)
+      (when-let [task-id (get-in tok [:waiting :task-id])] (task-listen! env tid task-id "complete"))
+      (close-job! env (:waiting tok))
+      (leave! env tid))))
 
 (defn- complete-step! [env tid vars local-vars]
   (let [tid (completable-token env tid)]
     (vswap! (:v env) assoc :current tid)
     (set-result-vars! env tid vars local-vars)
-    (if-let [d (external-error env tid {})]
-      (raise-error! env tid (:error-code d) (:error-message d))
-      (complete-token! env tid nil))
+    (dispatch-conditions! env)
+    (when (token env tid)
+      (if-let [d (external-error env tid {})]
+        (raise-error! env tid (:error-code d) (:error-message d))
+        (complete-token! env tid nil)))
     (run-loop! env)))
+
+(declare rearm!)
 
 (defn- fire-boundary! [env bid be vars reason]
   (let [tok (token env bid) w (:waiting tok) holder (:scope tok)]
@@ -1016,16 +1545,9 @@
                                           (seq flows) (assoc :flows (mapv :id flows))))
                                   (enqueue-front! env (mapv #(arrive! env % bid to) flows))))
                               :ok)))
-        (cond
-          (and (= :timer (:kind w)) (:repeat w))
-          (let [{:keys [due repeat]} (try (timer/arm :cycle (:repeat w) (get-in env [:ctx :now]) {:after? true})
-                                          (catch clojure.lang.ExceptionInfo ex
-                                            (if-let [m (::timer/error (ex-data ex))]
-                                              (throw (ex-info m {::expr/error m}))
-                                              (throw ex))))]
-            (job! env bid be :timer (cond-> {:due due} repeat (assoc :repeat repeat))))
-          (= :timer (:kind w)) (emit! env :step/completed {:step-id bid :process-step (:process-step tok)})))
+        (rearm! env bid be w))
       (let [parent (out-scope env tok)]
+        (interrupt-listeners! env holder)
         (leave! env bid (:async-before? be))
         (when-not (token env bid)
           (cancel-scope! env holder reason)
@@ -1044,12 +1566,45 @@
       (emit! env :step/completed {:step-id g :process-step (:process-step gtok)})
       (end-of-path! env parent))))
 
+(defn- rearm!
+  "A non-interrupting event fired: its token stays, unless a timer has no cycle left."
+  [env tid e w]
+  (cond
+    (and (= :timer (:kind w)) (:repeat w))
+    (let [{:keys [due repeat]} (try (timer/arm :cycle (:repeat w) (get-in env [:ctx :now]) {:after? true})
+                                    (catch clojure.lang.ExceptionInfo ex
+                                      (if-let [m (::timer/error (ex-data ex))]
+                                        (throw (ex-info m {::expr/error m}))
+                                        (throw ex))))]
+      (job! env tid e :timer (cond-> {:due due} repeat (assoc :repeat repeat))))
+    (= :timer (:kind w)) (emit! env :step/completed {:step-id tid :process-step (:id e)})))
+
+(defn- fire-event-subprocess!
+  "Start the event subprocess of start event se in scope (the run or a subprocess token)."
+  [env scope se reason]
+  (when (interrupting? se)
+    ;; error and escalation boundaries of the scope open no subscription, so they stay
+    (cancel-scope! env scope reason
+                   (fn [_ t] (let [e (elem env (:process-step t))]
+                               (and (= scope (:scope t))
+                                    (boundary? env t)
+                                    (#{:error :escalation} (get-in e [:event :kind])))))))
+  (enqueue-front! env [(start-token! env (:scope se) scope)]))
+
+(defn- fire-armed-start! [env tid se vars]
+  (let [{w :waiting scope :scope} (token env tid)]
+    (set-vars! env scope vars)
+    (when (= :timer (:kind w)) (close-job! env w))
+    (fire-event-subprocess! env scope se :interrupted)
+    (when-not (interrupting? se) (rearm! env tid se w))))
+
 (defn- trigger!
   "A subscription or timer of token tid was satisfied."
   [env tid vars]
   (let [tok (token env tid) e (elem env (:process-step tok))]
     (vswap! (:v env) assoc :current tid)
     (cond (= :boundary-event (:type e)) (fire-boundary! env tid e vars :interrupted)
+          (esp-start? env tok) (fire-armed-start! env tid e vars)
           (gateway-child? env tok) (fire-gateway! env tid vars)
           :else (complete-token! env tid vars))))
 
@@ -1088,14 +1643,54 @@
     (trigger! env tid variables))
   (run-loop! env))
 
+(defn- throw-signal!
+  "Camunda delivers to the waiting events before the thrower leaves."
+  [env tid {:keys [event]}]
+  (vswap! (:v env) assoc :current tid)
+  (let [nm (str (eval-expr env (:name event)))
+        vars (in-variables env tid (:in event))]
+    (vswap! (:v env) update :calls (fnil conj []) {:signal nm :variables vars})
+    (doseq [[wid w] (waiting-with env :signal #(= nm (:name %)))
+            :when (still-waiting? env wid w)]
+      (trigger! env wid vars))
+    (vswap! (:v env) assoc :current tid)))
+
+(defn- check-condition!
+  "Fire the conditional event of token tid if it holds. Returns nil."
+  [env tid]
+  (when (= :conditional (get-in (token env tid) [:waiting :kind]))
+    (let [e (elem env (:process-step (token env tid)))]
+      (guarded env tid #(when (holds? env tid e) (trigger! env tid nil)))))
+  nil)
+
+(defn- listens?
+  "Whether the conditional of token tid sees the variable event."
+  [env tid [scope nm op]]
+  (let [{:keys [variable-name variable-events]} (:event (elem env (:process-step (token env tid))))
+        events (set (mapcat #(str/split (str/trim %) #"\s*,\s*") variable-events))]
+    (and (some #{scope} (chain env (nearest-scope env tid)))
+         (or (nil? variable-name) (= variable-name nm))
+         (or (empty? events) (contains? events op)))))
+
+(defn- dispatch-conditions!
+  "Re-evaluate the conditionals that see each variable written since the last call."
+  [env]
+  (when-let [changes (seq (:changed @(:v env)))]
+    (vswap! (:v env) assoc :changed [])
+    (doseq [change changes]
+      (doseq [[tid w] (->> (waiting-with env :conditional (constantly true))
+                           (sort-by (fn [[tid _]]
+                                      [(if (interrupting? (elem env (:process-step (token env tid)))) 0 1)
+                                       (str tid)])))
+              :when (and (still-waiting? env tid w) (listens? env tid change))]
+        (check-condition! env tid)))
+    (recur env)))
+
 (defn- evaluate-conditions! [env {:keys [variables]}]
-  (set-vars! env (run-id env) variables)
+  (quietly env #(set-vars! env (run-id env) variables))
   (doseq [[tid w] (waiting-with env :conditional (constantly true))
           :when (still-waiting? env tid w)]
-    (vswap! (:v env) assoc :current tid)
-    (guarded env tid
-             #(when (eval-cond env (get-in (elem env (:process-step (token env tid))) [:event :condition]))
-                (trigger! env tid nil))))
+    (check-condition! env tid))
   (run-loop! env))
 
 (defn- fire-timer! [env {:keys [job-id]}]
@@ -1164,16 +1759,86 @@
       (if local? (put-local! env sc n v) (put! env sc n v)))
     (doseq [n remove]
       (when-let [o (if local? (when (contains? (get-in @(:v env) [:vs sc]) n) sc) (owner env sc n))]
-        (drop-var! env o n)))))
+        (drop-var! env o n)
+        (vswap! (:v env) update :changed (fnil conj []) [o n "delete"])))))
+
+;;; returns from a called run
+
+(defn- call-token [env {:keys [step-id called-run-id]}]
+  (when (= called-run-id (get-in (token env step-id) [:waiting :run-id]))
+    step-id))
+
+(defn- out-variables!
+  "Output mappings, evaluated against the called run's variables."
+  [env tid variables]
+  (let [plain (update-vals variables expr/value->plain)]
+    (doseq [{:keys [all? local? source source-expression target]} (:out (:call (elem env (:process-step (token env tid)))))
+            :let [pairs (cond
+                          all? (sort-by key variables)
+                          source-expression
+                          [[target (expr/->value
+                                    (evaluate env #(expr/evaluate source-expression
+                                                                  (assoc % :vars plain :local-vars plain))))]]
+                          :else [[target (get variables source null-value)]])]
+            [n v] pairs]
+      (if local?
+        (put-local! env tid n v)
+        (put! env (nearest-scope env tid) n v)))))
+
+(defn- returning! [env c f]
+  (when-let [tid (call-token env c)]
+    (vswap! (:v env) assoc :current tid)
+    (try (out-variables! env tid (:variables c))
+         (catch clojure.lang.ExceptionInfo ex
+           (if-let [m (::expr/error (ex-data ex))]
+             (fail! :engine/call-failed (str "output mapping failed: " m))
+             (throw ex))))
+    (f tid)
+    (run-loop! env)))
+
+(defn- empty-scope? [env scope]
+  (not-any? #(and (= scope (:scope %)) (not (armed? env %))) (vals (:tokens (st env)))))
+
+(defn- prune!
+  "Cancel the scopes that a removed token leaves empty."
+  [env scope]
+  (when (and (not= scope (run-id env)) (token env scope) (empty-scope? env scope))
+    (let [parent (:scope (token env scope))]
+      (cancel-boundaries! env scope)
+      (cancel-token! env scope :canceled)
+      (prune! env parent))))
+
+(defn- call-cancelled!
+  "The called run was deleted: its call activity is cancelled with it."
+  [env {:keys [reason] :as c}]
+  (when-let [tid (call-token env c)]
+    (let [tok (token env tid)
+          body (:scope tok)]
+      (vswap! (:v env) assoc :current tid)
+      (when (:mi-body (elem env (:process-step tok)))
+        (when-not (:sequential? (:multi-instance (elem env (:process-step (token env body)))))
+          (set-counter! env body "nrOfActiveInstances" (dec (counter env body "nrOfActiveInstances")))))
+      (cancel-boundaries! env tid)
+      (cancel-token! env tid :canceled)
+      (prune! env body)
+      (if (empty-scope? env (run-id env))
+        (do (cancel-boundaries! env (run-id env))
+            (process-listen! env "end")
+            (emit! env :run/ended (cond-> {:status :canceled} reason (assoc :reason reason))))
+        (run-loop! env)))))
+
+(defn catches?
+  "How the run catches what step token step-id throws: nil, :interrupting or :non-interrupting."
+  [model state step-id kind code]
+  (when-let [c (find-catcher {:model (mi/expand model) :v (volatile! {:state state})} step-id kind code)]
+    (if (interrupting? (:element c)) :interrupting :non-interrupting)))
 
 (defn- run-command! [env c]
   (let [s (st env)
         run-id (:run/id s)]
     (case (:type c)
       :run/start
-      (do (when (some #(= :event-sub-process (:type %)) (vals (get-in env [:model :elements])))
-            (fail! :engine/unsupported "event subprocesses are not supported yet"))
-          (emit! env :run/started
+      (do (emit! env :run/started
                  (cond-> {:definition-id (:definition-id c) :root-id run-id}
                    (:business-key c) (assoc :business-key (:business-key c))
                    (:parent c) (assoc :parent (:parent c))))
@@ -1181,11 +1846,12 @@
           (process-listen! env "start")
           (let [se (if (:start-element c)
                      (elem env (:start-element c))
-                     (start-element env (get-in env [:model :model/key])))]
+                     (initial-element env))]
             (when-not se (fail! :engine/no-start "no none start event"))
-            (enqueue-front! env [(start-token! env (:id se) run-id)]))
+            (enqueue-front! env [(start-token! env (:id se) run-id)])
+            (arm-event-subprocesses! env run-id (get-in env [:model :model/key])))
           (run-loop! env))
-      :variables/set (variables-set! env c)
+      :variables/set (do (variables-set! env c) (run-loop! env))
       :step/complete (complete-step! env (:step-id c) (:variables c) (:local-variables c))
       :step/bpmn-error (bpmn-error! env c)
       :step/fail (fail-step! env c)
@@ -1201,6 +1867,10 @@
       :message/correlate (correlate! env c)
       :signal/deliver (deliver-signal! env c)
       :conditions/evaluate (evaluate-conditions! env c)
+      :call/return (returning! env c #(leave! env %))
+      :call/error (returning! env c #(raise-error! env % (:code c) (:message c)))
+      :call/escalation (returning! env c #(throw-from! env % :escalation (:code c) nil))
+      :call/cancel (call-cancelled! env c)
       :run/suspend (when (= :active (:run/status s)) (emit! env :run/suspension-set {:suspended true}))
       :run/activate (when (= :suspended (:run/status s)) (emit! env :run/suspension-set {:suspended false}))
       :run/cancel (do (cancel-scope! env run-id :canceled)
@@ -1211,15 +1881,15 @@
 
 (def ^:private suspended-ok
   #{:run/suspend :run/activate :run/cancel :variables/set :job/fail :job/update
-    :incident/resolve :incident/annotate})
+    :incident/resolve :incident/annotate :call/cancel})
 
 (defn decide
   "(model state command ctx) => {:events [Decided] :invoke nil-or-request}. On :invoke no events
   are returned; run again from the same state with the result in (:invoked ctx)."
   [model state command ctx]
-  (let [env {:model model :ctx ctx
+  (let [env {:model (mi/expand model) :ctx ctx
              :v (volatile! {:state state :events [] :queue [] :vs (init-vars state ctx) :current nil
-                    :failed #{} :applied #{} :ended #{}})}]
+                            :failed #{} :applied #{} :ended #{}})}]
     (cond
       (and (= :suspended (:run/status state)) (not (suspended-ok (:type command))))
       (throw (ex-info "run is suspended" {:type :engine/suspended :run-id (:run/id state)}))
@@ -1230,7 +1900,11 @@
       :else
       (try
         (run-command! env command)
-        {:events (:events @(:v env)) :invoke nil}
+        (let [{:keys [events calls raised escalated]} @(:v env)]
+          (cond-> {:events events :invoke nil}
+            calls (assoc :calls calls)
+            raised (assoc :raised raised)
+            escalated (assoc :escalated escalated)))
         (catch clojure.lang.ExceptionInfo ex
           (if-let [req (::expr/invoke (ex-data ex))]
             {:events []
@@ -1257,13 +1931,14 @@
             (nth @made i)))))))
 
 (defn decide-invoking
-  "Runs decide, calling (f invoke) for each request, until done; returns the events. invoked:
+  "Runs decide, calling (f invoke) for each request, until done; returns the events, with the :calls to start and the
+  error :raised to the caller as metadata. invoked:
   results already known. A :command/detached failure of f is rethrown with :invoked and :at."
   [model state command ctx f invoked]
   (let [ids (replayable (:new-id ctx))]
     (loop [invoked (or invoked {})]
-      (let [{:keys [events invoke]} (decide model state command
-                                            (assoc ctx :new-id (ids) :invoked invoked))]
+      (let [{:keys [events invoke] :as r} (decide model state command
+                                                  (assoc ctx :new-id (ids) :invoked invoked))]
         (if invoke
           (let [at [(:site invoke) (invoke-key invoke)]
                 _ (when (contains? (get invoked (first at)) (second at))
@@ -1275,4 +1950,4 @@
                                                 (assoc (ex-data ex) :invoked invoked :at at)))
                                 (throw ex))))]
             (recur (assoc-in invoked at result)))
-          events)))))
+          (with-meta (vec events) (select-keys r [:calls :raised :escalated])))))))

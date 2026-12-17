@@ -7,7 +7,8 @@
   - :flow/taken whose :to-step is an already existing token is an arrival at a join: the source
     step is recorded in :joins. For ordinary flows the target is started after the flow event.
   - completing or cancelling a step removes its token, scope and join.
-  - subscriptions and jobs have no closing event of their own: they close with the :step/completed
+  - compensation subscriptions are explicit: they outlive the step that made them.
+  - other subscriptions and jobs have no closing event of their own: they close with the :step/completed
     or :step/cancelled of their step-id (and :job/completed when a job is consumed).
   - an incident of a job is remembered on the token waiting for that job.
   - :variable/set with a scope id that is a live token but no scope yet (input mappings) creates
@@ -22,7 +23,8 @@
           {:run/id (:root-id data) :run/status :active :scopes {(:root-id data) {:parent nil}}
            :tokens {} :joins {} :compensations []})
       (assoc :definition/id (:definition-id data) :run/status :active)
-      (cond-> (:business-key data) (assoc :run/business-key (:business-key data)))))
+      (cond-> (:business-key data) (assoc :run/business-key (:business-key data))
+              (:parent data) (assoc :run/parent (:parent data)))))
 
 (defmethod apply-event :run/ended [state {:keys [data]}]
   (assoc state :run/status (:status data)))
@@ -39,10 +41,22 @@
                 (cond-> {:parent (:scope t)}
                   (:process-step t) (assoc :process-step (:process-step t)))))))
 
-(defmethod apply-event :step/started [state {{:keys [step-id process-step scope]} :data}]
+(defmethod apply-event :step/started
+  [state {{:keys [step-id process-step scope thrown-by records]} :data}]
   (-> state
       (ensure-scope scope)
-      (assoc-in [:tokens step-id] {:process-step process-step :scope scope :waiting {:kind :none}})))
+      (assoc-in [:tokens step-id] (cond-> {:process-step process-step :scope scope :waiting {:kind :none}}
+                                    thrown-by (assoc :thrown-by thrown-by)
+                                    records (assoc :records records)))))
+
+(defmethod apply-event :compensation/subscribed
+  [state {{:keys [subscription-id scope-id activity process-step holder]} :data}]
+  (update state :compensations (fnil conj [])
+          (cond-> {:id subscription-id :scope scope-id :activity activity :process-step process-step}
+            holder (assoc :holder holder))))
+
+(defmethod apply-event :compensation/removed [state {{:keys [subscription-id]} :data}]
+  (update state :compensations (fn [cs] (filterv #(not= subscription-id (:id %)) cs))))
 
 (defn- remove-step [state id]
   (-> state
@@ -76,6 +90,9 @@
                         (and (= :timer kind) repeat) (assoc :repeat repeat)
                         phase (assoc :phase phase)
                         flows (assoc :flows flows))))
+
+(defmethod apply-event :call/started [state {{:keys [step-id called-run-id]} :data}]
+  (wait state step-id {:kind :call-activity :run-id called-run-id}))
 
 (defn- waiting-on [state k v]
   (some (fn [[id t]] (when (= v (get (:waiting t) k)) id)) (:tokens state)))

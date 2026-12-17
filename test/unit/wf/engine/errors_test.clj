@@ -127,9 +127,10 @@
       (s/finish-at drv "escalated")
       (is (s/ended? drv)))))
 
-(deftest event-subprocess-rejected
+(deftest event-subprocess-does-not-block-start
   (let [drv (d/driver (s/load-model "event-subprocess"))]
-    (is (= :engine/unsupported (thrown-type #(d/start! drv))))))
+    (d/start! drv)
+    (is (= ["t"] (d/steps-at drv)))))
 
 (deftest technical-failure
   (let [drv (s/start "err-task")

@@ -392,6 +392,8 @@ Problems that stopped a run and need someone to act, such as a job with no retri
 | `process_step_id` | text | yes | Where the run waits |
 | `failed_process_step_id` | text | yes | What failed, if different |
 | `job_id` | uuid | yes | Job without retries left |
+| `cause_incident_id` | uuid | yes | Incident of the called run this one reports; else its own id |
+| `root_incident_id` | uuid | yes | Incident where the chain started; else its own id |
 | `type` | text | | `failedJob`, `failedExternalTask`, or a client's own type |
 | `configuration` | text | yes | Given by the client for its own types |
 | `message` | text | yes | |
@@ -483,7 +485,7 @@ Primary key `(job_id)`. Indexes: `(kind, due_at, priority desc)` for runnable jo
 
 #### `wf.subscriptions`
 
-Messages, signals and conditions that a run is waiting for, or that would start one.
+Messages, signals and conditions that a run is waiting for, or that would start one, and the compensation handlers it has subscribed. A `compensation` row has no `name` or `step_id`, and `process_step_id` is the handler, the completed subprocess or its compensation event subprocess; the API calls the type `compensate`.
 
 | Column | Type | Null | Meaning |
 | --- | --- | --- | --- |
