@@ -115,7 +115,7 @@ Insert only. Rows are ordered and hash-chained within a stream (D6.3, D6.5).
 | --- | --- | --- | --- |
 | `period` | date | | Partition month of the stream; not hashed |
 | `event_id` | bigint | | Global sequence; tells the sealer what is new; not hashed |
-| `stream_kind` | text | | `run`, `imported`, `task`, `decision`, `deployment`, `definition`, `batch`, `identity`, `access-rule`, `filter`, `tombstone`, `period` |
+| `stream_kind` | text | | `run`, `imported`, `task`, `decision`, `deployment`, `definition`, `batch`, `identity`, `access-rule`, `filter`, `tombstone`, `archive` |
 | `stream_id` | uuid | | What the stream is about |
 | `seq` | integer | | Position in the stream, from 1 without gaps |
 | `root_id` | uuid | yes | Root run |
@@ -174,6 +174,8 @@ Insert only. One row a minute when there are new events (D6.5).
 | `created_at` | timestamptz | | |
 
 Primary key `(seal_id)`.
+
+Implementation (`wf.audit.seal`): each head is 52 bytes (stream id 16, seq 4, hash 32), sorted by stream id; `root` is the Merkle root of the heads. `hash` is SHA-256 of `"wf-seal-1"`, `seal_id` and `last_event_id` (8 bytes each, big-endian), `root` and `prev_hash` (32 zero bytes for the first seal). `signature` is Ed25519 over `hash`; `key_id` and `created_at` are not hashed. The sealer takes the write side of `commit-lock` on H2 and waits for older open transactions on PostgreSQL, so a seal never skips a late commit. An external anchor (`:audit/seals :anchor`, file sink) receives each seal as a JSON line chained by `prev-line`. `verify` (CLI, `/api/status/seals?verify=true`, scheduled) checks seals, chains, per-seal heads and the anchor. Events after the last seal are counted, not flagged.
 
 ### 3.2 Models
 
@@ -645,8 +647,9 @@ Primary key `(kind, source_id)`.
 | `import_items` | Import | Import | - | By hand after sign-off |
 
 - With the default `:hide`, a deletion removes derived rows only. `events` and `files` keep everything.
+- `:erase` and `:purge` leave one `removal` job per deletion; its `payload` lists, per `history/deleted` event, the stream, period, seqs, event id and effective mode (a deletion of single events is always erased). `clean` (`wf.service.removal`; on H2 the service itself, every 5 seconds) carries an item out when its event is sealed and the run has ended, and deletes the job when all items are done. Erasing nulls `data` and `data_salt` of the covered events, except `history/deleted` and `stream/purged`, and deletes the files with `owner_id` of the stream (those that the erased events name, for single events). Purging does that for the whole stream, appends a tombstone and deletes the events. The tombstone is a `stream/purged` event, seq 1 of a `tombstone` stream whose id is derived from the purged stream's (`wf.id/tombstone-id`), in the base period; `subject_id` is the purged stream. When every stream of a past month is purged, it writes the tombstones and calls `wf.drop_partitions(month)`, which drops the month's partitions of the ten tables if the eight derived ones hold no rows of it; otherwise rows are deleted. Every step is repeatable.
 - Nothing except `jobs` and `subscriptions` is removed merely because it has finished. Their past is in `events`.
-- `archive` detaches the month's partitions of all ten partitioned tables together. Seals are copied into the export and stay in the database.
+- `archive` detaches the month's partitions of all ten partitioned tables together, then exports them (layout in DESIGN 6.6). Seals are copied into the export and stay in the database. Its state is in the `archive` stream of the month (id `wf.id/period-id`, base period) with the events `period/archived`, `period/export-rewritten`, `period/dropped` and `period/restored`; the state is the last of archived, dropped and restored. Restoring attaches the tables with a temporary CHECK constraint so that attaching does not scan them.
 
 ## 5. Use by operation
 
@@ -683,11 +686,11 @@ Every command also inserts into `events`, updates `runs.seq` and `runs.state` if
 | Camunda's executions, activity statistics | `runs` and `steps`, `WHERE open`; the activity instance tree of one run comes from `runs.state` |
 | Jobs, external tasks | `jobs` |
 | Job definitions | `job_definitions` |
-| History lists | The same tables without `open`, joined to `runs` for removal time and business key |
+| History lists | The `:history-*` entities of `resources/query/entities.edn`: the same tables without `open`, joined to `runs` for removal time and business key; they sort NULL first ascending, as Camunda does |
 | Historic decisions | `decisions`, then `events` for inputs and outputs |
-| Job log, external task log, identity link log, variable details, user operation log | `events` by `type`, `subject_id`, `actor` or `op_id` |
+| Job log, external task log, identity link log, variable details, user operation log | `events` of the visible runs (authorized through the history process instance entity), turned into entries by `wf.history.log` and filtered, sorted and paged in memory; no projection tables. Capped at 5000 runs per query. Not covered: job definition ids, hostnames, removal times, `detail/{id}/data`, the Execute job operation, annotation updates |
 | Historic job state, such as `withJobsRetrying` | `jobs` joined to `runs` |
-| Metrics | `events` and `steps` counts |
+| Metrics, history activity statistics | `steps`, `runs` and `decisions` timestamps in 15 minute buckets, `steps` and `incidents` grouped by activity. Job, acquisition and clean-up metrics are empty; task worker and user counts are not supported |
 | Any list, with authorization on | Also `access_rules`; memberships come from the principal |
 
 ### Login and access
@@ -708,7 +711,9 @@ Every command also inserts into `events`, updates `runs.seq` and `runs.state` if
 | History deletion, `:hide` | `runs` and its rows | Deletes derived rows, or sets `variables.hidden` |
 | History deletion, `:erase` and `:purge` | As above | As above, plus a `removal` job. `clean` then alters `events` and deletes from `files` |
 | Time to live | `runs.removal_at`, `decisions.removal_at`, `batches.removal_at` | As for a deletion |
-| Archive | All partitions of one month, `seals` | Detaches the partitions |
+
+Statements for deletion, cleanup and the cleanable reports are in `sql/common/history.sql`. A root run that ends with a definition time to live gets a `history/removal-time-set` event (end plus days); its projection sets `removal_at` on the whole tree, and a called run inserted later copies its root's. A standalone decision evaluation carries `removal-time` in its event. A time to live change affects only runs ending later. `due-roots` pages by `(removal_at, run_id)`, skips trees with an open run, and cleanup appends a `history/deleted` per run stream of a tree in one transaction. A single historic variable deletion names every `variable/set` and `variable/removed` seq of that variable, so the event-based logs drop them.
+| Archive | All partitions of one month, `seals` | Detaches the partitions; the export directory is written; `archive` stream events |
 | Import, live | Camunda; `import_items` | Open rows in all work and waiting tables, `files`, `import_items` |
 | Import, history | Camunda; `import_items` | `events`, `files` and closed rows; never open rows |
 
@@ -716,9 +721,9 @@ Every command also inserts into `events`, updates `runs.seq` and `runs.state` if
 
 | Role | Rights |
 | --- | --- |
-| `wf_owner` | Owns both schemas; used for migrations only |
+| `wf_owner` | Owns both schemas; used for migrations and `archive` |
 | `wf_service` | Select and insert on `events`, `files` and `seals`; full use of the rows in all other tables; no rights in `wf_part`; may call the function that creates partitions |
-| `wf_maintenance` | What `clean`, `redact` and `archive` need: update and delete on `events` and `files`, and `wf_part` |
+| `wf_maintenance` | What `clean` and `redact` need: update and delete on `events` and `files`, insert on `events` (tombstones), the `wf.drop_partitions` function, and `wf_part`. `archive` does not use it: detaching concurrently needs the table owner, so it runs as `wf_owner` |
 
 ## 6. Where Camunda's tables went
 

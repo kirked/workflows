@@ -41,8 +41,10 @@
             [wf.engine.decide :as decide]
             [wf.engine.evolve :as evolve]
             [wf.handlers :as handlers]
+            [wf.history.ttl :as ttl]
             [wf.id :as id]
             [wf.job-definition :as jobdef]
+            [wf.schema.event :as ev]
             [wf.schema.state :as state]
             [wf.service.decision :as decision]
             [wf.service.files :as files]
@@ -147,6 +149,18 @@
             e (events/insert-event! store tx period e)]
         (recur more e (conj out e))))))
 
+(defn- with-removal-time
+  "A root run that ends in this command gets the removal time of its tree: its end plus the time to
+  live of its definition (DESIGN 6.7), recorded so that a rebuild does not depend on later changes."
+  [{:keys [store]} tx run-id root-id definition-id now decided]
+  (if-let [days (when (and (= run-id root-id) (some #(= :run/ended (:type %)) decided))
+                  (:time_to_live (sql/call (:stmts store) :definition-ttl tx {:definition-id definition-id})))]
+    (if-let [at (ttl/removal-time now days)]
+      (with-meta (conj (vec decided) (ev/decided :history/removal-time-set {:removal-time at :strategy :end}))
+        (meta decided))
+      decided)
+    decided))
+
 (defn- load-run
   "The stored run, or nil."
   [{:keys [store]} tx run-id]
@@ -190,6 +204,7 @@
           decided (decide-loop svc tx model st vs command now (inc (count prior))
                                (jobdef/overrides tx (:definition/id st)) invoked
                                (when parent #(caught-by-caller? svc tx parent %1 %2)))
+          decided (with-removal-time svc tx run-id root-id (:definition/id st) now decided)
           stored (append! svc tx t prior decided
                           {:now now :actor (:actor command) :op-id op-id})
           after (reduce evolve/evolve state stored)]

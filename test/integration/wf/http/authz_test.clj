@@ -304,7 +304,13 @@
       [[:delete "/process-definition/{id}"] admin
        (fn [e _] (req :delete (str "/process-definition/" (:definition (definition! e)))))]
       [[:delete "/process-definition/key/{key}"] admin
-       (fn [e _] (req :delete (str "/process-definition/key/" (:key (definition! e)))))]])))
+       (fn [e _] (req :delete (str "/process-definition/key/" (:key (definition! e)))))]
+      [[:put "/process-definition/{id}/history-time-to-live"] admin
+       (fn [_ s] (req :put (str "/process-definition/" (:pd s) "/history-time-to-live")
+                      {:historyTimeToLive 5}))]
+      [[:put "/process-definition/key/{key}/history-time-to-live"] admin
+       (fn [_ _] (req :put "/process-definition/key/diffInst/history-time-to-live"
+                      {:historyTimeToLive 5}))]])))
 
 (defn- decision-rows []
   (concat
@@ -333,7 +339,8 @@
 
 (defn- tenant-rows []
   (for [[method suffix] [[:get ""] [:delete ""] [:get "/xml"] [:get "/diagram"] [:get "/statistics"]
-                         [:get "/startForm"] [:post "/start"] [:put "/suspended"]]]
+                         [:get "/startForm"] [:post "/start"] [:put "/suspended"]
+                         [:put "/history-time-to-live"]]]
     ;; there are no tenants: everyone gets the same 404 or 400
     [[method (str "/process-definition/key/{key}/tenant-id/{tenant}" suffix)] ""
      (fn [_ _] (req method (str "/process-definition/key/diffInst/tenant-id/t" suffix) {}))
@@ -575,6 +582,49 @@
      [[:get uri] all (fn [_ _] (req :get uri)) :status-only])
    [[[:get "/tenant/{id}"] "" (fn [_ _] (req :get "/tenant/x"))]]))
 
+(defn- history-rows []
+  (concat
+   (for [collection ["/history/process-instance" "/history/activity-instance" "/history/task"
+                     "/history/variable-instance" "/history/incident" "/history/decision-instance"
+                     "/history/job-log" "/history/external-task-log" "/history/identity-link-log"
+                     "/history/user-operation" "/history/detail"]
+         method [:get :post]
+         suffix ["" "/count"]]
+     [[method (str collection suffix)] run-read
+      (fn [e _]
+        (when (= "/history/external-task-log" collection) (external! e false))
+        (req method (str collection suffix) (when (= :post method) {})))])
+   (for [path ["/history/process-instance/{id}" "/history/activity-instance/{id}"
+               "/history/decision-instance/{id}" "/history/variable-instance/{id}"
+               "/history/job-log/{id}" "/history/job-log/{id}/stacktrace"
+               "/history/external-task-log/{id}" "/history/external-task-log/{id}/error-details"
+               "/history/detail/{id}"]]
+     [[:get path] ""
+      (fn [_ _] (req :get (str/replace path "{id}" "nope")))])
+   (for [path ["/history/process-instance/{id}" "/history/process-instance/{id}/variable-instances"
+               "/history/variable-instance/{id}"]]
+     ;; of a missing one, everyone gets 404
+     [[:delete path] ""
+      (fn [_ _] (req :delete (str/replace path "{id}" "nope")))])
+   [[[:post "/history/cleanup"] admin (fn [_ _] (req :post "/history/cleanup"))]
+    ;; after the cleanup above, which is the first row of its kind
+    [[:get "/history/cleanup/job"] "AODWUV" (fn [_ _] (req :get "/history/cleanup/job"))]
+    [[:get "/history/cleanup/jobs"] "AODWUV" (fn [_ _] (req :get "/history/cleanup/jobs"))]
+    [[:get "/history/cleanup/configuration"] "AODWUV" (fn [_ _] (req :get "/history/cleanup/configuration"))]
+    [[:get "/history/batch/cleanable-batch-report"] "AODWUV"
+     (fn [_ _] (req :get "/history/batch/cleanable-batch-report")) :status-only]
+    [[:get "/history/batch/cleanable-batch-report/count"] "AODWUV"
+     (fn [_ _] (req :get "/history/batch/cleanable-batch-report/count")) :status-only]]
+   (for [path ["/history/process-definition/cleanable-process-instance-report"
+               "/history/process-definition/cleanable-process-instance-report/count"
+               "/history/decision-definition/cleanable-decision-instance-report"
+               "/history/decision-definition/cleanable-decision-instance-report/count"]]
+     [[:get path] run-read (fn [_ _] (req :get path))])
+   [[[:get "/history/process-definition/{id}/statistics"] run-read
+     (fn [_ s] (req :get (str "/history/process-definition/" (:pd s) "/statistics")))]
+    [[:get "/metrics"] run-write (fn [_ _] (req :get "/metrics" nil "name=process-instances"))]
+    [[:get "/metrics/{name}/sum"] run-write (fn [_ _] (req :get "/metrics/process-instances/sum"))]]))
+
 (defn- command [label allowed f]
   [[:command label] allowed
    (fn [e s] {:method :post :uri "/api/commands" :body (assoc (f e s) :command label)})])
@@ -757,6 +807,8 @@
     [[:get "/api/schema"] all (fn [_ _] {:method :get :uri "/api/schema"}) :status-only]
     [[:get "/api/status/live"] all (fn [_ _] {:method :get :uri "/api/status/live"}) :status-only]
     [[:get "/api/status/ready"] all (fn [_ _] {:method :get :uri "/api/status/ready"}) :status-only]
+    [[:get "/api/status/seals"] "AO" (fn [_ _] {:method :get :uri "/api/status/seals"}) :status-only]
+    [[:get "/api/status/metrics"] "AO" (fn [_ _] {:method :get :uri "/api/status/metrics"}) :status-only]
     [[:get "/api/files/{id}"] dep-read
      (fn [e s] {:method :get :uri (str "/api/files/" (get-in (GET e (str "/api/deployments/" (:dep s)))
                                                              ["resources" 0 "file-id"]))})]
@@ -765,7 +817,7 @@
 
 (defn- matrix []
   (vec (concat (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
-               (command-rows) (native-rows) (external-rows) (job-rows) (task-rows) (filter-rows))))
+               (command-rows) (native-rows) (history-rows) (external-rows) (job-rows) (task-rows) (filter-rows))))
 
 (defn- empty-result? [body]
   (or (= [] body)
@@ -773,7 +825,7 @@
 
 (defn- outcome [{:keys [status body] :as resp} flags]
   (cond
-    (contains? #{403 404} status) :denied
+    (contains? #{403 404 406} status) :denied
     (and (contains? flags :nothing-there) (= 400 status)) :denied
     (and (= 200 status) (empty-result? body) (not (contains? flags :status-only))) :denied
     (< status 300) :allowed

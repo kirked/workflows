@@ -28,6 +28,11 @@
                          {:version 7}))
         "wrong property type")))
 
+(deftest overrides-apply
+  (let [err (openapi/operation-schema @schemas "getHistoricJobLog" "404")]
+    (is (m/validate err {:type "InvalidRequestException" :message "x" :code nil}) "code may be null"))
+  (is (contains? (get-in @schemas [:operations "getHistoricJobLogs" :responses]) "404")))
+
 (deftest all-schemas-build
   (let [reg (openapi/registry @schemas)]
     (doseq [[k s] (:registry @schemas)]

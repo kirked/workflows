@@ -11,7 +11,7 @@
    :subject-id nil :actor "u" :at (Instant/now) :tenant-id nil})
 
 (deftest every-type-has-schema
-  (is (= 63 (count e/types)))
+  (is (= 67 (count e/types)))
   (doseq [t e/types]
     (is (some? (e/data-schema t)) (str t))))
 
@@ -60,7 +60,7 @@
                             {:resources [{:file-id (id/uuid7) :name "a.bpmn" :size -1 :sha256 sha}]})))
         "negative size")
     (is (e/valid? (hdr :deployment :deployment/deleted {:cascade true :mode :hide})))
-    (is (not (e/valid? (hdr :deployment :deployment/deleted {:cascade true :mode :purge}))))
+    (is (not (e/valid? (hdr :deployment :deployment/deleted {:cascade true :mode :bogus}))))
     (let [ok {:kind :decision :key "k" :version 1 :deployment-id dep :file-id (id/uuid7) :sha256 sha
               :parent-id (id/uuid7) :suspended false}]
       (is (e/valid? (hdr :definition :definition/created ok)))

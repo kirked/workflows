@@ -113,7 +113,6 @@ Not compared: connectors (Camunda Run lacks them), Java delegate field injection
 - A process task cannot be made a subtask by `PUT`; `parentTaskId` is ignored for it.
 - A group `owner` identity link is accepted and ignored; a link without a type is a candidate link.
 - Comments and attachments are insert-only events: they survive a projection rebuild, and a comment on a completed task keeps no process instance ids beyond those given.
-- `removalTime` of comments and attachments stays null until history time to live is applied.
 - Attachment content is stored like a file variable (same size limit); `url` attachments have no data.
 - Definition versions keep counting after a cascade delete.
 
@@ -128,6 +127,27 @@ Not compared: connectors (Camunda Run lacks them), Java delegate field injection
 - Unknown bindings and expression syntax errors are rejected at deployment.
 - Outside the mapped result variable, a whole number that fits is an `Integer` here (DESIGN 5.4).
 - Date-valued results of a business rule task are date variables; Camunda stores a Java object, which its JSON serialization cannot write.
+
+## History
+
+`history_test.clj` (`hist-life.bpmn`) compares `/history/*` (process, activity, task, variable, incident lists with counts, sorting, paging and `orQueries`; job, external task, identity link and user operation logs; details; process definition statistics) and `/metrics`. Needs `CAMUNDA_URL` with the job executor off (`start --rest` is not required). Left different:
+
+- Ids of users (`userId`, `assignerId`, `startUserId`), durations, `removalTime`, job definition ids, hostnames, EL error texts and worker ids on external task failure logs are not compared.
+- Activity instance filters on `activityName`, `activityType` and `completeScope` match nothing; `executedJobAfter/Before` match any job event.
+- The user operation log has no `Execute` job entries and is compared with `entityTypeIn`; Camunda answers 500 for `processDefinitionKey` together with `processDefinitionId`.
+- `GET /history/task/{id}` and `/history/incident/{id}` do not exist in Camunda and are not mounted.
+- Metric values are not compared (they accumulate across scenarios); the reporter is `wf`.
+
+## History deletion and time to live
+
+`history_delete_test.clj` (`hist-del.bpmn`) compares the deletions Camunda has REST routes for (`DELETE /history/process-instance/{id}`, its `/variable-instances`, `/history/variable-instance/{id}`), `PUT /process-definition/{id}/history-time-to-live` and by key, the cleanable process, decision and batch reports and `POST /history/cleanup` with its job. Needs `CAMUNDA_URL` without authorization. Left different:
+
+- `removalTime` is not compared (the integration tests check end plus time to live); ids and dates of the cleanup job are not either.
+- `GET /history/cleanup/configuration` reports `enabled: false` while `:history/ttl` enforcement is off; Camunda is always enabled.
+- Time to live by key and tenant is 400 here ("Tenants are not supported"), 404 in Camunda; an unknown definition id is 404, Camunda answers 500.
+- Camunda reports a running instance as 404 (not 400, as DESIGN 6.7 once said), and so do we. Deleting history needs `DELETE_HISTORY` on the definition; a caller without it gets 403 before the 404 of a running instance.
+- Run in `:hide` mode; `wf.service.removal-test` checks that the API answers the same in `:erase` and `:purge`. The user operation log entries of a deleted run are not listed here, because the run is no longer found; Camunda keeps them.
+- Cleanup runs at once and the job is only a record of the last run; the scheduler runs only while enforcement is on and the window is open.
 
 ## Task queries and filters
 

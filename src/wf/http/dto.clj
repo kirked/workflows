@@ -109,6 +109,25 @@
 
 ;;; Definitions
 
+(defn ttl-request-days
+  "The days of a history-time-to-live request body, or a 400 as Camunda answers."
+  [req]
+  (let [v (:historyTimeToLive (body req))
+        days (cond (nil? v) nil
+                   (int? v) v
+                   (number? v) (long v)
+                   (string? v) (parse-long v))]
+    (cond
+      (and (some? v) (nil? days))
+      (fail 400 "InvalidRequestException" "" nil)
+      (nil? days)
+      (fail 400 "NotAllowedException" "Null historyTimeToLive values are not allowed" 0)
+      (neg? days)
+      (fail 400 "BadUserRequestException" "historyTimeToLive is not greater than or equal to 0" 0)
+      (> days Integer/MAX_VALUE)
+      (fail 400 "InvalidRequestException" "" nil)
+      :else days)))
+
 (defn- ttl-days [s]
   (when s
     (or (some-> (re-matches #"\d+" s) parse-long)

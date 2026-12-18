@@ -14,7 +14,7 @@
     :project!        (fn [tx {:events [...]}]); default wf.projection/project!
     :notify!         (fn [{:events [...]}]) after commit
     :clock :ids      default Instant/now and wf.id/uuid7
-    :history-mode    :hide (default); the only mode supported
+    :history-mode    :hide (default), :erase or :purge; what a cascading delete does to history
     :handlers        handler registry; when given, BPMN is checked against it
 
   Failures are ex-info with :type
@@ -46,6 +46,7 @@
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
+            [wf.store.removal :as removal]
             [wf.store.sql :as sql]
             [wf.xml :as xml])
   (:import (java.sql SQLException)
@@ -547,7 +548,8 @@
                                    (append! svc tx {:kind :run :id (:run-id r) :period (:period r)
                                                     :root-id (:root-id r)}
                                             [(ev/decided :history/deleted
-                                                         {:target-stream-id (:run-id r) :mode history-mode
+                                                         {:target-stream-id (:run-id r)
+                                                          :mode (removal/event-mode history-mode [])
                                                           :seqs [] :reason "deployment deleted"})]
                                             ctx)))
                              runs))
@@ -563,6 +565,7 @@
                               ctx)
           stored (-> [] (into run-events) (into def-events) (into dep-events))]
       (project! tx {:events stored})
+      (removal/enqueue! svc tx history-mode run-events)
       (let [moved (resubscribe! svc tx (keep #(when (= "process" (:kind %)) (:model-key %)) defs) ctx)]
         {:deployment dep :op-id op-id :events (into stored moved) :runs (count runs)}))))
 
@@ -570,11 +573,9 @@
   "Deletes a deployment: its derived row goes and its definitions are hidden (their events are
   needed to replay runs). Without :cascade? any open run rejects it (:deploy/has-instances).
   With :cascade? open runs are cancelled through the command service (:command), then the
-  history of every run of its definitions is deleted in :hide mode. Throws :deploy/not-found."
+  history of every run of its definitions is deleted in `:history-mode`. Throws :deploy/not-found."
   [{:keys [ds] :as svc} deployment-id {:keys [cascade? actor] :as opts}]
   (authz/check! :deployment/delete {:deployment-id (id/uuid->text deployment-id)})
-  (when-not (= :hide (:history-mode svc))
-    (throw (failure :deploy/bad-request "only :hide history deletion is supported" {})))
   (when-not (get-deployment svc deployment-id)
     (throw (failure :deploy/not-found "no such deployment" {:deployment-id deployment-id})))
   (when cascade?

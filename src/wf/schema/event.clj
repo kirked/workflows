@@ -8,7 +8,8 @@
   :job/updated :job-definition/updated :subscription/opened :incident/raised
   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
-  :history/removal-time-set :history/deleted :stream/purged :deployment/created
+  :history/removal-time-set :history/deleted :stream/purged :period/archived
+  :period/export-rewritten :period/dropped :period/restored :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
   :definition/time-to-live-set
   :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
@@ -283,6 +284,7 @@
                [:step-id {:optional true} Id]
                [:process-step {:optional true} :string]
                [:parent-id {:optional true} Id]
+               [:removal-time {:optional true} [:maybe v/Instant*]]
                [:inputs [:vector {:gen/max 3} DecisionInput]]
                [:outputs [:vector {:gen/max 3} DecisionOutput]])}
    :run/modified
@@ -314,7 +316,7 @@
    :history/deleted
    {:version 1
     :data (obj [:target-stream-id Id]
-               [:mode [:enum :hide :erase]]
+               [:mode [:enum :hide :erase :purge]]
                [:seqs [:vector {:gen/max 3} SeqNo]]
                [:reason {:optional true} :string])}
    :deployment/created
@@ -329,7 +331,7 @@
    :deployment/deleted
    {:version 1
     :data (obj [:cascade :boolean]
-               [:mode [:enum :hide :erase]])}
+               [:mode [:enum :hide :erase :purge]])}
    :definition/created
    {:version 1
     :data (obj [:kind [:enum :process :decision :requirements]]
@@ -388,10 +390,37 @@
    :filter/created {:version 1 :data filter-data}
    :filter/updated {:version 1 :data filter-data}
    :filter/deleted {:version 1 :data (obj)}
+   :period/archived
+   {:version 1
+    :data (obj [:period :string]
+               [:manifest-hash :string]
+               [:events :int]
+               [:streams :int]
+               [:first-seal :int]
+               [:last-seal :int])}
+   :period/export-rewritten
+   {:version 1
+    :data (obj [:period :string]
+               [:manifest-hash :string]
+               [:revision :int]
+               [:streams-purged :int]
+               [:streams-erased :int])}
+   :period/dropped
+   {:version 1
+    :data (obj [:period :string])}
+   :period/restored
+   {:version 1
+    :data (obj [:period :string])}
    :stream/purged
    {:version 1
-    :data (obj [:mode [:enum :hide :erase]]
+    :data (obj [:target-stream-id Id]
+               [:target-kind :keyword]
+               [:mode [:enum :erase :purge]]
                [:through-seq SeqNo]
+               [:last-hash :string]
+               [:deleted-at v/Instant*]
+               [:deleted-by {:optional true} [:maybe :string]]
+               [:deletion-op-id Id]
                [:reason {:optional true} :string])}})
 
 (def types (vec (sort (keys registry))))

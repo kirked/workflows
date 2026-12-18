@@ -7,7 +7,8 @@
                    authorization (wf.http.authz) on authenticated requests
     :authorize?    false turns enforcement off
     :extra-routes  reitit route data appended to the compatible API
-    :external      wf.service.external/poller waking fetches; by default they only poll"
+    :external      wf.service.external/poller waking fetches; by default they only poll
+    :sealer        wf.audit.sealer handle behind /api/status/seals and /metrics; nil when off"
   (:require [charred.api :as json]
             [clojure.string :as str]
             [reitit.coercion.malli :as malli]
@@ -24,6 +25,7 @@
             [wf.http.messages :as messages]
             [wf.http.native :as native]
             [wf.http.runtime :as runtime]
+            [wf.http.seals :as seals]
             [wf.http.signals :as signals]
             [wf.http.subscriptions :as subscriptions]
             [wf.service.definition :as definition]
@@ -70,7 +72,7 @@
 
 (def ^:private engine-prefixes ["/engine-rest" "/engine-rest/engine/default"])
 
-(defn routes [{:keys [ready? extra-routes deploy] identity-svc :identity poller :external
+(defn routes [{:keys [ready? extra-routes deploy sealer] identity-svc :identity poller :external
                :or {ready? (constantly true)}}]
   (let [poller (or poller (external-tasks/poller))]
     [["/api/status/live"  {:get {:responses {200 {:body status-body}}
@@ -79,6 +81,7 @@
                                  :handler   (fn [_] (if (ready?)
                                                       {:status 200 :body {:status "UP"}}
                                                       {:status 503 :body {:status "DOWN"}}))}}]
+     (seals/routes sealer)
      (when (:command deploy) (native/routes deploy identity-svc poller))
      (compat-routes "/engine-rest")
      (compat-routes "/engine-rest/engine/default")

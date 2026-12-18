@@ -70,6 +70,13 @@
         (swap! models (fn [c] (assoc (if (> (count c) 256) {} c) definition-id m)))
         m)))
 
+;;; Elements
+
+(defn model-elements
+  "{process-step-id element} of the definition's model, as wf.engine keeps them."
+  [svc definition-id]
+  (:elements (model svc definition-id)))
+
 ;;; Values
 
 (defn- unb64 ^bytes [^String s] (.decode (Base64/getDecoder) s))

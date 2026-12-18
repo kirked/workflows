@@ -528,7 +528,7 @@ The goal is that nobody, including a database administrator, can change, remove 
 2. **Signed seals.** Once a minute, one node reads the events added since the last seal, takes the latest hash of each stream among them, computes a Merkle root over these, links it to the previous seal and signs it with Ed25519. The result is one row in `seals`. This exposes the removal of whole streams or of a stream's latest events, which a chain alone cannot.
 3. **External anchor.** Each signed seal is also written outside the database (Q4). Without this, someone holding both the database and the key could rebuild everything.
 
-**Not missing late commits.** Event ids are drawn before commit, so a slow transaction can commit an id lower than one already sealed. The sealer therefore reads the sequence's current value, then takes a transaction id of its own, and seals up to that value only once every transaction older than its own has finished. This requires each command to obtain its transaction id before it draws event ids, which locking the root or writing anything does. A transaction that stays open delays sealing for everyone, so seal age is monitored.
+**Not missing late commits.** Event ids are drawn before commit, so a slow transaction can commit an id lower than one already sealed. The sealer therefore reads the sequence's current value, then takes a transaction id of its own, and seals up to that value only once every transaction older than its own has finished. This requires each command to obtain its transaction id before it draws event ids, which locking the root or writing anything does. A transaction that stays open delays sealing for everyone, so seal age is monitored. A transaction snapshot lists running transaction ids only below its `xmax`, so the sealer counts every id from `xmax` up to its own as running as well; otherwise the newest open transaction, with no later one finished, would go unseen.
 
 `verify` recomputes chains and seals for a stream, a period or everything, and compares them with the anchored seals. Erased contents and missing streams are accepted only with a matching deletion event or tombstone. An event whose id falls within a seal that does not cover it was added afterwards, and is reported. It also checks that the derived tables match a rebuild from events, since they are not hashed themselves. A scheduled run raises an alert on any mismatch.
 
@@ -540,14 +540,20 @@ Limits: changes made in the interval before a seal is written may go unnoticed, 
 
 ### 6.6 Archiving and removal
 
-`archive --period 2027-01`:
+`archive --period 2027-01` (PostgreSQL only; on H2 it fails with a message, as there are no partitions to detach). It runs as the table owner (`WF_DB_USER` = `wf_owner`), because `DETACH PARTITION ... CONCURRENTLY` cannot run inside a function. The export directory is `:archive {:dir}` (`WF_ARCHIVE_DIR`).
 
-1. Checks that every root run in the period has ended, and lists those that have not. With `--move-open`, trees still open are moved to the current period first; hashes are unaffected, as they exclude `period`.
-2. Runs `verify` on the period.
-3. Exports each partition, with the matching seals and a signed manifest, to files that `verify` can check without the database.
-4. Detaches the partitions with `DETACH PARTITION ... CONCURRENTLY` and appends a `:period/archived` event.
+1. Checks that every root run in the period has ended, and lists those that have not. With `--move-open`, trees still open are moved to the current period first (the root row is locked, then `period` is updated in every table of the tree); hashes are unaffected, as they exclude `period`.
+2. Refuses if a removal job still has items in the period (run `clean` first), if an event of the period is not yet sealed, or if `verify` of the period fails.
+3. Detaches the partitions with `DETACH PARTITION ... CONCURRENTLY`. Live work is not blocked, and nothing can change the detached tables.
+4. Exports the detached tables, so the export is exact, then checks the export as `verify --export` does and appends `:period/archived` (manifest hash, counts, first and last seal) to the `archive` stream of the month (id from `wf.id/period-id`; base period).
 
-The detached tables remain until `archive --drop` is run, which first re-reads and verifies the export. `archive --restore` loads a period back and attaches it. Archived periods do not appear in history queries.
+An interrupted `archive` is resumed by running it again (a half-finished detach is completed with `FINALIZE`). This puts detaching before exporting; the export is the same, and a failure leaves the data in detached tables rather than an export of rows that could still change.
+
+**Export.** `<dir>/<yyyy-mm>/` holds one `<table>.csv.gz` per partitioned table (`COPY ... CSV HEADER`, UTC, bytea as `\x` hex; null is an unquoted empty field, an empty string is quoted), `seals.csv.gz` (the seals covering the period's events, contiguous), `streams.csv.gz` (per stream: id, kind, last seq, last hash), `manifest.json` and `manifest.sig`. The manifest has the format version, period, revision, per-file row count, size and SHA-256, the event count, stream count, event id range and the seal range. `manifest.sig` is an Ed25519 signature over the SHA-256 of `manifest.json` with a key of the seal key ring. The hash of the manifest is recorded in the log, so replacing the export is detected.
+
+**Offline check.** `verify --export 2027-01` checks the signature, every checksum, the hash chains, the counts, the seals in the export (partial: the first seal's link to its predecessor is not available), that stream heads agree with the seals and that no data is missing without a deletion. `verify` of the database also checks every archived export lightly (signature, checksums, no extra files, manifest hash as recorded), and accepts a stream that has gone from the log if an export lists it with at least the sealed head.
+
+**Drop and restore.** `archive --drop` first re-checks the whole export, then drops the detached tables and appends `:period/dropped`. `archive --restore` takes the detached tables, or, if they are gone, creates them and loads the export, attaches them, verifies the period (on failure, detaches again) and appends `:period/restored`. It deletes the export, so a stale copy cannot keep erased data. `archive --list` shows the state of each month: the last of archived, dropped and restored.
 
 Nothing is archived automatically. Partitions are dropped automatically only by an enforced time to live in `:purge` mode.
 
@@ -573,7 +579,8 @@ These are the defaults, plus an example override. Enforcement has no default mod
 
 **Deletion calls**
 
-- Deleting a run's history requires that it has ended; otherwise the call returns 400. Called runs are separate and keep their history. Both rules are Camunda's.
+- Deleting a run's history requires that it has ended; otherwise the call returns 404 (Camunda 7.24 reports a running instance as not found). Called runs are separate and keep their history. Both rules are Camunda's.
+- Camunda 7.24 has REST deletions only for a historic process instance, the variables of one, one historic variable and a batch. Others (decision instance, task, detail, logs, incident) exist only as the engine's `delete-expired!` and later native commands.
 - A historic variable can be deleted while its run is open. Its history and details disappear at once (the row is marked `hidden`) and its current value is unaffected. Erasure waits until the run ends, because live state must be rebuildable from events.
 - `:purge` applies to whole streams. For a single variable or decision inside a run it acts as `:erase`, since removing one event would break the chain.
 - Values copied elsewhere, such as into a decision's inputs, another variable or a called run, are separate data and must be deleted separately.
@@ -602,7 +609,7 @@ These are the defaults, plus an example override. Enforcement has no default mod
 
 **Operator command.** `redact` erases or purges a chosen run, variable or decision whatever the configured mode, including items that are already hidden, and requires a reason.
 
-**Archives and backups.** Archived periods are out of reach of API calls, but not of `redact` and an enforced `:erase` or `:purge`. These rewrite the export without the data, sign a new manifest that refers to the old one, verify it, then delete the old export; an export with nothing left is deleted. Archive storage must therefore allow deletion, unlike seal storage. Database backups are not rewritten: erased data is gone for good only when the last backup holding it expires.
+**Archives and backups.** Archived periods are out of reach of API calls (deleting an archived run returns 404), but a deletion pending when the month was archived is carried out by `clean`, and `redact` and an enforced `:erase` or `:purge` reach the export. `clean` writes the tombstones first (from the export's stream index), applies the same erase or purge to the detached tables if they are still there, and rewrites the export in place: `data` and `data_salt` nulled, files and purged streams dropped, as in the database. It signs a new revision of the manifest and appends `:period/export-rewritten`. The export never keeps erased data. Archive storage must therefore allow rewriting and deletion, unlike seal storage. Database backups are not rewritten: erased data is gone for good only when the last backup holding it expires.
 
 ### 6.8 Identifiers
 
@@ -728,7 +735,7 @@ Deferred and not-provided paths return 404 with a Camunda-style error body. Tena
 
 ### 8.2 Compatibility rules
 
-- The OpenAPI document (Apache 2.0) is kept in the repository. Request and response schemas are generated from it as Malli data and then corrected by hand where the document and Camunda's behaviour differ.
+- The OpenAPI document (Apache 2.0) is kept in the repository. Request and response schemas are generated from it as Malli data and then corrected where the document and Camunda's behaviour differ, by entries in `resources/openapi/overrides.edn` that each record what Camunda 7.24 was seen to do. `wf.http.history-schema-test` checks every implemented history, metrics, cleanup and history-time-to-live response against these schemas.
 - DTO mapping happens only in `wf.http.dto`. Camel case never appears past it.
 - Dates use Camunda's default format, `yyyy-MM-dd'T'HH:mm:ss.SSSZ`, for example `2026-01-02T03:04:05.678+0000`.
 - Errors use `{"type", "message", "code"}` with Camunda's exception names and status codes, because clients branch on them.

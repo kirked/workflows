@@ -305,7 +305,7 @@
             :tenant-id {:expr "r.tenant_id" :type :text :join "r"}
             :business-key {:expr "r.business_key" :type :text :join "r" :hidden true}
             :definition-key {:expr "d.model_key" :type :text :join "d" :hidden true}}
-  :joins [{:alias "r" :sql "JOIN wf.runs r ON r.run_id = s.run_id AND r.open = s.open"}
+  :joins [{:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = s.run_id AND r.open = s.open"}
           {:alias "d" :sql "JOIN wf.definitions d ON d.definition_id = s.definition_id"}]
   :filters {"businessKey" {:column :business-key :op :eq}
             "processDefinitionId" {:column :definition-id :op :eq}
@@ -847,4 +847,457 @@
             :url {:expr "n.url" :type :text}
             :file-id {:expr "n.file_id" :type :uuid}
             :created-at {:expr "n.created_at" :type :instant}}
-  :order [[:created-at :desc] [:note-id :desc]]}}
+  :order [[:created-at :desc] [:note-id :desc]]}
+
+ ;; History (Camunda /history/*): the runtime tables, finished and open rows together. Variable
+ ;; filters and incidents look at every row, not only the open ones.
+ :_history
+ {:extends [:_tenant-filters] :nulls-first true}
+
+ :history-process-instance
+ {:extends [:_history]
+  :from "wf.runs r"
+  :open-col "r.open"
+  :pk ["r.run_id"]
+  :columns {:run-id {:expr "r.run_id" :type :uuid :camel "id"}
+            :root-id {:expr "r.root_id" :type :uuid :camel "rootProcessInstanceId"}
+            :parent-id {:expr "r.parent_id" :type :uuid :camel "superProcessInstanceId"}
+            :definition-id {:expr "r.definition_id" :type :uuid :camel "processDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :definition-name {:expr "d.name" :type :text :join "d" :camel "processDefinitionName"}
+            :definition-version {:expr "d.version" :type :int :join "d" :camel "processDefinitionVersion"}
+            :business-key {:expr "r.business_key" :type :text}
+            :status {:expr "r.status" :type :text}
+            :open {:expr "r.open" :type :bool}
+            :started-at {:expr "r.started_at" :type :instant :camel "startTime"}
+            :ended-at {:expr "r.ended_at" :type :instant :camel "endTime"}
+            :removal-at {:expr "r.removal_at" :type :instant :camel "removalTime"}
+            :started-by {:expr "r.started_by" :type :text :camel "startUserId"}
+            :start-process-step-id {:expr "r.start_process_step_id" :type :text :camel "startActivityId"}
+            :end-reason {:expr "r.end_reason" :type :text :camel "deleteReason"}
+            :restarted-from {:expr "r.restarted_from" :type :uuid :camel "restartedProcessInstanceId"}
+            :tenant-id {:expr "r.tenant_id" :type :text}
+            :period {:expr "r.period" :type :text}
+            :duration {:expr "(r.ended_at - r.started_at)" :type :text :hidden true :sort-expr true}}
+  :joins [{:alias "d" :sql "JOIN wf.definitions d ON d.definition_id = r.definition_id"}]
+  :filters {"processInstanceId" {:column :run-id :op :eq}
+            "processInstanceIds" {:column :run-id :op :in}
+            "processInstanceIdNotIn" {:column :run-id :op :nin}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "processDefinitionKeyIn" {:column :definition-key :op :in}
+            "processDefinitionKeyNotIn" {:column :definition-key :op :nin}
+            "processDefinitionName" {:column :definition-name :op :eq}
+            "processDefinitionNameLike" {:column :definition-name :op :like}
+            "processInstanceBusinessKey" {:column :business-key :op :eq}
+            "processInstanceBusinessKeyIn" {:column :business-key :op :in}
+            "processInstanceBusinessKeyLike" {:column :business-key :op :like}
+            "rootProcessInstances" {:kind :raw :sql "r.parent_id IS NULL"}
+            "rootProcessInstanceId" {:column :root-id :op :eq}
+            "finished" {:kind :raw :sql "r.ended_at IS NOT NULL"}
+            "unfinished" {:kind :raw :sql "r.ended_at IS NULL"}
+            "withJobsRetrying"
+            {:kind :raw :sql "EXISTS (SELECT 1 FROM wf.jobs xj WHERE xj.run_id = r.run_id AND xj.error_message IS NOT NULL AND xj.retries > 0)"}
+            "withIncidents"
+            {:kind :raw :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id)"}
+            "withRootIncidents"
+            {:kind :raw :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.root_incident_id = xi.incident_id)"}
+            "incidentIdIn"
+            {:kind :raw :type :uuid
+             :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.incident_id IN (?*))"}
+            "incidentType"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.type = ?)"}
+            "incidentStatus"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.status = ?)"}
+            "incidentMessage"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.message = ?)"}
+            "incidentMessageLike"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.incidents xi WHERE xi.run_id = r.run_id AND xi.message LIKE ?)"}
+            "startedBefore" {:column :started-at :op :lteq}
+            "startedAfter" {:column :started-at :op :gteq}
+            "finishedBefore" {:column :ended-at :op :lteq}
+            "finishedAfter" {:column :ended-at :op :gteq}
+            "executedActivityAfter"
+            {:kind :raw :type :instant
+             :sql "EXISTS (SELECT 1 FROM wf.steps xs WHERE xs.run_id = r.run_id AND (xs.started_at >= ? OR xs.ended_at >= ?))"
+             :repeat 2}
+            "executedActivityBefore"
+            {:kind :raw :type :instant
+             :sql "EXISTS (SELECT 1 FROM wf.steps xs WHERE xs.run_id = r.run_id AND (xs.started_at <= ? OR xs.ended_at <= ?))"
+             :repeat 2}
+            "executedJobAfter"
+            {:kind :raw :type :instant
+             :sql "EXISTS (SELECT 1 FROM wf.events xe WHERE xe.stream_id = r.run_id AND xe.type IN ('job/created', 'job/failed', 'job/completed') AND xe.at >= ?)"}
+            "executedJobBefore"
+            {:kind :raw :type :instant
+             :sql "EXISTS (SELECT 1 FROM wf.events xe WHERE xe.stream_id = r.run_id AND xe.type IN ('job/created', 'job/failed', 'job/completed') AND xe.at <= ?)"}
+            "startedBy" {:column :started-by :op :eq}
+            "superProcessInstanceId" {:column :parent-id :op :eq}
+            "subProcessInstanceId"
+            {:kind :raw :type :uuid
+             :sql "r.run_id IN (SELECT c.parent_id FROM wf.runs c WHERE c.run_id = ?)"}
+            "superCaseInstanceId" {:kind :never}
+            "subCaseInstanceId" {:kind :never}
+            "caseInstanceId" {:kind :never}
+            "activityIdIn"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.steps xs WHERE xs.run_id = r.run_id AND xs.status = 'active' AND xs.process_step_id IN (?*))"}
+            "activeActivityIdIn"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.steps xs WHERE xs.run_id = r.run_id AND xs.status = 'active' AND xs.process_step_id IN (?*))"}
+            "executedActivityIdIn"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.steps xs WHERE xs.run_id = r.run_id AND xs.ended_at IS NOT NULL AND xs.process_step_id IN (?*))"}
+            "active" {:kind :raw :sql "r.status = 'active'"}
+            "suspended" {:kind :raw :sql "r.status = 'suspended'"}
+            "completed" {:kind :raw :sql "r.status = 'completed'"}
+            "externallyTerminated" {:kind :raw :sql "r.status = 'terminated-externally'"}
+            "internallyTerminated" {:kind :raw :sql "r.status = 'terminated-internally'"}
+            "variables"
+            {:kind :variables :mode :exists :scope "xv.run_id = r.run_id AND xv.scope_id = r.run_id"}}
+  :sorts {"instanceId" :run-id "definitionId" :definition-id "definitionKey" :definition-key
+          "definitionName" :definition-name "definitionVersion" :definition-version
+          "businessKey" :business-key "startTime" :started-at "endTime" :ended-at
+          "duration" :duration "tenantId" :tenant-id}
+  :order [[:started-at :desc] [:run-id :desc]]}
+
+ :history-activity-instance
+ {:extends [:_history]
+  :from "wf.steps s"
+  :open-col "s.open"
+  :pk ["s.step_id"]
+  :columns {:step-id {:expr "s.step_id" :type :uuid :camel "id"}
+            :parent-id {:expr "s.parent_id" :type :uuid}
+            :parent-process-step-id {:expr "ps.process_step_id" :type :text :join "ps"}
+            :run-id {:expr "s.run_id" :type :uuid :camel "processInstanceId"}
+            :root-id {:expr "s.root_id" :type :uuid :camel "rootProcessInstanceId"}
+            :definition-id {:expr "s.definition_id" :type :uuid :camel "processDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :process-step-id {:expr "s.process_step_id" :type :text :camel "activityId"}
+            :step-type {:expr "s.step_type" :type :text}
+            :task-id {:expr "s.task_id" :type :uuid}
+            :assignee {:expr "t.assignee" :type :text :join "t"}
+            :called-run-id {:expr "s.called_run_id" :type :uuid :camel "calledProcessInstanceId"}
+            :status {:expr "s.status" :type :text}
+            :completes-scope {:expr "s.completes_scope" :type :bool :camel "completeScope"}
+            :open {:expr "s.open" :type :bool}
+            :started-at {:expr "s.started_at" :type :instant :camel "startTime"}
+            :ended-at {:expr "s.ended_at" :type :instant :camel "endTime"}
+            :removal-at {:expr "r.removal_at" :type :instant :camel "removalTime" :join "r"}
+            :duration {:expr "(s.ended_at - s.started_at)" :type :text :hidden true :sort-expr true}}
+  :joins [{:alias "d" :sql "JOIN wf.definitions d ON d.definition_id = s.definition_id"}
+          {:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = s.run_id"}
+          {:alias "ps" :sql "LEFT JOIN wf.steps ps ON ps.step_id = s.parent_id"}
+          {:alias "t" :sql "LEFT JOIN wf.tasks t ON t.task_id = s.task_id"}]
+  :filters {"activityInstanceId" {:column :step-id :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "executionId" {:column :step-id :op :eq}
+            "activityId" {:column :process-step-id :op :eq}
+            "activityName" {:kind :never}
+            "activityType" {:kind :never}
+            "taskAssignee" {:column :assignee :op :eq}
+            "finished" {:kind :raw :sql "s.ended_at IS NOT NULL"}
+            "unfinished" {:kind :raw :sql "s.ended_at IS NULL"}
+            "canceled" {:kind :raw :sql "s.status = 'cancelled'"}
+            "completeScope" {:kind :raw :sql "s.completes_scope"}
+            "startedBefore" {:column :started-at :op :lteq}
+            "startedAfter" {:column :started-at :op :gteq}
+            "finishedBefore" {:column :ended-at :op :lteq}
+            "finishedAfter" {:column :ended-at :op :gteq}}
+  :sorts {"activityInstanceId" :step-id "instanceId" :run-id "executionId" :step-id
+          "activityId" :process-step-id "activityName" :process-step-id
+          "activityType" :step-type "startTime" :started-at "endTime" :ended-at
+          "duration" :duration "definitionId" :definition-id "occurrence" :started-at
+          "tenantId" :step-id}
+  :order [[:started-at :desc] [:step-id :desc]]}
+
+ :history-task
+ {:extends [:_history]
+  :from "wf.tasks t"
+  :open-col "t.open"
+  :pk ["t.task_id"]
+  :columns {:task-id {:expr "t.task_id" :type :uuid :camel "id"}
+            :client-id {:expr "t.client_id" :type :text}
+            :run-id {:expr "t.run_id" :type :uuid :camel "processInstanceId"}
+            :root-id {:expr "r.root_id" :type :uuid :join "r" :camel "rootProcessInstanceId"}
+            :definition-id {:expr "t.definition_id" :type :uuid :camel "processDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :definition-name {:expr "d.name" :type :text :join "d" :hidden true}
+            :step-id {:expr "t.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "t.process_step_id" :type :text :camel "taskDefinitionKey"}
+            :parent-id {:expr "t.parent_id" :type :uuid :camel "parentTaskId"}
+            :parent-client-id {:expr "pt.client_id" :type :text :join "pt"}
+            :step-process-step-id {:expr "st.process_step_id" :type :text :join "st"}
+            :name {:expr "t.name" :type :text}
+            :description {:expr "t.description" :type :text}
+            :assignee {:expr "t.assignee" :type :text}
+            :owner {:expr "t.owner" :type :text}
+            :priority {:expr "t.priority" :type :int}
+            :due-at {:expr "t.due_at" :type :instant :camel "due"}
+            :follow-up-at {:expr "t.follow_up_at" :type :instant :camel "followUp"}
+            :status {:expr "t.status" :type :text}
+            :open {:expr "t.open" :type :bool}
+            :created-at {:expr "t.created_at" :type :instant :camel "startTime"}
+            :ended-at {:expr "t.ended_at" :type :instant :camel "endTime"}
+            :end-reason {:expr "t.end_reason" :type :text}
+            :removal-at {:expr "r.removal_at" :type :instant :camel "removalTime" :join "r"}
+            :business-key {:expr "r.business_key" :type :text :join "r" :hidden true}
+            :run-ended {:expr "r.ended_at" :type :instant :join "r" :hidden true}
+            :name-lower {:expr "LOWER(t.name)" :type :text :hidden true :sort-expr true}
+            :duration {:expr "(t.ended_at - t.created_at)" :type :text :hidden true :sort-expr true}}
+  :joins [{:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = t.run_id"}
+          {:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = t.definition_id"}
+          {:alias "pt" :sql "LEFT JOIN wf.tasks pt ON pt.task_id = t.parent_id"}
+          {:alias "st" :sql "LEFT JOIN wf.steps st ON st.step_id = t.step_id"}]
+  :filters {"taskId" {:column :task-id :op :eq}
+            "taskParentTaskId" {:column :parent-id :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "rootProcessInstanceId" {:column :root-id :op :eq}
+            "processInstanceBusinessKey" {:column :business-key :op :eq}
+            "processInstanceBusinessKeyIn" {:column :business-key :op :in}
+            "processInstanceBusinessKeyLike" {:column :business-key :op :like}
+            "executionId" {:column :step-id :op :eq}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "processDefinitionName" {:column :definition-name :op :eq}
+            "caseInstanceId" {:kind :never}
+            "caseExecutionId" {:kind :never}
+            "caseDefinitionId" {:kind :never}
+            "caseDefinitionKey" {:kind :never}
+            "caseDefinitionName" {:kind :never}
+            "activityInstanceIdIn" {:column :step-id :op :in}
+            "taskName" {:column :name :op :eq}
+            "taskNameLike" {:column :name :op :like}
+            "taskDescription" {:column :description :op :eq}
+            "taskDescriptionLike" {:column :description :op :like}
+            "taskDefinitionKey" {:column :process-step-id :op :eq}
+            "taskDefinitionKeyIn" {:column :process-step-id :op :in}
+            "taskDeleteReason" {:kind :raw :type :text :sql "COALESCE(t.end_reason, CASE WHEN t.status = 'completed' THEN 'completed' WHEN t.ended_at IS NOT NULL THEN 'deleted' END) = ?"}
+            "taskDeleteReasonLike" {:kind :raw :type :text :sql "COALESCE(t.end_reason, CASE WHEN t.status = 'completed' THEN 'completed' WHEN t.ended_at IS NOT NULL THEN 'deleted' END) LIKE ?"}
+            "taskAssignee" {:column :assignee :op :eq}
+            "taskAssigneeLike" {:column :assignee :op :like}
+            "taskOwner" {:column :owner :op :eq}
+            "taskOwnerLike" {:column :owner :op :like}
+            "taskPriority" {:column :priority :op :eq}
+            "assigned" {:kind :raw :sql "t.assignee IS NOT NULL"}
+            "unassigned" {:kind :raw :sql "t.assignee IS NULL"}
+            "finished" {:kind :raw :sql "t.ended_at IS NOT NULL"}
+            "unfinished" {:kind :raw :sql "t.ended_at IS NULL"}
+            "processFinished" {:kind :raw :joins ["r"] :sql "r.ended_at IS NOT NULL"}
+            "processUnfinished" {:kind :raw :joins ["r"] :sql "r.ended_at IS NULL"}
+            "taskDueDate" {:column :due-at :op :eq-ms}
+            "taskDueDateBefore" {:column :due-at :op :lt}
+            "taskDueDateAfter" {:column :due-at :op :gt}
+            "withoutTaskDueDate" {:kind :raw :sql "t.due_at IS NULL"}
+            "taskFollowUpDate" {:column :follow-up-at :op :eq-ms}
+            "taskFollowUpDateBefore" {:column :follow-up-at :op :lt}
+            "taskFollowUpDateAfter" {:column :follow-up-at :op :gt}
+            "startedBefore" {:column :created-at :op :lteq}
+            "startedAfter" {:column :created-at :op :gteq}
+            "finishedBefore" {:column :ended-at :op :lteq}
+            "finishedAfter" {:column :ended-at :op :gteq}
+            "taskInvolvedUser"
+            {:kind :raw :type :text
+             :sql "(t.assignee = ? OR t.owner = ? OR EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.user_id = ?))"
+             :repeat 3}
+            "taskInvolvedGroup"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.group_id = ?)"}
+            "taskHadCandidateUser"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.role = 'candidate' AND p.user_id = ?)"}
+            "taskHadCandidateGroup"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.role = 'candidate' AND p.group_id = ?)"}
+            "withCandidateGroups"
+            {:kind :raw :sql "EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.role = 'candidate' AND p.group_id IS NOT NULL)"}
+            "withoutCandidateGroups"
+            {:kind :raw :sql "NOT EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.role = 'candidate' AND p.group_id IS NOT NULL)"}
+            "taskVariables"
+            {:kind :variables :mode :exists :scope "xv.task_id = t.task_id"}
+            "processVariables"
+            {:kind :variables :mode :exists :scope "xv.run_id = t.run_id AND xv.scope_id = t.run_id"}}
+  :sorts {"taskId" :task-id "activityInstanceId" :step-id "processDefinitionId" :definition-id
+          "processInstanceId" :run-id "executionId" :step-id "duration" :duration
+          "endTime" :ended-at "startTime" :created-at "taskName" :name "taskDescription" :description
+          "assignee" :assignee "owner" :owner "dueDate" :due-at "followUpDate" :follow-up-at
+          "deleteReason" :end-reason "taskDefinitionKey" :process-step-id "priority" :priority
+          "tenantId" :task-id}
+  :ignored-sorts ["caseDefinitionId" "caseInstanceId" "caseExecutionId"]
+  :order [[:created-at :desc] [:task-id :desc]]}
+
+ :history-variable-instance
+ {:extends [:_history]
+  :from "wf.variables v"
+  :open-col "v.open"
+  :pk ["v.variable_id"]
+  :where ["v.status = 'created'" "NOT v.hidden"]
+  :columns {:variable-id {:expr "v.variable_id" :type :uuid :camel "id"}
+            :name {:expr "v.name" :type :text}
+            :type {:expr "v.type" :type :text}
+            :text-value {:expr "v.text_value" :type :text}
+            :num-value {:expr "v.num_value" :type :num}
+            :file-id {:expr "v.file_id" :type :uuid}
+            :meta {:expr "CAST(v.meta AS VARCHAR)" :type :text}
+            :run-id {:expr "v.run_id" :type :uuid :camel "processInstanceId"}
+            :root-id {:expr "v.root_id" :type :uuid :camel "rootProcessInstanceId"}
+            :scope-id {:expr "v.scope_id" :type :uuid :camel "executionId"}
+            :step-id {:expr "v.step_id" :type :uuid :camel "activityInstanceId"}
+            :task-id {:expr "v.task_id" :type :uuid}
+            :status {:expr "v.status" :type :text}
+            :open {:expr "v.open" :type :bool}
+            :created-at {:expr "v.created_at" :type :instant :camel "createTime"}
+            :removal-at {:expr "r.removal_at" :type :instant :camel "removalTime" :join "r"}
+            :definition-id {:expr "r.definition_id" :type :uuid :join "r"}
+            :definition-key {:expr "d.model_key" :type :text :join "d"}
+            :name-lower {:expr "LOWER(v.name)" :type :text :hidden true :sort-expr true}}
+  :joins [{:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = v.run_id"}
+          {:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = r.definition_id" :needs ["r"]}]
+  :filters {"variableName" {:column :name :op :eq}
+            "variableNameLike" {:column :name :op :like}
+            "variableNameIn" {:column :name :op :in}
+            "variableTypeIn" {:kind :raw :type :text :list true :sql "v.type IN (?*)"}
+            "includeDeleted" {:kind :ignore}
+            "processInstanceId" {:column :run-id :op :eq}
+            "processInstanceIdIn" {:column :run-id :op :in}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "executionIdIn" {:column :scope-id :op :in}
+            "taskIdIn" {:column :task-id :op :in}
+            "activityInstanceIdIn" {:column :step-id :op :in}
+            "caseInstanceId" {:kind :never}
+            "caseExecutionIdIn" {:kind :never}
+            "caseActivityIdIn" {:kind :never}
+            "variableId" {:column :variable-id :op :eq}}
+  :sorts {"instanceId" :run-id "variableName" :name "variableType" :type "activityInstanceId" :step-id
+          "caseInstanceId" :run-id "tenantId" :variable-id}
+  :order [[:created-at :desc] [:variable-id :desc]]}
+
+ :history-incident
+ {:extends [:_history]
+  :from "wf.incidents i"
+  :open-col "i.open"
+  :pk ["i.incident_id"]
+  :columns {:incident-id {:expr "i.incident_id" :type :uuid :camel "id"}
+            :run-id {:expr "i.run_id" :type :uuid :camel "processInstanceId"}
+            :root-id {:expr "i.root_id" :type :uuid :camel "rootProcessInstanceId"}
+            :definition-id {:expr "i.definition_id" :type :uuid :camel "processDefinitionId"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
+            :step-id {:expr "i.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "i.process_step_id" :type :text :camel "activityId"}
+            :failed-process-step-id {:expr "COALESCE(i.failed_process_step_id, i.process_step_id)" :type :text}
+            :job-id {:expr "i.job_id" :type :uuid}
+            :job-definition-id {:expr "jd.job_definition_id" :type :uuid :join "jd"}
+            :cause-id {:expr "i.cause_incident_id" :type :uuid :camel "causeIncidentId"}
+            :root-cause-id {:expr "i.root_incident_id" :type :uuid :camel "rootCauseIncidentId"}
+            :type {:expr "i.type" :type :text :camel "incidentType"}
+            :configuration {:expr "i.configuration" :type :text}
+            :message {:expr "i.message" :type :text :camel "incidentMessage"}
+            :annotation {:expr "i.annotation" :type :text}
+            :status {:expr "i.status" :type :text}
+            :open {:expr "i.open" :type :bool}
+            :created-at {:expr "i.created_at" :type :instant :camel "createTime"}
+            :ended-at {:expr "i.ended_at" :type :instant :camel "endTime"}
+            :removal-at {:expr "r.removal_at" :type :instant :camel "removalTime" :join "r"}}
+  :joins [{:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = i.definition_id"}
+          {:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = i.run_id"}
+          {:alias "jd" :sql "LEFT JOIN wf.jobs jd ON jd.job_id = i.job_id"}]
+  :filters {"incidentId" {:column :incident-id :op :eq}
+            "incidentType" {:column :type :op :eq}
+            "incidentMessage" {:column :message :op :eq}
+            "incidentMessageLike" {:column :message :op :like}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "processDefinitionKeyIn" {:column :definition-key :op :in}
+            "processInstanceId" {:column :run-id :op :eq}
+            "executionId" {:column :step-id :op :eq}
+            "createTimeBefore" {:column :created-at :op :lt}
+            "createTimeAfter" {:column :created-at :op :gt}
+            "endTimeBefore" {:column :ended-at :op :lt}
+            "endTimeAfter" {:column :ended-at :op :gt}
+            "activityId" {:column :process-step-id :op :eq}
+            "failedActivityId" {:kind :raw :type :text :sql "COALESCE(i.failed_process_step_id, i.process_step_id) = ?"}
+            "causeIncidentId" {:column :cause-id :op :eq}
+            "rootCauseIncidentId" {:column :root-cause-id :op :eq}
+            "configuration" {:column :configuration :op :eq}
+            "historyConfiguration" {:column :configuration :op :eq}
+            "open" {:kind :raw :sql "i.status = 'open'"}
+            "resolved" {:kind :raw :sql "i.status = 'resolved'"}
+            "deleted" {:kind :raw :sql "i.status = 'deleted'"}
+            "jobDefinitionIdIn" {:column :job-definition-id :op :in}}
+  :sorts {"incidentId" :incident-id "incidentMessage" :message "createTime" :created-at
+          "endTime" :ended-at "incidentType" :type "executionId" :step-id "activityId" :process-step-id
+          "processInstanceId" :run-id "processDefinitionId" :definition-id
+          "processDefinitionKey" :definition-key "causeIncidentId" :cause-id
+          "rootCauseIncidentId" :root-cause-id "configuration" :configuration
+          "historyConfiguration" :configuration "tenantId" :incident-id}
+  :order [[:created-at :desc] [:incident-id :desc]]}
+
+ :history-decision-instance
+ {:extends [:_history]
+  :from "wf.decisions dc"
+  :pk ["dc.decision_id"]
+  :columns {:decision-id {:expr "dc.decision_id" :type :uuid :camel "id"}
+            :parent-id {:expr "dc.parent_id" :type :uuid}
+            :run-id {:expr "dc.run_id" :type :uuid :camel "processInstanceId"}
+                        :definition-id {:expr "dc.definition_id" :type :uuid :camel "decisionDefinitionId"}
+            :definition-key {:expr "dd.model_key" :type :text :join "dd" :camel "decisionDefinitionKey"}
+            :definition-name {:expr "dd.name" :type :text :join "dd" :camel "decisionDefinitionName"}
+            :requirements-id {:expr "dd.parent_id" :type :uuid :join "dd"}
+            :requirements-key {:expr "dq.model_key" :type :text :join "dq"}
+            :process-definition-id {:expr "r.definition_id" :type :uuid :join "r"}
+            :process-definition-key {:expr "pd.model_key" :type :text :join "pd"}
+            :step-id {:expr "dc.step_id" :type :uuid :camel "activityInstanceId"}
+            :process-step-id {:expr "dc.process_step_id" :type :text :camel "activityId"}
+            :user-id {:expr "dc.user_id" :type :text}
+            :stream-id {:expr "dc.stream_id" :type :uuid}
+            :seq {:expr "dc.seq" :type :int}
+            :period {:expr "dc.period" :type :text}
+            :root-id-of-run {:expr "dc.root_id" :type :uuid :camel "rootProcessInstanceId"}
+            :root-decision-id {:expr "COALESCE(gp.decision_id, p.decision_id, dc.decision_id)" :type :uuid
+                               :join "gp" :camel "rootDecisionInstanceId"}
+            :evaluated-at {:expr "dc.evaluated_at" :type :instant :camel "evaluationTime"}
+            :removal-at {:expr "COALESCE(r.removal_at, dc.removal_at)" :type :instant :camel "removalTime" :join "r"}}
+  :joins [{:alias "dd" :sql "JOIN wf.definitions dd ON dd.definition_id = dc.definition_id"}
+          {:alias "dq" :sql "LEFT JOIN wf.definitions dq ON dq.definition_id = dd.parent_id" :needs ["dd"]}
+          {:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = dc.run_id"}
+          {:alias "pd" :sql "LEFT JOIN wf.definitions pd ON pd.definition_id = r.definition_id" :needs ["r"]}
+          {:alias "p" :sql "LEFT JOIN wf.decisions p ON p.decision_id = dc.parent_id"}
+          {:alias "gp" :sql "LEFT JOIN wf.decisions gp ON gp.decision_id = p.parent_id" :needs ["p"]}]
+  :filters {"decisionInstanceId" {:column :decision-id :op :eq}
+            "decisionInstanceIdIn" {:column :decision-id :op :in}
+            "decisionDefinitionId" {:column :definition-id :op :eq}
+            "decisionDefinitionIdIn" {:column :definition-id :op :in}
+            "decisionDefinitionKey" {:column :definition-key :op :eq}
+            "decisionDefinitionKeyIn" {:column :definition-key :op :in}
+            "decisionDefinitionName" {:column :definition-name :op :eq}
+            "decisionDefinitionNameLike" {:column :definition-name :op :like}
+            "processDefinitionId" {:column :process-definition-id :op :eq}
+            "processDefinitionKey" {:column :process-definition-key :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "caseDefinitionId" {:kind :never}
+            "caseDefinitionKey" {:kind :never}
+            "caseInstanceId" {:kind :never}
+            "activityIdIn" {:column :process-step-id :op :in}
+            "activityInstanceIdIn" {:column :step-id :op :in}
+            "evaluatedBefore" {:column :evaluated-at :op :lteq}
+            "evaluatedAfter" {:column :evaluated-at :op :gteq}
+            "userId" {:column :user-id :op :eq}
+            "rootDecisionInstanceId"
+            {:kind :raw :type :uuid :joins ["p"]
+             :sql "(dc.decision_id = ? OR dc.parent_id = ? OR p.parent_id = ?)"
+             :repeat 3}
+            "rootDecisionInstancesOnly" {:kind :raw :sql "dc.parent_id IS NULL"}
+            "decisionRequirementsDefinitionId" {:column :requirements-id :op :eq}
+            "decisionRequirementsDefinitionKey" {:column :requirements-key :op :eq}
+            "includeInputs" {:kind :ignore}
+            "includeOutputs" {:kind :ignore}
+            "disableBinaryFetching" {:kind :ignore}
+            "disableCustomObjectDeserialization" {:kind :ignore}}
+  :sorts {"evaluationTime" :evaluated-at "tenantId" :decision-id}
+  :order [[:evaluated-at :desc] [:decision-id :desc]]}}

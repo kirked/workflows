@@ -127,6 +127,8 @@
     :run/cancel (instance-op :delete :delete-instance)
     :history/read (one :process-definition :read-history :definition-key)
     :history/delete (one :process-definition :delete-history :definition-key)
+    :history/read-decision (one :decision-definition :read-history :definition-key)
+    :history/delete-decision (one :decision-definition :delete-history :definition-key)
 
     :variables/read read-instance
     :variables/set set-variables
@@ -247,6 +249,13 @@
     :read (conj (instance-rows "v.run_id" "v.run_id" :run :read-instance)
                 (on :task :read "v.task_id"))
     :history (history "v.run_id" :run)}
+   :history-process-instance {:read (history "r.definition_id" :definition)}
+   :history-activity-instance {:read (history "s.definition_id" :definition)}
+   :history-task {:read (history "t.definition_id" :definition)}
+   :history-variable-instance {:read (history "v.run_id" :run)}
+   :history-incident {:read (history "i.definition_id" :definition)}
+   :history-decision-instance
+   {:read [(on :decision-definition :read-history "dc.definition_id" :via :definition)]}
    :event-subscription subscriptions
    :message-subscription subscriptions
    :signal-subscription subscriptions

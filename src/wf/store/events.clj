@@ -38,7 +38,7 @@
         (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
         :else (throw (ex-info "unexpected timestamp class" {:class (class t)}))))
 
-(defn- ->date ^LocalDate [d]
+(defn ->date ^LocalDate [d]
   (if (instance? Date d) (.toLocalDate ^Date d) d))
 
 (defn- ->odt [^Instant t] (some-> t (.atOffset ZoneOffset/UTC)))
@@ -62,18 +62,23 @@
   (when-let [r (sql/call stmts :lock-run tx {:run-id root-id})]
     {:run-id (:run_id r) :period (->date (:period r))}))
 
+(defn row->chain-event
+  "A stored row as a map with the keys wf.audit.chain hashes; :data is not decoded."
+  [r]
+  {:stream/kind (keyword (:stream_kind r)) :stream/id (:stream_id r) :seq (:seq r)
+   :root-id (:root_id r) :subject-id (:subject_id r) :tenant-id (:tenant_id r)
+   :type (keyword (:type r)) :version (long (:version r))
+   :at (->instant (:at r)) :recorded-at (->instant (:recorded_at r))
+   :actor (:actor r) :op-id (:op_id r) :period (->date (:period r))
+   :event-id (:event_id r)
+   :data-json (:data r) :data-salt (:data_salt r) :data-hash (:data_hash r)
+   :prev-hash (:prev_hash r) :hash (:hash r)})
+
 (defn- row->event [r]
-  (let [type (keyword (:type r))
-        text (:data r)]
-    (cond-> {:stream/kind (keyword (:stream_kind r)) :stream/id (:stream_id r) :seq (:seq r)
-             :root-id (:root_id r) :subject-id (:subject_id r) :tenant-id (:tenant_id r)
-             :type type :version (long (:version r))
-             :at (->instant (:at r)) :recorded-at (->instant (:recorded_at r))
-             :actor (:actor r) :op-id (:op_id r) :period (->date (:period r))
-             :event-id (:event_id r)
-             :data-json text :data-salt (:data_salt r) :data-hash (:data_hash r)
-             :prev-hash (:prev_hash r) :hash (:hash r)}
-      text (assoc :data (codec/decode-data type (:version r) text :json)))))
+  (let [e (row->chain-event r)
+        text (:data-json e)]
+    (cond-> e
+      text (assoc :data (codec/decode-data (:type e) (:version e) text :json)))))
 
 (defn stream-events
   "Events of one stream in seq order, decoded and upgraded."

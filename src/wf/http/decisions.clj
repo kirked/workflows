@@ -148,20 +148,9 @@
 (defn- time-to-live-handler [{:keys [definitions] :as svc}]
   (fn [req]
     (let [d (find-row svc decision req)
-          v (:historyTimeToLive (dto/body req))
-          days (cond (nil? v) nil
-                     (int? v) v
-                     (string? v) (parse-long v))]
-      (cond
-        (and (some? v) (nil? days))
-        (dto/bad-request (str "Cannot set historyTimeToLive to value '" v "'"))
-        (nil? days)
-        (dto/fail 400 "NotAllowedException" "Null historyTimeToLive values are not allowed" 0)
-        (neg? days)
-        (dto/fail 400 "BadUserRequestException"
-                  "historyTimeToLive is not greater than or equal to 0" 0)
-        :else (do (definition/set-time-to-live! definitions d days {:actor (dto/actor req)})
-                  dto/no-content)))))
+          days (dto/ttl-request-days req)]
+      (definition/set-time-to-live! definitions d days {:actor (dto/actor req)})
+      dto/no-content)))
 
 ;;; Routes
 

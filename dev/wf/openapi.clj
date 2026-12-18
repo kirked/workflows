@@ -87,9 +87,32 @@
                            :when (map? op)]
                        (operation path method op)))})
 
-(defn read-doc []
-  (with-open [r (io/reader (io/resource source-resource))]
-    (json/read-json r)))
+(def overrides-resource "openapi/overrides.edn")
+
+(defn- apply-override [doc {:keys [at set ops response]}]
+  (cond
+    at (if (nil? set)
+         (update-in doc (butlast at) dissoc (last at))
+         (assoc-in doc at set))
+    ops (reduce (fn [doc [path item]]
+                  (reduce (fn [doc [method op]]
+                            (if (and (map? op) (contains? (clojure.core/set ops) (get op "operationId")))
+                              (assoc-in doc ["paths" path method "responses" response]
+                                        {"description" "Camunda's error body."
+                                         "content" {"application/json"
+                                                    {"schema" {"$ref" "#/components/schemas/ExceptionDto"}}}})
+                              doc))
+                          doc item))
+                doc (get doc "paths"))
+    :else doc))
+
+(defn read-doc
+  "The OpenAPI document with overrides.edn applied."
+  []
+  (let [doc (with-open [r (io/reader (io/resource source-resource))]
+              (json/read-json r))
+        overrides (some-> (io/resource overrides-resource) slurp read-string)]
+    (reduce apply-override doc overrides)))
 
 (defn write! []
   (let [out (generate (read-doc))]

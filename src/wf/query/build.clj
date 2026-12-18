@@ -260,8 +260,10 @@
             " FROM wf.variables xv WHERE " scope " AND xv.name = ? AND xv.status = 'created') "
             (if (= dir :asc) "ASC" "DESC") " NULLS LAST")
        name])
-    (sn/frag snips (if (= dir :asc) :order-asc :order-desc)
-             {:col (get-in e [:columns x :expr])})))
+    (if (and (:nulls-first e) (= dir :asc))
+      [(str (get-in e [:columns x :expr]) " ASC NULLS FIRST")]
+      (sn/frag snips (if (= dir :asc) :order-asc :order-desc)
+               {:col (get-in e [:columns x :expr])}))))
 
 (defn- non-neg [v what]
   (let [n (coerce/->param :int v {:name what})]

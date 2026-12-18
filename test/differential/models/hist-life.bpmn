@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+ <bpmn:process id="hl" name="History life" isExecutable="true" camunda:historyTimeToLive="1">
+  <bpmn:startEvent id="s"/>
+  <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="ext"/>
+  <bpmn:serviceTask id="ext" name="External" camunda:type="external" camunda:topic="hl-topic"/>
+  <bpmn:sequenceFlow id="f2" sourceRef="ext" targetRef="ut"/>
+  <bpmn:userTask id="ut" name="Review" camunda:assignee="${who}" camunda:candidateGroups="g1"/>
+  <bpmn:sequenceFlow id="f3" sourceRef="ut" targetRef="fj"/>
+  <bpmn:serviceTask id="fj" name="Fails" camunda:asyncBefore="true" camunda:expression="${execution.setVariable('r', log.concat('x'))}"/>
+  <bpmn:sequenceFlow id="f4" sourceRef="fj" targetRef="end"/>
+  <bpmn:endEvent id="end"/>
+ </bpmn:process>
+</bpmn:definitions>

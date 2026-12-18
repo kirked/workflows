@@ -122,7 +122,7 @@
                         :mapping (:mapping data)}]])
 
 (defmethod project-event :history/removal-time-set [ctx {:keys [data]}]
-  [[:set-run-removal {:run-id (:run-id ctx) :removal-at (:removal-time data)}]])
+  [[:set-tree-removal {:run-id (:run-id ctx) :removal-at (:removal-time data)}]])
 
 ;;; steps
 
@@ -353,7 +353,8 @@
                         :parent-id (:parent-id data) :step-id (:step-id data)
                         :process-step-id (:process-step data)
                         :stream-id (:stream/id e) :seq seq
-                        :user-id (when-not run? actor) :evaluated-at at}]]))
+                        :user-id (when-not run? actor) :evaluated-at at
+                        :removal-at (:removal-time data)}]]))
 
 ;;; deployments and definitions
 

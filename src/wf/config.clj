@@ -37,4 +37,5 @@
   [cfg]
   (cond-> cfg
     (:db/password cfg) (assoc :db/password "***")
-    (get-in cfg [:auth/upstream :shared-secret]) (assoc-in [:auth/upstream :shared-secret] "***")))
+    (get-in cfg [:auth/upstream :shared-secret]) (assoc-in [:auth/upstream :shared-secret] "***")
+    (get-in cfg [:audit/seals :signing :private-key]) (assoc-in [:audit/seals :signing :private-key] "***")))

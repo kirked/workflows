@@ -45,6 +45,22 @@
         :lock-ms  300000
         :poll-ms  2000}
 
+ ;; Seals (DESIGN 6.5): one node signs the events added since the last seal every :interval-ms
+ ;; (with :wait-ms, under 2 minutes in all). Rotate by signing with a new :key-id and keeping the
+ ;; old public key in :trusted-keys or :trusted-keys-dir (<id>.pem files). The signing id must be
+ ;; trusted too. :anchor must be storage the service cannot rewrite.
+ :audit/seals #profile {:local   {:enabled? true :dev-key? true :anchor {:kind :memory}}
+                        :test    {:enabled? false :dev-key? true :anchor {:kind :memory}}
+                        :default {:enabled?  #boolean #or [#env WF_SEALS_ENABLED "true"]
+                                  :signing   {:key-id      #env WF_SEAL_KEY_ID
+                                              :private-key #secret "WF_SEAL_PRIVATE_KEY"}
+                                  :trusted-keys-dir #env WF_SEAL_TRUSTED_KEYS_DIR
+                                  :anchor    {:kind :file :path #env WF_SEAL_ANCHOR_PATH}}}
+
+ ;; Archiving by period (DESIGN 6.6, PostgreSQL only). :dir holds the exports; `archive`, `clean`
+ ;; and `verify` need it. `archive` must connect as the owner of the tables (WF_DB_USER).
+ :archive {:dir #env WF_ARCHIVE_DIR}
+
  :history/deletion {:mode :hide}
  :history/ttl      {:enforce?  false
                     :window    {:start "22:00" :end "06:00"}

@@ -1,0 +1,21 @@
+;; Corrections to camunda-7.24.json where Camunda 7.24.0 (Run distribution) answers differently.
+;; Applied by wf.openapi/read-doc, so the generated Malli file includes them.
+;;   {:at [json path] :set value}      replaces the value at a path of the document
+;;   {:ops [operationId] :response "404"}  documents an ExceptionDto response
+;; Each entry says what Camunda was seen to do.
+[;; every error body, e.g. GET /history/job-log/nope: {"type":"InvalidRequestException","message":"...","code":null}
+ {:at ["components" "schemas" "ExceptionDto" "properties" "code" "nullable"] :set true}
+
+ ;; historic detail and decision input/output values are scalars, objects or null, not only objects
+ {:at ["components" "schemas" "HistoricDetailDto" "properties" "value" "type"] :set nil}
+ {:at ["components" "schemas" "HistoricDecisionInputInstanceDto" "properties" "value" "type"] :set nil}
+ {:at ["components" "schemas" "HistoricDecisionOutputInstanceDto" "properties" "value" "type"] :set nil}
+
+ ;; a query parameter that does not convert (firstResult=x) is 404 QueryParamException "HTTP 404 Not Found"
+ {:ops ["getHistoricJobLogs" "getHistoricProcessInstances"] :response "404"}
+
+ ;; the text/plain resources answer 406 when the client accepts only JSON and the entry is missing
+ {:ops ["getStacktraceHistoricJobLog" "getErrorDetailsHistoricExternalTaskLog"] :response "406"}
+
+ ;; sortBy other than finished is 400 InvalidRequestException
+ {:ops ["getCleanableHistoricProcessInstanceReport"] :response "400"}]

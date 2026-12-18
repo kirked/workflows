@@ -276,7 +276,7 @@
 (def ^:private tenant-definition
   (into {} (for [[suffix methods] {"" [:get :delete] "/xml" [:get] "/diagram" [:get]
                                    "/statistics" [:get] "/startForm" [:get] "/start" [:post]
-                                   "/suspended" [:put]}]
+                                   "/suspended" [:put] "/history-time-to-live" [:put]}]
              ;; always 404 or 400
              [(str "/process-definition/key/{key}/tenant-id/{tenant}" suffix)
               (zipmap methods (repeat :authenticated))])))
@@ -304,6 +304,7 @@
     "/process-definition/key/{key}/startForm" {:get definition-content}
     "/process-definition/key/{key}/start" {:post start}
     "/process-definition/key/{key}/suspended" {:put (on-definition :process-definition/suspend)}
+    "/process-definition/key/{key}/history-time-to-live" {:put (on-definition :process-definition/update)}
     "/process-definition/{id}" {:get definition-visible
                                 :delete (on-definition :process-definition/delete)}
     "/process-definition/{id}/xml" {:get definition-content}
@@ -312,6 +313,7 @@
     "/process-definition/{id}/startForm" {:get definition-content}
     "/process-definition/{id}/start" {:post start}
     "/process-definition/{id}/suspended" {:put (on-definition :process-definition/suspend)}
+    "/process-definition/{id}/history-time-to-live" {:put (on-definition :process-definition/update)}
 
     "/process-instance" {:get :filtered :post :filtered}
     "/process-instance/count" {:get :filtered :post :filtered}
@@ -329,6 +331,52 @@
     "/variable-instance/count" {:get :filtered :post :filtered}
     "/variable-instance/{id}" {:get visible-variable}
     "/variable-instance/{id}/data" {:get visible-variable}
+
+    "/history/process-instance" {:get :filtered :post :filtered}
+    "/history/process-instance/count" {:get :filtered :post :filtered}
+    "/history/process-instance/{id}" {:get :filtered :delete :service}
+    "/history/process-instance/{id}/variable-instances" {:delete :service}
+    "/history/activity-instance" {:get :filtered :post :filtered}
+    "/history/activity-instance/count" {:get :filtered :post :filtered}
+    "/history/activity-instance/{id}" {:get :filtered}
+    "/history/task" {:get :filtered :post :filtered}
+    "/history/task/count" {:get :filtered :post :filtered}
+    "/history/variable-instance" {:get :filtered :post :filtered}
+    "/history/variable-instance/count" {:get :filtered :post :filtered}
+    "/history/variable-instance/{id}" {:get :filtered :delete :service}
+    "/history/process-definition/{id}/statistics" {:get :handler}
+    "/metrics" {:get :handler}
+    "/metrics/{name}/sum" {:get :handler}
+    "/history/job-log" {:get :filtered :post :filtered}
+    "/history/job-log/count" {:get :filtered :post :filtered}
+    "/history/job-log/{id}" {:get :filtered}
+    "/history/job-log/{id}/stacktrace" {:get :filtered}
+    "/history/external-task-log" {:get :filtered :post :filtered}
+    "/history/external-task-log/count" {:get :filtered :post :filtered}
+    "/history/external-task-log/{id}" {:get :filtered}
+    "/history/external-task-log/{id}/error-details" {:get :filtered}
+    "/history/identity-link-log" {:get :filtered :post :filtered}
+    "/history/identity-link-log/count" {:get :filtered :post :filtered}
+    "/history/user-operation" {:get :filtered :post :filtered}
+    "/history/user-operation/count" {:get :filtered :post :filtered}
+    "/history/detail" {:get :filtered :post :filtered}
+    "/history/detail/count" {:get :filtered :post :filtered}
+    "/history/detail/{id}" {:get :filtered}
+    "/history/incident" {:get :filtered :post :filtered}
+    "/history/incident/count" {:get :filtered :post :filtered}
+    "/history/decision-instance" {:get :filtered :post :filtered}
+    "/history/decision-instance/count" {:get :filtered :post :filtered}
+    "/history/decision-instance/{id}" {:get :filtered}
+    "/history/cleanup" {:post :service}
+    "/history/cleanup/job" {:get :authenticated}
+    "/history/cleanup/jobs" {:get :authenticated}
+    "/history/cleanup/configuration" {:get :authenticated}
+    "/history/process-definition/cleanable-process-instance-report" {:get :service}
+    "/history/process-definition/cleanable-process-instance-report/count" {:get :service}
+    "/history/decision-definition/cleanable-decision-instance-report" {:get :service}
+    "/history/decision-definition/cleanable-decision-instance-report/count" {:get :service}
+    "/history/batch/cleanable-batch-report" {:get :authenticated}
+    "/history/batch/cleanable-batch-report/count" {:get :authenticated}
 
     "/job" {:get :filtered :post :filtered}
     "/job/count" {:get :filtered :post :filtered}
@@ -415,9 +463,13 @@
     "/tenant/count" {:get :authenticated}
     "/tenant/{id}" {:get :authenticated}}))
 
+(defn- system-read [_ _] (authz/check! :system/read {:any "*"}))
+
 (def ^:private native
   {"/api/status/live" {:get :open}
    "/api/status/ready" {:get :open}
+   "/api/status/seals" {:get system-read}
+   "/api/status/metrics" {:get system-read}
    "/api/commands" {:post :service}
    "/api/jobs/claim" {:post :service}
    "/api/schema" {:get :authenticated}

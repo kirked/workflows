@@ -6,9 +6,10 @@ SELECT run_id, root_id, definition_id, period FROM wf.runs WHERE run_id = :run-i
 
 -- :name insert-run :! :n
 INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, business_key, status,
-                     held, started_at, started_by, seq)
+                     held, started_at, started_by, seq, removal_at)
 VALUES (:run-id, true, :period, :root-id, :parent-id, :definition-id, :business-key, 'active',
-        false, :started-at, :started-by, :seq)
+        false, :started-at, :started-by, :seq,
+        (SELECT x.removal_at FROM wf.runs x WHERE x.run_id = :root-id AND x.run_id <> :run-id))
 
 -- :name close-run :! :n
 UPDATE wf.runs SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
@@ -27,8 +28,9 @@ UPDATE wf.runs SET definition_id = :definition-id WHERE run_id = :run-id
 UPDATE wf.runs SET start_process_step_id = :process-step
 WHERE run_id = :run-id AND start_process_step_id IS NULL
 
--- :name set-run-removal :! :n
-UPDATE wf.runs SET removal_at = :removal-at WHERE run_id = :run-id
+-- :name set-tree-removal :! :n
+-- The root's removal time covers every run of its tree.
+UPDATE wf.runs SET removal_at = :removal-at WHERE root_id = :run-id
 
 -- :name insert-step :! :n
 INSERT INTO wf.steps (step_id, open, period, run_id, root_id, definition_id, parent_id,
@@ -337,9 +339,9 @@ DELETE FROM wf.subscriptions WHERE definition_id = :definition-id AND run_id IS 
 
 -- :name insert-decision :! :n
 INSERT INTO wf.decisions (period, decision_id, parent_id, run_id, root_id, definition_id,
-                          step_id, process_step_id, stream_id, seq, user_id, evaluated_at)
+                          step_id, process_step_id, stream_id, seq, user_id, evaluated_at, removal_at)
 VALUES (:period, :decision-id, :parent-id, :run-id, :root-id, :definition-id,
-        :step-id, :process-step-id, :stream-id, :seq, :user-id, :evaluated-at)
+        :step-id, :process-step-id, :stream-id, :seq, :user-id, :evaluated-at, :removal-at)
 
 -- :name set-definition-time-to-live :! :n
 UPDATE wf.definitions SET time_to_live = :time-to-live WHERE definition_id = :definition-id

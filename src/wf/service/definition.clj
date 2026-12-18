@@ -8,7 +8,7 @@
   :include-instances? every open run of the affected definitions also gets :run/suspend or
   :run/activate through the command service. Starting a suspended definition is refused here.
   Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
-  the history of every run of the definition is deleted in :hide mode, as for a deployment.
+  the history of every run of the definition is deleted in the :history-mode, as for a deployment.
 
   Decision and decision requirements definitions are looked up by kind. A standalone decision
   evaluation is one :decision stream holding a :decision/evaluated per decision evaluated; a
@@ -28,6 +28,7 @@
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
             [wf.dmn.eval :as dmn-eval]
+            [wf.history.ttl :as ttl]
             [wf.id :as id]
             [wf.projection :as proj]
             [wf.projection.row :as proj-row]
@@ -38,6 +39,7 @@
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
+            [wf.store.removal :as removal]
             [wf.store.sql :as sql])
   (:import (java.sql SQLException)
            (java.time Instant)
@@ -163,7 +165,7 @@
 
 ;;; Transactions
 
-(defn- micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
+(defn micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
 
 (defn- retryable? [^Throwable t]
   (loop [t t]
@@ -171,7 +173,7 @@
           (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
           :else (recur (.getCause t)))))
 
-(defn- run-tx
+(defn run-tx
   "Runs (f tx) in a transaction, retried twice on a serialization failure or a concurrent version."
   [{:keys [ds kind store notify!]} f]
   (let [attempt (fn []
@@ -193,7 +195,7 @@
            (catch Throwable t (mu/log ::notify-failed :exception t))))
     result))
 
-(defn- append!
+(defn append!
   "Chains `decided` onto an existing stream; returns the stored events."
   [{:keys [store]} tx {:keys [kind id period root-id]} decided {:keys [now actor op-id]}]
   (loop [[d & more] decided
@@ -238,7 +240,12 @@
                                                       {:languages (:languages command)})
                       now (micros (clock))
                       op-id (ids)
-                      history (dmn-eval/history r ids nil)
+                      history (mapv (fn [[hid data]]
+                                      (let [at (ttl/removal-time
+                                                now (:time_to_live (sql/call (:stmts store) :definition-ttl tx
+                                                                             {:definition-id (:definition-id data)})))]
+                                        [hid (cond-> data at (assoc :removal-time at))]))
+                                    (dmn-eval/history r ids nil))
                       stored (append! svc tx {:kind :decision :id (ids) :period (proj-row/month-start now)}
                                       (mapv (fn [[id data]] (ev/decided :decision/evaluated data id))
                                             history)
@@ -251,6 +258,15 @@
   "Sets the history time to live in days of a decision definition row."
   [svc {:keys [definition-id model-key]} days {:keys [actor]}]
   (authz/check! :decision-definition/update {:definition-key model-key})
+  (event-tx! svc actor [[definition-id [(ev/decided :definition/time-to-live-set
+                                                    {:time-to-live (str days)})]]])
+  nil)
+
+(defn set-process-time-to-live!
+  "Sets the history time to live in days of a process definition row. It applies to runs that end
+  later."
+  [svc {:keys [definition-id model-key]} days {:keys [actor]}]
+  (authz/check! :process-definition/update {:definition-key model-key})
   (event-tx! svc actor [[definition-id [(ev/decided :definition/time-to-live-set
                                                     {:time-to-live (str days)})]]])
   nil)
@@ -304,7 +320,7 @@
 (defn delete!
   "Deletes definitions (rows). Without :cascade? any open run rejects it (:definition/has-instances,
   naming the first definition). With :cascade? open runs are cancelled, then the history of every
-  run of the definitions is deleted in :hide mode."
+  run of the definitions is deleted in the service's :history-mode."
   [svc defs {:keys [cascade? actor]}]
   (doseq [{:keys [model-key]} defs]
     (authz/check! :process-definition/delete {:definition-key model-key}))
@@ -318,7 +334,8 @@
               :when (pos? n)]
         (throw (failure :definition/has-instances "definition has running instances"
                         {:definition-id (:text d) :count n}))))
-    (let [ids (:ids svc)]
+    (let [ids (:ids svc)
+          mode (:history-mode svc :hide)]
       (run-tx svc
               (fn [tx]
                 (let [now (micros ((:clock svc)))
@@ -330,7 +347,8 @@
                                                (append! svc tx {:kind :run :id (:run-id r) :period (:period r)
                                                                 :root-id (:root-id r)}
                                                         [(ev/decided :history/deleted
-                                                                     {:target-stream-id (:run-id r) :mode :hide
+                                                                     {:target-stream-id (:run-id r)
+                                                                      :mode (removal/event-mode mode [])
                                                                       :seqs [] :reason "definition deleted"})]
                                                         ctx)))
                                          (runs-of svc defs)))
@@ -342,6 +360,7 @@
                                        defs)
                       stored (into run-events def-events)]
                   ((:project! svc) tx {:events stored})
+                  (removal/enqueue! svc tx mode run-events)
                   {:op-id op-id
                    :events (into stored (deploy/resubscribe! svc tx (map :model-key defs) ctx))}))))
     (count defs)))

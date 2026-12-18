@@ -35,6 +35,37 @@
 (defstate migrations
   :start ((resolve-fn 'wf.store.migrate/migrate! "migrations") (:db/kind cfg) datasource))
 
+(defn- archive-service
+  "The archive service over the configured connection; `ring` signs exports."
+  [ring]
+  ((resolve-fn 'wf.service.archive/service "archive service")
+   {:ds datasource :kind (:db/kind cfg) :dir (get-in cfg [:archive :dir]) :ring ring}))
+
+(defn- seal-deps
+  "Key ring and anchor of :audit/seals; `signing?` false builds a verifier only."
+  [c signing?]
+  (let [ring (if (:dev-key? c)
+               ((resolve-fn 'wf.audit.keys/from-pair "key ring") "dev" ((resolve-fn 'wf.audit.keys/generate "key ring")))
+               ((resolve-fn 'wf.audit.keys/key-ring "key ring") c))]
+    (merge
+     {:ds datasource :kind (:db/kind cfg)
+      :removal-ok? ((resolve-fn 'wf.audit.tombstone/removal-ok "tombstones") (:db/kind cfg) datasource)
+      :ring (cond-> ring (not signing?) ((resolve-fn 'wf.audit.keys/verifying "key ring")))
+      :anchor ((resolve-fn 'wf.audit.anchor/open "anchor") (:anchor c))}
+     (when (and (get-in cfg [:archive :dir]) (= :postgres (:db/kind cfg)))
+       ((resolve-fn 'wf.service.archive/verify-opts "archive service")
+        (archive-service ring))))))
+
+(defstate sealer
+  :start (let [c (:audit/seals cfg)]
+           (when (:enabled? c)
+             (when (:dev-key? c)
+               (mu/log ::dev-seal-key :mulog/level :warn
+                       :message "Seals are signed with a throwaway development key"))
+             ((resolve-fn 'wf.audit.sealer/start! "sealer")
+              (seal-deps c true) (select-keys c [:interval-ms :wait-ms :verify]))))
+  :stop (when sealer ((resolve-fn 'wf.audit.sealer/stop! "sealer") sealer)))
+
 (defn- identity-fn [n]
   (resolve-fn (symbol "wf.service.identity" n) "identity service"))
 
@@ -95,11 +126,46 @@
           :listen (select-keys cfg [:db/kind :db/url :db/user :db/password]))
   :stop ((resolve-fn 'wf.service.external/close! "external task poller") external-poller))
 
+;; Erasing and purging: `clean` does it on PostgreSQL; on H2 (one process) the service does the same.
+(defn- removal-service []
+  ((resolve-fn 'wf.service.removal/service "history removal")
+   (cond-> {:ds datasource :kind (:db/kind cfg) :seals? (boolean (:enabled? (:audit/seals cfg)))}
+     (get-in cfg [:archive :dir])
+     (assoc :archive {:dir (get-in cfg [:archive :dir]) :ring (:ring (seal-deps (:audit/seals cfg) true))}))))
+
+;; Cleanup of expired history while enforcement is on and the window is open.
+(defstate history-cleanup
+  :start (let [ttl (:history/ttl cfg)
+               removal (when ((resolve-fn 'wf.store.dialect/single-node? "dialect") (:db/kind cfg))
+                         (removal-service))
+               svc ((resolve-fn 'wf.service.cleanup/service "history cleanup")
+                    {:history ((resolve-fn 'wf.service.history/service "history service")
+                               {:ds datasource :kind (:db/kind cfg)
+                                :history-mode (get-in cfg [:history/deletion :mode] :hide)})
+                     :ttl ttl
+                     :removal removal})
+               due? (resolve-fn 'wf.service.cleanup/due? "history cleanup")
+               clean! (resolve-fn 'wf.service.cleanup/clean! "history cleanup")
+               remove! (resolve-fn 'wf.service.cleanup/remove! "history cleanup")
+               ttl-on? ((resolve-fn 'wf.history.ttl/enabled? "history cleanup") ttl)]
+           (when (or ttl-on? removal)
+             (doto (java.util.concurrent.Executors/newSingleThreadScheduledExecutor)
+               (.scheduleWithFixedDelay
+                (fn []
+                  (try (if (and ttl-on? (due? svc (java.time.Instant/now)))
+                         (clean! svc)
+                         (remove! svc))
+                       (catch Throwable t (mu/log ::history-cleanup-failed :exception t))))
+                (if removal 5 60) (if removal 5 60) java.util.concurrent.TimeUnit/SECONDS))))
+  :stop (when history-cleanup (.shutdownNow ^java.util.concurrent.ScheduledExecutorService history-cleanup)))
+
 (defstate http-server
   :start (let [kind (:db/kind cfg)
                command (command-service)
                deploy ((resolve-fn 'wf.service.deploy/service "deployment service")
                        {:ds datasource :kind kind :command command :languages (:languages cfg)
+                        :history-mode (get-in cfg [:history/deletion :mode] :hide)
+                        :history-ttl (:history/ttl cfg)
                         :handlers registries})
                identity ((identity-fn "service") {:ds datasource :kind kind})
                auth ((resolve-fn 'wf.auth.core/authenticator "authentication")
@@ -107,6 +173,7 @@
                handler ((resolve-fn 'wf.http.routes/handler "HTTP handler")
                         {:ready? ready? :deploy deploy :auth auth :identity identity
                          :external external-poller
+                         :sealer sealer
                          :authorize? (:authorization/enabled cfg true)})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
   :stop (do (reset! accepting? false)
@@ -126,7 +193,7 @@
   (mount/stop))
 
 (def ^:private not-implemented
-  #{"import" "rebuild" "verify" "archive" "clean" "redact"})
+  #{"import" "rebuild"})
 
 (defn- serve []
   (start {})
@@ -153,6 +220,134 @@
     (do (println "usage: wf create-admin <user-id> [--password-file <path>]  (default: stdin)")
         64)))
 
+(defn- verify-opts [args]
+  (loop [[a v & more :as as] args, opts {}]
+    (cond
+      (empty? as) opts
+      (and (= "--stream" a) v) (recur more (assoc opts :stream-id (parse-uuid v)))
+      (and (= "--period" a) v) (recur more (assoc opts :period (java.time.LocalDate/parse (str v "-01"))))
+      (and (= "--export" a) v) (recur more (assoc opts :export v))
+      (and (= "--from-seal" a) v) (recur more (assoc opts :from-seal (parse-long v)))
+      (= "--no-anchor" a) (recur (rest as) (assoc opts :anchor? false))
+      (= "--json" a) (recur (rest as) (assoc opts :json? true))
+      :else nil)))
+
+(defn- print-findings [fs]
+  (doseq [f fs]
+    (println (str "  " (name (:severity f)) " " (name (:type f)) " "
+                  (pr-str (update-vals (dissoc f :type :severity) str))))))
+
+(defn- verify-export
+  "Checks the export of one month without the database: manifest, signature, checksums, chains,
+  seals and the heads they recorded."
+  [{:keys [export json?]}]
+  (mount/start-with-args {} #'cfg #'log-publisher)
+  (try
+    (let [dir (get-in cfg [:archive :dir])
+          _ (when-not dir (throw (ex-info "No export directory configured (:archive :dir, WF_ARCHIVE_DIR)" {})))
+          ring (:ring (seal-deps (or (:audit/seals cfg) {:anchor {:kind :memory}}) false))
+          r ((resolve-fn 'wf.archive.export/check-full "archive export") {:dir dir :ring ring} export nil)]
+      (if json?
+        (println ((resolve-fn 'charred.api/write-json-str "json") (update r :findings (fn [fs] (mapv #(update-vals % str) fs)))))
+        (do (println (str (if (:ok r) "OK" "FAILED") ": export " export ", " (:streams r) " streams, " (:events r) " events checked"))
+            (print-findings (:findings r))))
+      (if (:ok r) 0 1))
+    (finally (mount/stop))))
+
+(defn- verify [args]
+  (if-let [opts (verify-opts args)]
+    (if (:export opts)
+      (verify-export opts)
+    (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+        (try
+          (let [c (:audit/seals cfg)
+                deps (seal-deps (or c {:anchor {:kind :memory}}) false)
+                r ((resolve-fn 'wf.audit.verify/verify "verify") deps (dissoc opts :json?))
+                errors (filter #(= :error (:severity %)) (:findings r))]
+            (if (:json? opts)
+              (println ((resolve-fn 'charred.api/write-json-str "json")
+                        (update r :findings (fn [fs] (mapv #(update-vals % str) fs)))))
+              (do (println (str (if (:ok r) "OK" "FAILED") ": " (:seals r) " seals, " (:streams r) " streams, "
+                                (:events r) " events checked, " (:unsealed-events r) " not yet sealed"))
+                  (doseq [f (:findings r)]
+                    (println (str "  " (name (:severity f)) " " (name (:type f)) " "
+                                  (pr-str (update-vals (dissoc f :type :severity) str)))))))
+            (if (seq errors) 1 0))
+          (finally (mount/stop)))))
+    (do (println "usage: wf verify [--stream <uuid>] [--period <yyyy-mm>] [--from-seal <n>] [--no-anchor] [--json]\n       wf verify --export <yyyy-mm> [--json]")
+        64)))
+
+(defn- option [args flag] (some (fn [[a v]] (when (= flag a) v)) (partition-all 2 1 args)))
+
+(defn- clean
+  "Runs the removal jobs, once or until stopped."
+  [args]
+  (let [once? (some #{"--once"} args)
+        interval (or (some-> (option args "--interval-ms") parse-long) 5000)]
+    (mount/start-with-args {} #'cfg #'log-publisher #'datasource)
+    (try
+      (let [svc (removal-service)
+            run-once! (resolve-fn 'wf.service.removal/run-once! "history removal")]
+        (if once?
+          (println (pr-str (run-once! svc)))
+          (do (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable mount/stop))
+              (loop []
+                (try (let [r (run-once! svc)]
+                       (when (pos? (:jobs r)) (mu/log ::clean-pass :result r)))
+                     (catch Throwable t (mu/log ::clean-failed :exception t)))
+                (Thread/sleep (long interval))
+                (recur))))
+        0)
+      (finally (mount/stop)))))
+
+(defn- redact [args]
+  (let [target (cond (option args "--run") {:run-id (parse-uuid (option args "--run"))}
+                     (option args "--variable") {:variable-id (parse-uuid (option args "--variable"))}
+                     (option args "--decision") {:decision-id (parse-uuid (option args "--decision"))})
+        mode (some-> (option args "--mode") keyword)
+        reason (option args "--reason")]
+    (if (and target (every? some? (vals target)) (#{:erase :purge} mode) (not (str/blank? reason)))
+      (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource)
+          (try
+            (let [svc ((resolve-fn 'wf.service.history/service "history service")
+                       {:ds datasource :kind (:db/kind cfg)})
+                  n ((resolve-fn 'wf.service.history/redact! "history service") svc target
+                                                                                  {:mode mode :reason reason :actor (option args "--actor")})]
+              (println (str "redacted; " n " deletion events appended; run `clean` to carry them out"))
+              0)
+            (finally (mount/stop))))
+      (do (println "usage: wf redact (--run <uuid> | --variable <uuid> | --decision <uuid>) --mode erase|purge --reason <text> [--actor <name>]")
+          64))))
+
+(defn- archive [args]
+  (let [period (option args "--period")
+        action (cond (some #{"--list"} args) :list
+                     (some #{"--drop"} args) :drop
+                     (some #{"--restore"} args) :restore
+                     :else :archive)]
+    (if (or (= :list action) (and period (re-matches #"\d{4}-\d\d" period)))
+      (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+          (try
+            (let [svc (archive-service (:ring (seal-deps (or (:audit/seals cfg) {:anchor {:kind :memory}}) true)))
+                  call (fn [n opts] ((resolve-fn (symbol "wf.service.archive" n) "archive service") svc opts))]
+              (case action
+                :list (doseq [p (call "list-periods" nil)]
+                        (println (str (:period p) " " (name (or (:state p) :none)) " revision " (:revision p)
+                                      " manifest " (:manifest-hash p))))
+                :archive (let [r (call "archive!" {:period period :move-open? (boolean (some #{"--move-open"} args))})]
+                           (println (str "archived " period ": " (:events r) " events, " (:streams r) " streams; manifest " (:manifest-hash r)
+                                         "; run `archive --drop` to free the space")))
+                :drop (do (call "drop!" {:period period}) (println (str "dropped " period "; the export is now the only copy")))
+                :restore (let [r (call "restore!" {:period period})]
+                           (println (str "restored " period (when (:loaded? r) " from its export")))))
+              0)
+            (finally (mount/stop))))
+      (do (println (str "usage: wf archive --period <yyyy-mm> [--move-open]\n"
+                        "       wf archive --drop --period <yyyy-mm>\n"
+                        "       wf archive --restore --period <yyyy-mm>\n"
+                        "       wf archive --list"))
+          64))))
+
 (defn run
   "Dispatches a subcommand (default serve); returns an exit code or blocks."
   [[cmd & args]]
@@ -161,8 +356,12 @@
       (= cmd "serve")      (serve)
       (= cmd "migrate-db") (do (migrate-db) 0)
       (= cmd "create-admin") (create-admin args)
+      (= cmd "verify")     (verify args)
+      (= cmd "clean")      (clean args)
+      (= cmd "redact")     (redact args)
+      (= cmd "archive")    (archive args)
       (not-implemented cmd) (do (println (str cmd ": not implemented")) 2)
-      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin"} not-implemented))) ">"))
+      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive"} not-implemented))) ">"))
                 64))))
 
 (defn main [args]

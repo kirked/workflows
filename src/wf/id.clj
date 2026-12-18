@@ -63,6 +63,16 @@
   (let [bb (ByteBuffer/wrap bs)]
     (UUID. (.getLong bb) (.getLong bb))))
 
+(defn tombstone-id
+  "Id of the tombstone stream of a purged stream: derived, so it can be found without a lookup."
+  ^UUID [^UUID stream-id]
+  (UUID/nameUUIDFromBytes (.getBytes (str "wf-tombstone:" stream-id) StandardCharsets/UTF_8)))
+
+(defn period-id
+  "Id of the archive stream of a period (`yyyy-mm`): derived, so it can be found without a lookup."
+  ^UUID [^String period]
+  (UUID/nameUUIDFromBytes (.getBytes (str "wf-period:" period) StandardCharsets/UTF_8)))
+
 (defn version ^long [^UUID u] (bit-and (bit-shift-right (.getMostSignificantBits u) 12) 0xF))
 
 ;;; API text <-> UUID

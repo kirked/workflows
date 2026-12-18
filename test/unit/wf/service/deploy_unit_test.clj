@@ -16,7 +16,4 @@
   (let [svc (deploy/service {:ds nil :kind :h2})]
     (is (= :deploy/bad-request
            (:type (ex-data (try (deploy/deploy! svc {:resources []})
-                                (catch clojure.lang.ExceptionInfo e e))))))
-    (is (= :deploy/bad-request
-           (:type (ex-data (try (deploy/delete! (assoc svc :history-mode :erase) (random-uuid) {})
                                 (catch clojure.lang.ExceptionInfo e e))))))))

@@ -442,7 +442,7 @@
   [:map
    [:message {:optional true} [:maybe :string]]
    [:type {:optional true} [:maybe :string]]
-   [:code {:optional true} number?]],
+   [:code {:optional true} [:maybe number?]]],
   :camunda/ExecutionDto
   [:map
    [:ended {:optional true} [:maybe :boolean]]
@@ -779,7 +779,7 @@
    [:rootProcessInstanceId {:optional true} [:maybe :string]]
    [:id {:optional true} [:maybe :string]]
    [:createTime {:optional true} [:maybe :string]]
-   [:value {:optional true} [:map-of :string :any]]
+   [:value {:optional true} :any]
    [:removalTime {:optional true} [:maybe :string]]
    [:type {:optional true} [:maybe :string]]
    [:clauseName {:optional true} [:maybe :string]]
@@ -877,7 +877,7 @@
    [:rootProcessInstanceId {:optional true} [:maybe :string]]
    [:id {:optional true} [:maybe :string]]
    [:createTime {:optional true} [:maybe :string]]
-   [:value {:optional true} [:map-of :string :any]]
+   [:value {:optional true} :any]
    [:variableName {:optional true} [:maybe :string]]
    [:removalTime {:optional true} [:maybe :string]]
    [:type {:optional true} [:maybe :string]]
@@ -897,7 +897,7 @@
    [:id {:optional true} [:maybe :string]]
    [:revision {:optional true} [:maybe :int]]
    [:processDefinitionKey {:optional true} [:maybe :string]]
-   [:value {:optional true} [:map-of :string :any]]
+   [:value {:optional true} :any]
    [:variableName {:optional true} [:maybe :string]]
    [:initial {:optional true} [:maybe :boolean]]
    [:caseDefinitionId {:optional true} [:maybe :string]]
@@ -3653,6 +3653,7 @@
    {"200"
     [:sequential
      [:ref :camunda/CleanableHistoricProcessInstanceReportResultDto]],
+    "400" [:ref :camunda/ExceptionDto],
     "500" [:ref :camunda/ExceptionDto]}},
   "getCleanableHistoricProcessInstanceReportCount"
   {:method :get,
@@ -4159,7 +4160,9 @@
    :path "/history/external-task-log/{id}/error-details",
    :params
    {:path [{:name "id", :required true, :schema :string}], :query []},
-   :responses {"404" [:ref :camunda/ExceptionDto]}},
+   :responses
+   {"404" [:ref :camunda/ExceptionDto],
+    "406" [:ref :camunda/ExceptionDto]}},
   "getEventSubscriptions"
   {:method :get,
    :path "/event-subscription",
@@ -5136,7 +5139,8 @@
      {:name "maxResults", :required false, :schema :int}]},
    :responses
    {"200" [:sequential [:ref :camunda/HistoricJobLogDto]],
-    "400" [:ref :camunda/ExceptionDto]}},
+    "400" [:ref :camunda/ExceptionDto],
+    "404" [:ref :camunda/ExceptionDto]}},
   "getHistoricJobLogsCount"
   {:method :get,
    :path "/history/job-log/count",
@@ -5292,7 +5296,8 @@
       :schema :boolean}]},
    :responses
    {"200" [:sequential [:ref :camunda/HistoricProcessInstanceDto]],
-    "400" [:ref :camunda/ExceptionDto]}},
+    "400" [:ref :camunda/ExceptionDto],
+    "404" [:ref :camunda/ExceptionDto]}},
   "getHistoricProcessInstancesCount"
   {:method :get,
    :path "/history/process-instance/count",
@@ -6489,7 +6494,9 @@
    :path "/history/job-log/{id}/stacktrace",
    :params
    {:path [{:name "id", :required true, :schema :string}], :query []},
-   :responses {"404" [:ref :camunda/ExceptionDto]}},
+   :responses
+   {"404" [:ref :camunda/ExceptionDto],
+    "406" [:ref :camunda/ExceptionDto]}},
   "getStartForm"
   {:method :get,
    :path "/process-definition/{id}/startForm",

@@ -135,6 +135,12 @@
         :else (dto/bad-request
                "Either processDefinitionId or processDefinitionKey should be set to update the suspension state.")))))
 
+;;; Time to live
+
+(defn- set-time-to-live! [{:keys [definitions]} req d]
+  (definition/set-process-time-to-live! definitions d (dto/ttl-request-days req) {:actor (dto/actor req)})
+  dto/no-content)
+
 ;;; Start
 
 (defn- cannot-instantiate [status type text message code]
@@ -198,7 +204,8 @@
      ["/statistics" {:get {:handler missing}}]
      ["/startForm" {:get {:handler missing}}]
      ["/start" {:post refused}]
-     ["/suspended" {:put refused}]]))
+     ["/suspended" {:put refused}]
+     ["/history-time-to-live" {:put refused}]]))
 
 (defn routes
   "Route data for /process-definition; `svc` is from wf.http.runtime."
@@ -218,7 +225,8 @@
       ["/statistics" (getter :key statistics)]
       ["/startForm" (getter :key start-form)]
       ["/start" {:post {:handler (start-by-key svc prefix)}}]
-      ["/suspended" {:put {:handler (suspend-by-key svc)}}]]
+      ["/suspended" {:put {:handler (suspend-by-key svc)}}]
+      ["/history-time-to-live" {:put {:handler (fn [req] (set-time-to-live! svc req (by-key svc req)))}}]]
      ["/{id}"
       ["" {:get {:handler (read-handler svc :id definition-dto)} :delete {:handler (delete-by-id svc)}}]
       ["/xml" (getter :id xml)]
@@ -226,4 +234,6 @@
       ["/statistics" (getter :id statistics)]
       ["/startForm" (getter :id start-form)]
       ["/start" {:post {:handler (start-by-id svc prefix)}}]
-      ["/suspended" {:put {:handler (suspend-by-id svc)}}]]]))
+      ["/suspended" {:put {:handler (suspend-by-id svc)}}]
+      ["/history-time-to-live" {:put {:handler (fn [req]
+                                                 (set-time-to-live! svc req (by-id svc req no-definition)))}}]]]))

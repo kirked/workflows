@@ -80,6 +80,38 @@
      [:concurrency {:optional true} [:int {:min 1 :max 1000}]]
      [:lock-ms {:optional true} [:int {:min 100}]]
      [:poll-ms {:optional true} [:int {:min 10}]]]]
+   ;; seal signing, external anchor and scheduled verification (DESIGN 6.5)
+   [:audit/seals {:optional true}
+    [:map {:closed true}
+     [:enabled? :boolean]
+     [:interval-ms {:optional true} [:int {:min 100}]]
+     [:wait-ms {:optional true} [:int {:min 0}]]
+     [:dev-key? {:optional true} :boolean]
+     [:signing {:optional true}
+      [:map {:closed true}
+       [:key-id {:optional true} opt-str]
+       [:private-key {:optional true} opt-str]
+       [:private-key-file {:optional true} opt-str]]]
+     [:trusted-keys {:optional true}
+      [:maybe [:map-of :string
+               [:map {:closed true}
+                [:public-key {:optional true} opt-str]
+                [:public-key-file {:optional true} opt-str]
+                [:until-seal {:optional true} [:int {:min 0}]]]]]]
+     [:trusted-keys-dir {:optional true} opt-str]
+     [:anchor {:optional true}
+      [:map {:closed true}
+       [:kind [:enum :file :memory]]
+       [:path {:optional true} opt-str]]]
+     [:verify {:optional true}
+      [:map {:closed true}
+       [:enabled? {:optional true} :boolean]
+       [:interval-ms {:optional true} [:int {:min 100}]]
+       [:full-interval-ms {:optional true} [:int {:min 100}]]]]]]
+   ;; exports of archived periods (DESIGN 6.6); PostgreSQL only
+   [:archive {:optional true}
+    [:map {:closed true}
+     [:dir {:optional true} opt-str]]]
    [:history/deletion [:map [:mode [:enum :hide :erase :purge]]]]
    [:history/ttl
     [:map
@@ -99,7 +131,10 @@
 (defn cross-checks
   "Rules a schema cannot express. Returns a seq of messages."
   [profile cfg]
-  (let [{:keys [db/kind auth/mode auth/basic auth/oidc auth/upstream history/ttl]} cfg]
+  (let [{:keys [db/kind auth/mode auth/basic auth/oidc auth/upstream history/ttl]} cfg
+        seals (:audit/seals cfg)
+        sealing? (:enabled? seals)
+        signing (:signing seals)]
     (cond-> []
       (and (= profile :prod) (= kind :h2))
       (conj ":db/kind :h2 is not allowed in the prod profile")
@@ -125,4 +160,24 @@
       (conj ":auth/oidc :issuer must be https in the prod profile")
 
       (and (:enforce? ttl) (not (:mode ttl)))
-      (conj ":history/ttl enforcement is on but no :mode is given"))))
+      (conj ":history/ttl enforcement is on but no :mode is given")
+
+      (some #(and (:enforce? %) (not (:mode ttl)) (not (:mode %))) (vals (:definitions ttl)))
+      (conj ":history/ttl definition enforcement is on but no :mode is given")
+
+      (and sealing? (>= (+ (long (or (:interval-ms seals) 60000)) (long (or (:wait-ms seals) 5000)))
+                        120000))
+      (conj ":audit/seals :interval-ms plus :wait-ms must stay under 120000 (commit to signed seal)")
+
+      (and sealing? (= profile :prod) (:dev-key? seals))
+      (conj ":audit/seals :dev-key? is not allowed in the prod profile")
+
+      (and sealing? (not (:dev-key? seals))
+           (not (and (:key-id signing) (or (:private-key signing) (:private-key-file signing)))))
+      (conj ":audit/seals needs :signing with :key-id and :private-key or :private-key-file")
+
+      (and sealing? (= profile :prod) (not= :file (get-in seals [:anchor :kind])))
+      (conj ":audit/seals needs a durable :anchor (:kind :file) in the prod profile")
+
+      (and sealing? (= :file (get-in seals [:anchor :kind])) (not (get-in seals [:anchor :path])))
+      (conj ":audit/seals :anchor :kind :file needs :path"))))
