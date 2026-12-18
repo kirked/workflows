@@ -1,0 +1,11 @@
+DROP INDEX IF EXISTS wf_part.participants_open_user_idx;
+--;;
+DROP INDEX IF EXISTS wf_part.participants_open_group_idx;
+--;;
+DROP INDEX IF EXISTS wf_part.tasks_open_owner_idx;
+--;;
+DROP INDEX IF EXISTS wf_part.tasks_open_unassigned_created_idx;
+--;;
+DROP INDEX IF EXISTS wf_part.tasks_open_assignee_created_idx;
+--;;
+DROP INDEX IF EXISTS wf_part.tasks_open_created_idx;

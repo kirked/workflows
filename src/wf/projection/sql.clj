@@ -56,22 +56,24 @@
                            definition-id new (:id r)])))))
 
 (def ^:private run-row-deletes
-  [:delete-run-participants :delete-run-tasks :delete-run-steps :delete-run-variables
-   :delete-run-incidents :delete-run-decisions :delete-run-notes :delete-run-jobs
+  [:delete-run-participants :delete-run-notes :delete-run-tasks :delete-run-steps
+   :delete-run-variables :delete-run-incidents :delete-run-decisions :delete-run-jobs
    :delete-run-subscriptions :delete-run-row])
 
 (defn delete-stream-rows!
   "Removes every derived row of a stream (a run, a standalone task or decision stream)."
   [stmts tx stream-id]
   (doseq [n run-row-deletes] (call stmts tx n {:run-id stream-id}))
-  (doseq [n [:delete-task-stream-participants :delete-task-stream-task :delete-decision-stream]]
+  (doseq [n [:delete-task-stream-participants :delete-task-stream-task
+             :delete-task-stream-variables :delete-task-stream-notes :delete-decision-stream]]
     (call stmts tx n {:stream-id stream-id}))
   (doseq [n [:delete-start-subscriptions :delete-start-jobs :delete-start-incidents
              :delete-definition-job-definitions]]
     (call stmts tx n {:definition-id stream-id}))
   (call stmts tx :delete-stream-memberships {:stream-id stream-id})
   (call stmts tx :delete-stream-identity {:stream-id stream-id})
-  (call stmts tx :delete-rule {:access-rule-id stream-id}))
+  (call stmts tx :delete-rule {:access-rule-id stream-id})
+  (call stmts tx :delete-filter {:filter-id stream-id}))
 
 (defn- delete-history! [stmts tx {:keys [target-stream-id seqs]}]
   (if (empty? seqs)
@@ -106,6 +108,7 @@
       :upsert-definition (upsert! stmts tx :update-definition :insert-definition p)
       :upsert-identity (upsert! stmts tx :update-identity :insert-identity p)
       :upsert-rule (upsert! stmts tx :update-rule :insert-rule p)
+      :upsert-filter (upsert! stmts tx :update-filter :insert-filter p)
       :delete-history (delete-history! stmts tx p)
       :migrate-open-rows (migrate-open-rows! tx p)
       :fn (p tx stmts)

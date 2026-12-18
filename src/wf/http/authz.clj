@@ -9,7 +9,9 @@
     :handler        the handler checks
   Writes are also checked by their services. Where Camunda reads the object through an authorized
   query first, a hidden one is reported as missing."
-  (:require [reitit.ring :as ring]
+  (:require [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
+            [reitit.ring :as ring]
             [wf.authz.context :as authz]
             [wf.http.errors :as errors]
             [wf.http.format :as fmt]
@@ -17,8 +19,7 @@
             [wf.service.definition :as definition]
             [wf.service.identity :as identity]
             [wf.service.instance :as instance]
-            [next.jdbc :as jdbc]
-            [next.jdbc.result-set :as rs]))
+            [wf.service.task :as task]))
 
 (def ^:private prefixes #"^/engine-rest(/engine/default)?")
 
@@ -145,6 +146,13 @@
       (authz/check! (if (true? suspended) :run/suspend :run/activate)
                     {:run-id "*" :definition-key k}))))
 
+(defn- on-task
+  "Checks `command` against the task in the path; the handler reports a missing one."
+  [command]
+  (fn [env req]
+    (when-let [t (task/lookup env (id/text->uuid (path req :id)))]
+      (authz/check! command {:task-id (:id t) :definition-key (:definition-key t)}))))
+
 (defn- visible-variable [{:keys [instances] :as env} req]
   (when-let [v (instance/variable instances (id/text->uuid (path req :id)))]
     (when-not (or (authz/permitted? :variables/read (run-ids env (:run-id v)))
@@ -164,18 +172,50 @@
 (defn- deployment-content [_ req]
   (authz/check! :deployment/read {:deployment-id (deployment-id req)}))
 
+(defn- readable-attachment?
+  "Sight of the task is enough for the files attached to it."
+  [{:keys [ds] :as env} file-id]
+  (when-let [{task-id :task_id} (jdbc/execute-one! ds ["SELECT task_id FROM wf.notes WHERE file_id = ?" file-id]
+                                                   {:builder-fn rs/as-unqualified-lower-maps})]
+    (when-let [t (task/find-any env task-id)]
+      (authz/permitted? :task/read {:task-id (:id t) :definition-key (:definition-key t)}))))
+
 (defn- file [{:keys [ds] :as env} req]
   (when-let [u (parse-uuid (path req :id))]
     (when-let [owner (:owner-id (jdbc/execute-one! ds ["SELECT owner_id FROM wf.files WHERE file_id = ?" u]
                                                    {:builder-fn rs/as-unqualified-kebab-maps}))]
-      (if (authz/run-info ds owner)
-        (authz/check! :variables/read (run-ids env owner))
-        (authz/check! :deployment/read {:deployment-id (id/uuid->text owner)})))))
+      (cond
+        (readable-attachment? env u) nil
+        (authz/run-info ds owner) (authz/check! :variables/read (run-ids env owner))
+        :else (if-let [t (task/find-any env owner)]
+                (authz/check! :task/read {:task-id (:id t) :definition-key (:definition-key t)})
+                (authz/check! :deployment/read {:deployment-id (id/uuid->text owner)}))))))
 
 (defn- run-events [{:keys [ds] :as env} req]
   (when-let [u (parse-uuid (path req :id))]
     (when-let [{:keys [open]} (authz/run-info ds u)]
       (authz/check! (if open :run/read :history/read) (run-ids env u)))))
+
+;;; Filters
+
+(defn- on-filter
+  "Checks `command` against the filter in the path when it exists; the handler reports a missing one."
+  [command]
+  (fn [{:keys [ds]} req]
+    (let [u (id/text->uuid (path req :id))]
+      (when (jdbc/execute-one! ds ["SELECT 1 FROM wf.filters WHERE filter_id = ?" u])
+        (authz/check! command {:filter-id (id/uuid->text u)})))))
+
+(def ^:private filters
+  (let [read (on-filter :filter/read)]
+    {"/filter" {:get :filtered :options :handler}
+     "/filter/count" {:get :filtered}
+     "/filter/create" {:post (fn [_ _] (authz/check! :filter/create {}))}
+     "/filter/{id}" {:get read :put (on-filter :filter/update) :delete (on-filter :filter/delete)
+                     :options :handler}
+     "/filter/{id}/list" {:get read :post read}
+     "/filter/{id}/count" {:get read :post read}
+     "/filter/{id}/singleResult" {:get read :post read}}))
 
 ;;; Identity
 
@@ -204,6 +244,35 @@
    (str base "/{name}/data") {:get (on-execution :variables/read)
                               :post (on-execution :variables/set)}})
 
+(def ^:private task-routes
+  (let [read (on-task :task-variables/read)]
+    (merge
+     {"/task" {:get :filtered :post :filtered}
+      "/task/count" {:get :filtered :post :filtered}
+      "/task/create" {:post :service}
+      "/task/{id}" {:get :filtered :put :service :delete :service}
+      "/task/{id}/identity-links" {:get (on-task :task/read) :post :service}
+      "/task/{id}/identity-links/delete" {:post :service}
+      ;; Camunda asks nothing to read or add comments and attachments
+      "/task/{id}/comment" {:get :authenticated :put (on-task :task/claim)
+                            :delete (on-task :task/claim)}
+      "/task/{id}/comment/create" {:post :authenticated}
+      "/task/{id}/comment/{commentId}" {:get :authenticated :delete (on-task :task/claim)}
+      "/task/{id}/attachment" {:get :authenticated}
+      "/task/{id}/attachment/create" {:post :authenticated}
+      "/task/{id}/attachment/{attachmentId}" {:get :authenticated :delete :authenticated}
+      "/task/{id}/attachment/{attachmentId}/data" {:get :authenticated}
+      "/process-instance/{id}/comment" {:get :service :put :service :delete :service}
+      "/process-instance/{id}/comment/{commentId}" {:delete :service}}
+     (into {} (for [op ["claim" "unclaim" "assignee" "delegate" "resolve" "complete" "bpmnError"
+                        "bpmnEscalation"]]
+                [(str "/task/{id}/" op) {:post :service}]))
+     (into {} (for [base ["/task/{id}/variables" "/task/{id}/localVariables"]
+                    entry {base {:get read :post :service}
+                           (str base "/{name}") {:get read :put :service :delete :service}
+                           (str base "/{name}/data") {:get read :post :service}}]
+                entry)))))
+
 (def ^:private tenant-definition
   (into {} (for [[suffix methods] {"" [:get :delete] "/xml" [:get] "/diagram" [:get]
                                    "/statistics" [:get] "/startForm" [:get] "/start" [:post]
@@ -215,6 +284,8 @@
 (def ^:private compatible
   (merge
    tenant-definition
+   task-routes
+   filters
    decisions
    decision-actions
    (variables "/process-instance/{id}/variables")

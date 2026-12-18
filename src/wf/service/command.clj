@@ -45,14 +45,15 @@
             [wf.job-definition :as jobdef]
             [wf.schema.state :as state]
             [wf.service.decision :as decision]
+            [wf.service.files :as files]
             [wf.service.identity :as identity]
+            [wf.service.standalone :as standalone]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
             [wf.store.sql :as sql])
   (:import (java.sql SQLException)
            (java.time Instant LocalDate ZoneOffset)
-           (java.time.temporal ChronoUnit)
-           (java.util HexFormat)))
+           (java.time.temporal ChronoUnit)))
 
 (defn- default-invoke [invoke _]
   (throw (ex-info "no invoke handler configured" {:type :command/no-invoke-handler :invoke invoke})))
@@ -116,50 +117,6 @@
       (locked-root store tx root-id run-id)
       {:run-id run-id :root-id root-id :period (:period r)})))
 
-(def ^:private default-max-binary-bytes (* 10 1024 1024))
-
-(defn- check-size! [limit ^bytes content name]
-  (when (> (alength content) (long limit))
-    (let [msg (str "Value of variable '" name "' exceeds the limit of " limit " bytes")]
-      (throw (ex-info msg {:type :variable/too-large :wf.http/status 413
-                           :wf.http/type "InvalidRequestException"})))))
-
-(defn- extract-files
-  "The command with file contents replaced by refs, and the files to store."
-  [{:keys [ids max-binary-bytes] :or {max-binary-bytes default-max-binary-bytes}} command]
-  (let [files (volatile! [])
-        refer (fn [name {:keys [type content value] :as t}]
-                (case type
-                  :bytes (do (check-size! max-binary-bytes value name) t)
-                  :file (if-not content
-                          t
-                          (let [_ (check-size! max-binary-bytes content name)
-                                file-id (ids)
-                                digest (chain/sha256 content)]
-                            (vswap! files conj (assoc t :file-id file-id :digest digest))
-                            (-> (dissoc t :content)
-                                (assoc :ref file-id
-                                       :size (alength ^bytes content)
-                                       :sha256 (.formatHex (HexFormat/of) digest)))))
-                  t))
-        walk (fn [vs] (into {} (map (fn [[n t]] [n (refer n t)])) vs))
-        command (reduce (fn [c k] (cond-> c (get c k) (update k walk)))
-                        command
-                        [:variables :local-variables])]
-    [command @files]))
-
-(defn- store-files!
-  "Stores the files that the events refer to."
-  [{:keys [store]} tx {:keys [run-id period]} files stored now]
-  (let [used (into #{} (keep #(get-in % [:data :value :ref])) stored)]
-    (doseq [{:keys [file-id filename mime content digest]} files
-            :when (used file-id)]
-      (sql/call (:stmts store) :insert-file tx
-                {:period period :file-id file-id :owner-id run-id :name filename
-                 :media-type (or mime "application/octet-stream")
-                 :size (alength ^bytes content) :sha256 digest :content content
-                 :created-at (.atOffset ^Instant now ZoneOffset/UTC)}))))
-
 (defn- decide-loop
   [{:keys [invoke-handler beans ids languages store]} tx model st vs command now next-seq overrides
    invoked caught-by-caller?]
@@ -176,7 +133,7 @@
 
 (defn- append!
   "Chains the decided events onto the stream and inserts them."
-  [{:keys [store ids]} tx {:keys [run-id root-id period]} prior decided {:keys [now actor op-id]}]
+  [{:keys [store]} tx {:keys [run-id root-id period]} prior decided {:keys [now actor op-id]}]
   (loop [[d & more] decided
          prev (peek prior)
          out []]
@@ -219,13 +176,16 @@
     (when (ended? (:run/status st))
       (throw (failure :command/run-ended "run has ended" {:run-id run-id})))
     (let [model (load-model tx (:definition/id st))
-          _ (authz/check! (:type command) {:run-id (some-> (when-not (= :run/start (:type command))
-                                                             run-id)
-                                                           id/uuid->text)
-                                           :definition-key (:model/key model)
-                                           :task-id (some-> (:task-id command) id/uuid->text)})
+          _ (authz/check! (if (and (= :variables/set (:type command)) (:task-id command))
+                            :task-variables/set
+                            (:type command))
+                          {:run-id (some-> (when-not (= :run/start (:type command))
+                                             run-id)
+                                           id/uuid->text)
+                           :definition-key (:model/key model)
+                           :task-id (some-> (:task-id command) id/uuid->text)})
           op-id (ids)
-          [command files] (extract-files svc command)
+          [command files] (files/extract svc command)
           parent (if new? (:parent command) (:run/parent st))
           decided (decide-loop svc tx model st vs command now (inc (count prior))
                                (jobdef/overrides tx (:definition/id st)) invoked
@@ -234,11 +194,14 @@
                           {:now now :actor (:actor command) :op-id op-id})
           after (reduce evolve/evolve state stored)]
       (when (seq stored)
-        (store-files! svc tx t files stored now)
+        (files/store! svc tx {:period (:period t) :owner-id run-id} files
+                      (keep #(get-in % [:data :value :ref]) stored) now)
         (project! tx {:run-id run-id :root-id root-id :op-id op-id :period (:period t)
                       :events stored :state-before state :state-after after})
         (identity/task-grants! identity tx stored
                                {:now now :actor (:actor command) :op-id op-id})
+        (standalone/close-orphans! svc tx run-id stored
+                                   {:now now :actor (:actor command) :op-id op-id})
         (notify/in-tx! kind tx stored))
       (merge (meta decided)
              {:run-id run-id :root-id root-id :op-id op-id :events stored
@@ -376,7 +339,7 @@
       (if-let [s (authz/internal (follow! svc tx now actor task))]
         (recur (concat (follow-ups s) more)
                (if (= (:run-id s) (:run-id result))
-                 (-> result (update :events into (:events s)) (assoc :state (:state s)))
+                 (-> result (update :events into (:events s)) (assoc :state (:state s) :vs (:vs s)))
                  (update result :called-events into (:events s)))
                (inc n))
         (recur more result n)))))
@@ -393,14 +356,14 @@
                 (assoc (load-run svc tx run-id) :target t))
           s (step! svc tx now run command invoked)
           result (cascade svc tx now (:actor command)
-                          (assoc (select-keys s [:run-id :root-id :op-id :events :state])
+                          (assoc (select-keys s [:run-id :root-id :op-id :events :state :vs])
                                  :txid txid :called-events [])
                           (follow-ups s))]
       (when before-commit (before-commit tx result))
       result)))
 (defn execute!
   "Runs one command on a run (run-id nil for :run/start allocates one) in one transaction.
-  Returns {:run-id :root-id :op-id :txid :events [stored] :state}."
+  Returns {:run-id :root-id :op-id :txid :events [stored] :state :vs}."
   ([svc run-id command] (execute! svc run-id command nil))
   ([{:keys [kind store notify!] :as svc} run-id command opts]
    (let [result (events/call-with-commit-lock

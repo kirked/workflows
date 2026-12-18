@@ -6,6 +6,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [clojure.walk :as walk]
             [hato.client :as http])
   (:import (org.testcontainers DockerClientFactory)
            (org.testcontainers.containers GenericContainer)
@@ -90,6 +91,11 @@
 (defn- subst [s vars]
   (str/replace s #"\$\{([^}]+)\}" (fn [[_ k]] (str (get vars (keyword k))))))
 
+(defn- subst-known
+  "Like subst, leaving alone what is not a saved id (expressions in bodies)."
+  [s vars]
+  (str/replace s #"\$\{([^}]+)\}" (fn [[m k]] (str (get vars (keyword k) m)))))
+
 (defn- parse-body [{:keys [body headers]}]
   (let [ct (get headers "content-type" "")]
     (cond
@@ -108,7 +114,8 @@
                        :as :string}
                 auth (assoc :basic-auth auth)
                 query (assoc :query-params (update-keys query name))
-                body (-> (assoc :body (json/write-json-str body))
+                body (-> (assoc :body (json/write-json-str
+                                       (walk/postwalk #(cond-> % (string? %) (subst-known vars)) body)))
                          (assoc-in [:headers "content-type"] "application/json"))
                 raw (assoc :body raw)
                 multipart (assoc :multipart

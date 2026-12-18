@@ -159,9 +159,12 @@
     :task/claim task-work
     :task/complete task-work
     :task/resolve task-work
+    :task/bpmn-error task-work
+    :task/escalate task-work
     :task/assign task-assign
     :task/delegate task-assign
     :task/update task-assign
+    :task/link task-assign
     :task-variables/read (task-op :read :read-task)
     :task-variables/set (task-op :update :update-task :update-variable :update-task-variable)
 
@@ -216,6 +219,7 @@
   {:user {:read [(on :user :read "u.identity_id" :type :text)]}
    :group {:read [(on :group :read "g.identity_id" :type :text)]}
    :access-rule {:read [(on :authorization :read "a.access_rule_id")]}
+   :filter {:read [(on :filter :read "f.filter_id")]}
    :deployment {:read [(on :deployment :read "dp.deployment_id")]}
    :process-definition
    {:read [(on :process-definition :read "d.model_key" :type :text)]}

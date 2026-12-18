@@ -8,7 +8,7 @@
             [wf.query.error :as err]))
 
 (def ^:private ident-re #"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*")
-(def ops #{:eq :neq :gt :gteq :lt :lteq :like :in})
+(def ops #{:eq :neq :gt :gteq :lt :lteq :like :in :ieq :ineq :ilike :inlike :nlike :nin :eq-ms})
 (def ^:private kinds #{:cmp :raw :never :ignore :variables})
 
 (defn plain-ident? [s] (boolean (and (string? s) (re-matches ident-re s))))
@@ -24,7 +24,7 @@
   (reduce-kv
    (fn [acc k v]
      (case k
-       (:columns :filters :sorts) (update acc k merge v)
+       (:columns :filters :sorts :native-extra) (update acc k merge v)
        :where (update acc k (fnil into []) v)
        :joins (update acc k (fn [js]
                               (let [seen (set (map :alias js))]
@@ -42,9 +42,10 @@
 (defn- kebab->snake [k] (str/replace (name k) "-" "_"))
 
 (defn- native-filters
-  "Equality on every plain column, and -from (>=) / -to (<) on ordered ones."
-  [{:keys [columns]}]
-  (into {}
+  "Equality on every plain column, and -from (>=) / -to (<) on ordered ones, plus the entity's
+  :native-extra filters, each {:same name} of a compatible one."
+  [{:keys [columns native-extra filters]}]
+  (into (update-vals (or native-extra {}) (fn [{:keys [same]}] (get filters same)))
         (mapcat (fn [[k {:keys [expr type hidden]}]]
                   (when (and (not hidden) (not= k :open) (plain-ident? expr))
                     (let [n (name k)]
@@ -76,8 +77,9 @@
         (when-not (ops op) (problem! k "bad filter operator" {:filter fname})))
       (doseq [a joins] (when-not (aliases a) (problem! k "filter joins an unknown alias" {:filter fname}))))
     (doseq [[sname ck] sorts]
-      (when-not (plain-ident? (get-in columns [ck :expr]))
-        (problem! k "sort column is missing or not a plain column" {:sort sname})))
+      (let [{:keys [expr sort-expr]} (get columns ck)]
+        (when-not (or (plain-ident? expr) (and sort-expr (string? expr)))
+          (problem! k "sort column is missing or not a plain column" {:sort sname}))))
     (let [dirs (set (map second order))]
       (when (or (empty? order) (> (count dirs) 1) (not (every? #{:asc :desc} dirs)))
         (problem! k ":order needs columns that all run in one direction" {}))

@@ -102,6 +102,8 @@
       (text n) (assoc :text (text n))
       resource (assoc :resource resource))))
 
+(declare timer-definition)
+
 (defn- listener [ctx l]
   (let [impl (cond
                (attr l "class") {:kind :class :class (attr l "class")}
@@ -111,10 +113,18 @@
                (ckid l "script") (script-node ctx (ckid l "script"))
                :else {:kind :class :class nil})]
     (cond-> {:event (attr l "event") :impl impl}
+      (attr l "id") (assoc :id (attr l "id"))
+      (bkid l "timerEventDefinition") (assoc :timer (timer-definition (bkid l "timerEventDefinition")))
       (seq (ckids l "field")) (assoc :fields (field-list (ckids l "field"))))))
 
 (defn- listeners [ctx n local]
   (some->> (cext n local) (mapv #(listener ctx %)) not-empty))
+
+(defn- timer-definition [d]
+  (let [t (or (bkid d "timeDuration") (bkid d "timeDate") (bkid d "timeCycle"))
+        k ({"timeDuration" :duration "timeDate" :date "timeCycle" :cycle} (some-> t lname))]
+    (cond-> {}
+      t (assoc k (lit-or-expr (text t))))))
 
 (defn- param-value [ctx p]
   (cond
@@ -231,10 +241,7 @@
     (case kind
       :message (let [r (attr d "messageRef")]
                  {:kind :message :ref r :name (some-> (get-in defs [:messages r]) lit-or-expr)})
-      :timer (let [t (or (bkid d "timeDuration") (bkid d "timeDate") (bkid d "timeCycle"))
-                   k ({"timeDuration" :duration "timeDate" :date "timeCycle" :cycle} (some-> t lname))]
-               (cond-> {:kind :timer}
-                 t (assoc k (lit-or-expr (text t)))))
+      :timer (assoc (timer-definition d) :kind :timer)
       :signal (let [r (attr d "signalRef")
                     in (not-empty (vec (map call-mapping (cext d "in"))))]
                 (when (bool (cattr d "async") false) (note! ctx :async-signal d "camunda:async"))
@@ -380,7 +387,9 @@
        (g "candidateGroups") (assoc :candidate-groups (g "candidateGroups"))
        (g "dueDate") (assoc :due-date (g "dueDate"))
        (g "followUpDate") (assoc :follow-up-date (g "followUpDate"))
-       (g "priority") (assoc :priority (g "priority"))))))
+       (g "priority") (assoc :priority (g "priority"))
+       (g "formKey") (assoc :form-key (g "formKey"))
+       (some-> (bkid n "documentation") text) (assoc :documentation (lit-or-expr (text (bkid n "documentation"))))))))
 
 (defn- add-element! [ctx e]
   (swap! (:elements ctx) assoc (:id e) e))

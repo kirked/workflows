@@ -19,8 +19,13 @@
   Handlers (D5.5). Delegates, beans and connectors are only called through :invoke; the result goes in ctx
   :invoked {site {key result}} and decide runs again from the same state. A site is one place of
   one token, so a call in a loop runs each time round. ${execution.setVariable(..)} is applied
-  here, after its expression. Listeners: execution start, end (also on cancel) and take; task create, complete and
-  delete. TODO phase 8: assignment, update and timeout task listeners.
+  here, after its expression. Listeners: execution start, end (also on cancel) and take; task create, assignment,
+  update, complete, delete and timeout.
+
+  User tasks. :task/claim, /assign, /delegate, /resolve and /update run the update listeners, then
+  assignment when the assignee changed; creation runs create, then assignment. A task-local
+  variable has the task id as its scope; task listeners see it, mappings do not. Each timeout
+  listener has a timer job of its own, kept beside the task's wait.
 
   Variables. The shell always passes every variable of the run in ctx (D5.3 step 2), so decide
   never asks for more; only handler, bean and connector results
@@ -167,10 +172,11 @@
 
 (defn- ectx [env]
   (let [{:keys [extra task external-task]} @(:v env)
-        sc (eval-scope env)]
+        sc (eval-scope env)
+        task-local (when task (scope-plain env (parse-uuid (:id task))))]
     (cond-> (assoc (:ctx env)
-                   :vars (merge (visible env sc) extra)
-                   :local-vars (merge (scope-plain env sc) extra)
+                   :vars (merge (visible env sc) task-local extra)
+                   :local-vars (merge (scope-plain env sc) task-local extra)
                    :execution (execution env))
       task (assoc :task task)
       external-task (assoc :external-task external-task))))
@@ -238,6 +244,8 @@
   (let [old (get-in @(:v env) [:vs scope n])
         sq (cur-seq env)]
     (emit! env :variable/set (cond-> {:name n :scope scope :value typed}
+                               (get-in @(:v env) [:task-scopes scope])
+                               (assoc :task-id scope :step-id (get-in @(:v env) [:task-scopes scope]))
                                (:seq old) (assoc :replaces (:seq old))
                                language (assoc :language language)))
     (vswap! (:v env) assoc-in [:vs scope n] {:value typed :seq sq})
@@ -417,12 +425,22 @@
   (when-let [e (elem env (:process-step (token env tid)))]
     (listen! env (:execution-listeners e) event [tid nil] tid)))
 
-(defn- task-listen! [env tid task-id event]
-  (let [e (elem env (:process-step (token env tid)))]
-    (vswap! (:v env) assoc :task (cond-> {:id (str task-id) :task-definition-key (:id e)
-                                          :event-name event}
-                                   (:name e) (assoc :name (:name e))))
-    (try (listen! env (:task-listeners e) event [tid nil] [tid :task-listener])
+(defn- task-object
+  "What expressions and handlers see as `task`."
+  [env tid task-id event]
+  (let [{{:keys [due follow-up] :as t} :task} (:waiting (token env tid))]
+    {:id (str task-id) :task-definition-key (:process-step (token env tid)) :event-name event
+     :name (:name t) :description (:description t) :assignee (:assignee t) :owner (:owner t)
+     :priority (:priority t) :due-date (some-> due Instant/parse)
+     :follow-up-date (some-> follow-up Instant/parse)}))
+
+(defn- task-listen!
+  "listener-id picks one timeout listener."
+  [env tid task-id event & [listener-id]]
+  (let [ls (cond->> (:task-listeners (elem env (:process-step (token env tid))))
+             listener-id (filterv #(= listener-id (:id %))))]
+    (vswap! (:v env) assoc :task (task-object env tid task-id event))
+    (try (listen! env ls event [tid nil] [tid :task-listener])
          (finally (vswap! (:v env) dissoc :task)))))
 
 (defn- process-listen! [env event]
@@ -558,7 +576,8 @@
   (let [retries (initial-retries env tid e)
         {:keys [suspended priority]}
         (get-in env [:ctx :job-overrides (jobdef/id (:definition/id (st env)) (:id e)
-                                                    (jobdef/variant kind (:phase data)))])]
+                                                    (jobdef/variant kind (:phase data)
+                                                                    (:listener data)))])]
     (emit! env :job/created
            (cond-> (merge {:job-id (new-id env) :step-id tid :process-step (:id e) :kind kind
                            :retries retries
@@ -1245,14 +1264,82 @@
     (emit! env :call/started {:step-id tid :process-step (:id e) :called-run-id (:run-id call)})
     (vswap! (:v env) update :calls (fnil conj []) call)))
 
+(defn- instant-of
+  "A due or follow-up date: a date, or a duration from now."
+  [env x]
+  (when x
+    (let [v (eval-expr env x)]
+      (when-not (str/blank? (str v))
+        (try (if (and (string? v) (str/starts-with? v "P"))
+               (:due (timer/arm :duration v (get-in env [:ctx :now])))
+               (timer/->instant v))
+             (catch clojure.lang.ExceptionInfo ex
+               (if-let [m (::timer/error (ex-data ex))] (throw (ex-info m {::expr/error m})) (throw ex))))))))
+
+(defn- names-of
+  "Candidate users or groups: a collection, or comma separated text."
+  [env x]
+  (when x
+    (let [v (eval-expr env x)]
+      (->> (cond (nil? v) []
+                 (string? v) (str/split v #",")
+                 (coll? v) v
+                 (instance? java.util.Collection v) (seq v)
+                 :else [v])
+           (map #(str/trim (str %)))
+           (remove str/blank?)
+           distinct
+           vec))))
+
+(defn- task-priority-of [env x]
+  (let [p (eval-expr env x)]
+    (or (if (integer? p) (long p) (parse-long (str/trim (str p))))
+        (throw (ex-info "task priority is not a number" {::expr/error "task priority is not a number"})))))
+
+(defn- timeout-job! [env tid e {:keys [id] definition :timer}]
+  (let [[k x] (some (fn [k] (when-let [x (get definition k)] [k x])) [:duration :date :cycle])
+        _ (when-not (and id k)
+            (throw (ex-info "a timeout listener needs an id and a timer"
+                            {::expr/error "a timeout listener needs an id and a timer"})))
+        {:keys [due repeat]}
+        (try (timer/arm k (eval-expr env x) (get-in env [:ctx :now]))
+             (catch clojure.lang.ExceptionInfo ex
+               (if-let [m (::timer/error (ex-data ex))] (throw (ex-info m {::expr/error m})) (throw ex))))]
+    (job! env tid e :timer (cond-> {:due due :listener id} repeat (assoc :repeat repeat)))))
+
+(defn- user-task! [env tid e]
+  (let [{:keys [assignee candidate-users candidate-groups due-date follow-up-date priority form-key
+                documentation]} (:user e)
+        task-id (new-id env)
+        text (fn [x] (when x (not-empty (some-> (eval-expr env x) str))))
+        who (text assignee)
+        users (names-of env candidate-users)
+        groups (names-of env candidate-groups)
+        due (instant-of env due-date)
+        follow-up (instant-of env follow-up-date)
+        priority (when priority (task-priority-of env priority))
+        form-key (text form-key)
+        description (text documentation)]
+    (emit! env :task/created
+           (cond-> {:task-id task-id :step-id tid :process-step (:id e)}
+             (:name e) (assoc :name (:name e))
+             who (assoc :assignee who)
+             (seq users) (assoc :candidate-users users)
+             (seq groups) (assoc :candidate-groups groups)
+             due (assoc :due due)
+             follow-up (assoc :follow-up follow-up)
+             priority (assoc :priority priority)
+             form-key (assoc :form-key form-key)
+             description (assoc :description description)))
+    (doseq [l (:task-listeners e) :when (= "timeout" (:event l))]
+      (timeout-job! env tid e l))
+    (task-listen! env tid task-id "create")
+    (when who (task-listen! env tid task-id "assignment"))))
+
 (defn- wait! [env tid e]
   (case (:type e)
     :call-activity (call! env tid e)
-    :user-task (let [task-id (new-id env)]
-                 (emit! env :task/created
-                        (cond-> {:task-id task-id :step-id tid :process-step (:id e)}
-                          (:name e) (assoc :name (:name e))))
-                 (task-listen! env tid task-id "create"))
+    :user-task (user-task! env tid e)
     (:receive-task :intermediate-catch-event)
     (when (or (= :link (get-in e [:event :kind])) (arm-wait! env tid e)) (leave! env tid))
     (:service-task :send-task :business-rule-task) (run-impl! env tid e)
@@ -1547,6 +1634,11 @@
     (resolve-incident! env w)
     (emit! env :job/completed {:job-id (:job-id w)})))
 
+(defn- close-timeouts! [env tid]
+  (doseq [[job-id w] (sort-by (comp str key) (:timeouts (:waiting (token env tid))))]
+    (resolve-incident! env w)
+    (emit! env :job/completed {:job-id job-id})))
+
 (defn- complete-token! [env tid vars]
   (let [tok (token env (completable-token env tid))]
     (vswap! (:v env) assoc :current tid)
@@ -1555,6 +1647,7 @@
     (when (token env tid)
       (vswap! (:v env) assoc :current tid)
       (when-let [task-id (get-in tok [:waiting :task-id])] (task-listen! env tid task-id "complete"))
+      (close-timeouts! env tid)
       (close-job! env (:waiting tok))
       (leave! env tid))))
 
@@ -1737,15 +1830,37 @@
     (check-condition! env tid))
   (run-loop! env))
 
-(defn- fire-timer! [env {:keys [job-id]}]
-  (let [tid (token-waiting-on env :job-id job-id)]
-    (when-not (= :timer (get-in (token env tid) [:waiting :kind]))
-      (fail! :engine/not-a-timer "job is not a timer" :job-id job-id))
-    (trigger! env tid nil)
-    (run-loop! env)))
-
 (defn- job-token [env job-id]
-  (token-waiting-on env :job-id job-id))
+  (or (some (fn [[tid t]] (when (contains? (get-in t [:waiting :timeouts]) job-id) tid)) (:tokens (st env)))
+      (token-waiting-on env :job-id job-id)))
+
+(defn- job-wait
+  "The wait the job belongs to: the token's, or one of its timeout listeners."
+  [env tid job-id]
+  (let [w (:waiting (token env tid))]
+    (if-let [t (get (:timeouts w) job-id)]
+      (assoc t :kind :timer :job-id job-id)
+      w)))
+
+(defn- fire-timeout! [env tid job-id]
+  (let [{:keys [listener] repeat* :repeat :as w} (job-wait env tid job-id)
+        e (elem env (:process-step (token env tid)))
+        task-id (get-in (token env tid) [:waiting :task-id])]
+    (vswap! (:v env) assoc :current tid)
+    (close-job! env w)
+    (when repeat*
+      (let [{:keys [due] r :repeat} (timer/arm :cycle repeat* (get-in env [:ctx :now]) {:after? true})]
+        (job! env tid e :timer (cond-> {:due due :listener listener} r (assoc :repeat r)))))
+    (task-listen! env tid task-id "timeout" listener)
+    (dispatch-conditions! env)))
+
+(defn- fire-timer! [env {:keys [job-id]}]
+  (let [tid (job-token env job-id)]
+    (cond
+      (get-in (token env tid) [:waiting :timeouts job-id]) (fire-timeout! env tid job-id)
+      (= :timer (get-in (token env tid) [:waiting :kind])) (trigger! env tid nil)
+      :else (fail! :engine/not-a-timer "job is not a timer" :job-id job-id))
+    (run-loop! env)))
 
 (defn- execute-job! [env {:keys [job-id]}]
   (let [tid (job-token env job-id)
@@ -1775,7 +1890,7 @@
 
 (defn- fail-job! [env {:keys [job-id message details retries first?]}]
   (let [tid (job-token env job-id)
-        {:keys [incident-id]} (:waiting (token env tid))
+        {:keys [incident-id]} (job-wait env tid job-id)
         e (elem env (:process-step (token env tid)))
         now (get-in env [:ctx :now])
         {n :retries due :due} (timer/retry-plan (retry-cycle-text env tid e) retries first? now)]
@@ -1789,13 +1904,41 @@
 
 (defn- update-job! [env {:keys [job-id retries] :as c}]
   (let [tid (job-token env job-id)
-        w (:waiting (token env tid))]
+        w (job-wait env tid job-id)]
     (emit! env :job/updated (assoc (select-keys c [:retries :due :priority :suspended]) :job-id job-id))
     (cond
       (and retries (zero? retries) (not (:incident-id w)))
       (emit! env :incident/raised {:incident-id (new-id env) :step-id tid :job-id job-id
                                    :kind (if (= :external-task (:kind w)) :failed-external-task :failed-job)})
       (and retries (pos? retries)) (resolve-incident! env w))))
+
+(declare task-changed!)
+
+(defn- task-variables!
+  "Task-local names are written in the task's scope, the rest from the task's execution. A local
+  set, but not a removal alone, is an update of the task."
+  [env {:keys [task-id local? variables remove]}]
+  (let [tid (token-waiting-on env :task-id task-id)
+        sc (nearest-scope env tid)
+        local (fn [n] (or local? (contains? (get-in @(:v env) [:vs task-id]) n)))
+        before (count (:events @(:v env)))
+        touched (volatile! false)]
+    (vswap! (:v env) assoc-in [:task-scopes task-id] tid)
+    (doseq [[n v] (sort-by key variables)]
+      (if (local n)
+        (do (vreset! touched true)
+            (quietly env #(put-local! env task-id n v)))
+        (put! env sc n v)))
+    (doseq [n remove]
+      (if (local n)
+        (when (contains? (get-in @(:v env) [:vs task-id]) n)
+          (drop-var! env task-id n))
+        (when-let [o (owner env sc n)]
+          (drop-var! env o n)
+          (vswap! (:v env) update :changed (fnil conj []) [o n "delete"]))))
+    (dispatch-conditions! env)
+    (when (and @touched (< before (count (:events @(:v env)))) (token env tid))
+      (task-changed! env tid {} nil))))
 
 (defn- variables-set! [env {:keys [scope local? variables remove]}]
   (let [sc (nearest-scope env (or scope (run-id env)))]
@@ -1877,6 +2020,88 @@
   (when-let [c (find-catcher {:model (mi/expand model) :v (volatile! {:state state})} step-id kind code)]
     (if (interrupting? (:element c)) :interrupting :non-interrupting)))
 
+(defn- task-changed!
+  "Applies field changes and, unless action is nil, an assignment; then the update listeners, and
+  the assignment ones when the assignee changed."
+  [env tid changes action & [assignee]]
+  (let [{:keys [task-id] t :task} (:waiting (token env tid))
+        t' (merge t changes)
+        instant (fn [x] (if (string? x) (Instant/parse x) x))]
+    (vswap! (:v env) assoc :current tid)
+    (emit! env :task/updated
+           {:task-id task-id :name (:name t') :description (:description t') :owner (:owner t')
+            :delegation (:delegation t') :priority (long (:priority t' 50))
+            :due (instant (:due t')) :follow-up (instant (:follow-up t'))})
+    (when action
+      (emit! env :task/assigned {:task-id task-id :assignee assignee :action action}))
+    (task-listen! env tid task-id "update")
+    (when (and action (token env tid) (not= assignee (:assignee t)))
+      (task-listen! env tid task-id "assignment"))))
+
+(defn- task-link! [env tid {:keys [task-id op user-id group-id role]}]
+  (let [add? (= :add op)]
+    (case role
+      "assignee" (task-changed! env tid {} (if add? :assign :unclaim) (when add? user-id))
+      "owner" (task-changed! env tid {:owner (when add? user-id)} nil)
+      (do (emit! env (if add? :task/identity-added :task/identity-removed)
+                 (cond-> {:task-id task-id :role role}
+                   user-id (assoc :user-id user-id)
+                   group-id (assoc :group-id group-id)))
+          (task-listen! env tid task-id "update")))))
+
+(defn- task-command! [env {:keys [task-id user-id] :as c}]
+  (let [tid (completable-token env (token-waiting-on env :task-id task-id))
+        t (get-in (token env tid) [:waiting :task])
+        user (not-empty user-id)]
+    (vswap! (:v env) assoc :current tid)
+    (case (:type c)
+      :task/claim
+      (do (when (and user (:assignee t) (not= user (:assignee t)))
+            (fail! :engine/task-claimed (str "Task '" task-id "' is already claimed by someone else.")
+                   :task-id task-id))
+          (task-changed! env tid {} (if user :claim :unclaim) user))
+      :task/assign (task-changed! env tid {} (if user :assign :unclaim) user)
+      :task/delegate (task-changed! env tid {:owner (or (:owner t) (:assignee t)) :delegation "pending"}
+                                    :delegate user)
+      :task/resolve (do (set-vars! env (nearest-scope env tid) (:variables c))
+                        (dispatch-conditions! env)
+                        (when (token env tid)
+                          (task-changed! env tid {:delegation "resolved"} :resolve
+                                         (get-in (token env tid) [:waiting :task :owner]))))
+      :task/link (task-link! env tid c)
+      :task/update (task-changed! env tid (select-keys c [:name :description :owner :delegation
+                                                          :priority :due :follow-up])
+                                  :assign (not-empty (:assignee c))))
+    (dispatch-conditions! env)
+    (run-loop! env)))
+
+(defn- task-error! [env {:keys [task-id error-code error-message variables]}]
+  (let [tid (completable-token env (token-waiting-on env :task-id task-id))]
+    (vswap! (:v env) assoc :current tid)
+    (set-vars! env (nearest-scope env tid) variables)
+    (let [tok (token env tid)
+          caught-here? (find-catcher env tid :error error-code)]
+      ;; a catch cancels the task; uncaught it ends here, and is deleted all the same
+      (when-not caught-here?
+        (cancelling! env tid)
+        (vswap! (:v env) update :ended conj tid))
+      (close-timeouts! env tid)
+      (when-not (throw-from! env tid :error error-code error-message)
+        (finish-step! env tid tok (:scope tok) [])))
+    (run-loop! env)))
+
+(defn- task-escalate! [env {:keys [task-id escalation-code variables]}]
+  (let [tid (completable-token env (token-waiting-on env :task-id task-id))]
+    (vswap! (:v env) assoc :current tid)
+    (set-vars! env (nearest-scope env tid) variables)
+    (when-not (throw-from! env tid :escalation escalation-code nil)
+      (let [activity (:process-step (token env tid))]
+        (fail! :engine/no-escalation-handler
+               (str "ENGINE-02043 Execution with id '" activity "' throws an escalation event with "
+                    "escalationCode '" escalation-code "', but no escalation handler was defined. "))))
+    (dispatch-conditions! env)
+    (run-loop! env)))
+
 (defn- run-command! [env c]
   (let [s (st env)
         run-id (:run/id s)]
@@ -1895,11 +2120,16 @@
             (enqueue-front! env [(start-token! env (:id se) run-id)])
             (arm-event-subprocesses! env run-id (get-in env [:model :model/key])))
           (run-loop! env))
-      :variables/set (do (variables-set! env c) (run-loop! env))
+      :variables/set (do (if (:task-id c) (task-variables! env c) (variables-set! env c))
+                         (run-loop! env))
       :step/complete (complete-step! env (:step-id c) (:variables c) (:local-variables c))
       :step/bpmn-error (bpmn-error! env c)
       :step/fail (fail-step! env c)
       :task/complete (complete-step! env (token-waiting-on env :task-id (:task-id c)) (:variables c) nil)
+      (:task/claim :task/assign :task/delegate :task/resolve :task/update :task/link)
+      (task-command! env c)
+      :task/bpmn-error (task-error! env c)
+      :task/escalate (task-escalate! env c)
       :timer/fire (fire-timer! env c)
       :job/execute (execute-job! env c)
       :job/fail (fail-job! env c)
@@ -1924,7 +2154,7 @@
       (fail! :engine/unsupported-command (str "unsupported command " (:type c))))))
 
 (def ^:private suspended-ok
-  #{:run/suspend :run/activate :run/cancel :variables/set :job/fail :job/update
+  #{:run/suspend :run/activate :run/cancel :variables/set :task/claim :job/fail :job/update
     :incident/resolve :incident/annotate :call/cancel})
 
 (defn decide

@@ -136,7 +136,7 @@
 
 (defn- instance! [env & [k]]
   (get (POST env (str "/engine-rest/process-definition/key/" (or k "diffInst") "/start")
-             {:variables {:v {:value 1} :b {:value "aGk=" :type "Bytes"}}})
+         {:variables {:v {:value 1} :b {:value "aGk=" :type "Bytes"}}})
        "id"))
 
 (defn- waiting! [env message]
@@ -165,7 +165,7 @@
 
 (defn- shared! [env]
   (let [d (deploy! env (concat [["authz.dmn" decisions]]
-                                (for [[n xml] models] [(str n ".bpmn") xml])))
+                               (for [[n xml] models] [(str n ".bpmn") xml])))
         pd (get-in (GET env "/engine-rest/process-definition" "key=diffInst") [0 "id"])
         pi (instance! env)
         var-id (->> (GET env "/engine-rest/variable-instance" (str "processInstanceIdIn=" pi))
@@ -227,6 +227,39 @@
                               "</sequenceFlow></process></definitions>")]])
         pi (instance! env k)]
     (get (first (GET env "/engine-rest/incident" (str "processInstanceId=" pi))) "id")))
+
+(declare task!)
+
+;; a task with a comment (also on its process instance) and an attachment
+(defn- notes! [env]
+  (let [task (task! env)
+        pi (get (GET env (str "/engine-rest/task/" task)) "processInstanceId")
+        comment (get (POST env (str "/engine-rest/task/" task "/comment/create")
+                       {:message "c" :processInstanceId pi})
+                     "id")
+        attachment (get (admin! env (multipart (str "/engine-rest/task/" task "/attachment/create")
+                                               [["content" "x"]]))
+                        "id")]
+    {:task task :pi pi :comment comment :attachment attachment}))
+
+;; a fresh user task with variable "b"; its id
+(defn- task!
+  [env]
+  (let [k (fresh env "task")
+        _ (deploy! env [[(str k ".bpmn")
+                         (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                              " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                              "<error id=\"e\" errorCode=\"x\"/><escalation id=\"x\" escalationCode=\"x\"/>"
+                              "<process id=\"" k "\" isExecutable=\"true\" camunda:historyTimeToLive=\"30\">"
+                              "<startEvent id=\"s\"/><userTask id=\"w\"/><sequenceFlow id=\"f\""
+                              " sourceRef=\"s\" targetRef=\"w\"/><boundaryEvent id=\"b\" attachedToRef=\"w\""
+                              " cancelActivity=\"false\"><escalationEventDefinition escalationRef=\"x\"/>"
+                              "</boundaryEvent></process></definitions>")]])
+        pi (instance! env k)
+        id (get-in (GET env "/engine-rest/task" (str "processInstanceId=" pi)) [0 "id"])]
+    (admin! env {:method :put :uri (str "/engine-rest/task/" id "/localVariables/b")
+                 :body {:value "aGk=" :type "Bytes"}})
+    id))
 
 ;;; The matrix: [label allowed-roles (fn [env shared] request) & flags]
 
@@ -360,6 +393,83 @@
      (fn [_ _] (req :post "/condition" {:variables {:diffAmount {:value 20}}}))]]))
 
 (def ^:private work "AOW")
+
+(defn- task-rows []
+  (let [on (fn [method suffix allowed body & flags]
+             (into [[method (str "/task/{id}" suffix)] allowed
+                    (fn [e _] (req method (str "/task/" (task! e) (str/replace suffix #"\{(name|commentId|attachmentId)\}" "b")) body))]
+                   flags))]
+    (concat
+     (for [method [:get :post]
+           suffix ["" "/count"]]
+       [[method (str "/task" suffix)] run-read
+        (fn [e _] (task! e) (req method (str "/task" suffix) (when (= :post method) {})))])
+     [(on :get "" run-read nil)
+      (on :put "" admin {})
+      (on :post "/claim" admin {:userId "m"})
+      (on :post "/unclaim" admin nil)
+      (on :post "/assignee" admin {:userId "m"})
+      (on :post "/delegate" admin {:userId "m"})
+      (on :post "/resolve" admin {})
+      (on :post "/complete" admin {})
+      (on :post "/bpmnError" admin {:errorCode "x"})
+      (on :post "/bpmnEscalation" admin {:escalationCode "x"})
+      (on :get "/identity-links" run-read nil :status-only)
+      (on :post "/identity-links" admin {:userId "m" :type "candidate"})
+      (on :post "/identity-links/delete" admin {:userId "m" :type "candidate"})
+      (on :get "/comment" all nil :status-only)
+      (on :post "/comment/create" all {:message "m"})
+      (on :get "/attachment" all nil :status-only)
+      [[:post "/task/{id}/attachment/create"] all
+       (fn [e _] (multipart (str "/engine-rest/task/" (task! e) "/attachment/create") [["content" "x"]]))]
+      [[:post "/task/create"] admin (fn [e _] (req :post "/task/create" {:id (fresh e "sa") :name "n"}))]
+      [[:delete "/task/{id}"] admin
+       (fn [e _]
+         (let [id (fresh e "sd")]
+           (POST e "/engine-rest/task/create" {:id id})
+           (req :delete (str "/task/" id))))]]
+     (let [note (fn [method suffix allowed body]
+                  [[method (str "/task/{id}" suffix)] allowed
+                   (fn [e _]
+                     (let [{:keys [task comment attachment]} (notes! e)]
+                       (req method (str "/task/" task
+                                        (-> suffix
+                                            (str/replace "{commentId}" comment)
+                                            (str/replace "{attachmentId}" attachment)))
+                            body)))])
+           pi (fn [method suffix allowed body & flags]
+                (into [[method (str "/process-instance/{id}/comment" suffix)] allowed
+                       (fn [e _]
+                         (let [{:keys [pi comment]} (notes! e)]
+                           (req method (str "/process-instance/" pi "/comment"
+                                            (str/replace suffix "{commentId}" comment))
+                                (when body (assoc body :id comment)))))]
+                      flags))]
+       [(note :get "/comment/{commentId}" all nil)
+        [[:put "/task/{id}/comment"] admin
+         (fn [e _]
+           (let [{:keys [task comment]} (notes! e)]
+             (req :put (str "/task/" task "/comment") {:id comment :message "m"})))]
+        (note :delete "/comment/{commentId}" admin nil)
+        (note :delete "/comment" admin nil)
+        (note :get "/attachment/{attachmentId}" all nil)
+        (note :get "/attachment/{attachmentId}/data" all nil)
+        (note :delete "/attachment/{attachmentId}" all nil)
+        (pi :get "" run-read nil)
+        (pi :put "" run-read {:message "m"})
+        (pi :delete "" run-read nil :status-only)
+        (pi :delete "/{commentId}" run-read nil :status-only)])
+     (for [base ["/variables" "/localVariables"]
+           row [(on :get base run-read nil)
+                (on :post base run-write {:modifications {:v {:value 2}}})
+                (on :get (str base "/{name}") run-read nil)
+                (on :put (str base "/{name}") run-write {:value 2})
+                (on :delete (str base "/{name}") run-write nil)
+                (on :get (str base "/{name}/data") run-read nil)
+                [[:post (str "/task/{id}" base "/{name}/data")] run-write
+                 (fn [e _] (multipart (str "/engine-rest/task/" (task! e) base "/b/data")
+                                      [["data" "x"]]))]]]
+       row))))
 
 (defn- external-rows []
   (let [on (fn [method suffix allowed lock? body]
@@ -503,6 +613,28 @@
              (fn [e _] {:job-definition-id (:definition (job! e false)) :priority 1}))
     (command "job-definition/set-retries" run-write
              (fn [e _] {:job-definition-id (:definition (job! e true)) :retries 1}))
+    (command "task/claim" admin (fn [e _] {:task-id (task! e) :user-id "m"}))
+    (command "task/unclaim" admin (fn [e _] {:task-id (task! e)}))
+    (command "task/assign" admin (fn [e _] {:task-id (task! e) :user-id "m"}))
+    (command "task/delegate" admin (fn [e _] {:task-id (task! e) :user-id "m"}))
+    (command "task/resolve" admin (fn [e _] {:task-id (task! e)}))
+    (command "task/complete" admin (fn [e _] {:task-id (task! e)}))
+    (command "task/update" admin
+             (fn [e _] {:task-id (task! e) :name "n" :description nil :assignee nil :owner nil
+                        :delegation nil :priority 1 :due nil :follow-up nil}))
+    (command "task/bpmn-error" admin (fn [e _] {:task-id (task! e) :error-code "x"}))
+    (command "task/escalate" admin (fn [e _] {:task-id (task! e) :escalation-code "x"}))
+    (command "task/create" admin (fn [e _] {:name (fresh e "cs")}))
+    (command "task/delete" admin
+             (fn [e _]
+               (let [b (POST e "/api/commands" {:command "task/create" :name "d"})]
+                 {:task-id (or (get b "taskId") (get b "task-id"))})))
+    (command "task/add-identity" admin (fn [e _] {:task-id (task! e) :user-id "m" :role "candidate"}))
+    (command "task/remove-identity" admin (fn [e _] {:task-id (task! e) :user-id "m" :role "candidate"}))
+    (command "note/add" all (fn [e _] {:task-id (task! e) :kind "comment" :text "t"}))
+    (command "note/change" admin
+             (fn [e _] {:note-id (:comment (notes! e)) :text "t2"}))
+    (command "note/delete" admin (fn [e _] {:note-id (:comment (notes! e))}))
     (command "incident/resolve" run-write (fn [e _] {:incident-id (incident! e)}))
     (command "incident/annotate" run-write (fn [e _] {:incident-id (incident! e) :annotation "a"}))]
    (map (fn [[label f]] (command label admin f))
@@ -531,7 +663,7 @@
              [[method path] allowed
               (fn
                 [e _] (let [j (job! e failed?)]
-                          (req method (str/replace path "{id}" (str (:id j))) body)))])
+                        (req method (str/replace path "{id}" (str (:id j))) body)))])
         on-definition (fn
                         [method suffix allowed failed? body]
                         [[method (str "/job-definition/{id}" suffix)] allowed
@@ -567,6 +699,30 @@
        (fn [e _] (req :put (str "/incident/" (incident! e) "/annotation") {:annotation "a"}))]
       [[:delete "/incident/{id}/annotation"] run-write
        (fn [e _] (req :delete (str "/incident/" (incident! e) "/annotation")))]])))
+
+;; a fresh saved filter; its id
+(defn- filter! [env]
+  (get (POST env "/engine-rest/filter/create"
+             {:resourceType "Task" :name (fresh env "f") :query {:name "no such task"}})
+       "id"))
+
+(defn- filter-rows []
+  (concat
+   [[[:get "/filter"] "AO" (fn [e _] (filter! e) (req :get "/filter"))]
+    [[:get "/filter/count"] "AO" (fn [e _] (filter! e) (req :get "/filter/count"))]
+    [[:post "/filter/create"] admin
+     (fn [e _] (req :post "/filter/create" {:resourceType "Task" :name (fresh e "f") :query {}}))]
+    [[:get "/filter/{id}"] "AO" (fn [e _] (req :get (str "/filter/" (filter! e))))]
+    [[:put "/filter/{id}"] admin
+     (fn [e _] (req :put (str "/filter/" (filter! e)) {:name "n" :query {}}))]
+    [[:delete "/filter/{id}"] admin (fn [e _] (req :delete (str "/filter/" (filter! e))))]
+    [[:options "/filter"] all (fn [_ _] (req :options "/filter")) :status-only]
+    [[:options "/filter/{id}"] all (fn [e _] (req :options (str "/filter/" (filter! e)))) :status-only]]
+   (for [method [:get :post]
+         suffix ["/list" "/count" "/singleResult"]]
+     [[method (str "/filter/{id}" suffix)] "AO"
+      (fn [e _] (req method (str "/filter/" (filter! e) suffix) (when (= :post method) {})))
+      :status-only])))
 
 (def ^:private native-resources
   ;; [allowed, query for the list]; nil allowed: nothing writes these rows yet
@@ -609,7 +765,7 @@
 
 (defn- matrix []
   (vec (concat (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
-               (command-rows) (native-rows) (external-rows) (job-rows))))
+               (command-rows) (native-rows) (external-rows) (job-rows) (task-rows) (filter-rows))))
 
 (defn- empty-result? [body]
   (or (= [] body)

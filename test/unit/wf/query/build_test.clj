@@ -233,3 +233,40 @@
   (doseq [eng [pg h2] e (q/entities eng) style [:compat :native]]
     (is (string? (first (q/select-sqlvec eng {:entity e :style style}))) (str e style))
     (is (string? (first (q/count-sqlvec eng {:entity e :style style}))))))
+
+(deftest case-insensitive-and-negated-operators
+  (let [sql (fn [flt] (q/count-sqlvec pg {:entity :task :filter flt}))]
+    (is (= "SELECT COUNT(*) AS total FROM wf.tasks t WHERE t.open AND LOWER(t.name) = LOWER(?)"
+           (first (sql {"name" "Alpha"}))))
+    (is (str/ends-with? (first (sql {"nameNotLike" "a%"})) "LOWER(t.name) NOT LIKE LOWER(?) ESCAPE '\\'"))
+    (is (str/ends-with? (first (sql {"taskDefinitionKeyNotIn" ["a" "b"]})) "t.process_step_id NOT IN (?,?)"))
+    (is (str/ends-with? (first (sql {"assigneeNotIn" []})) "1 = 1"))
+    (testing "an instant is a one millisecond range"
+      (let [[s & ps] (sql {"dueDate" "2027-01-10T00:00:00.000+0000"})]
+        (is (str/ends-with? s "t.due_at >= ? AND t.due_at < ?"))
+        (is (= 2 (count ps)))))))
+
+(deftest or-groups
+  (let [[s & ps] (q/count-sqlvec pg {:entity :task
+                                     :filter {"priority" 1}
+                                     :or [{:filter {"assignee" "ann" "owner" "bob"}}
+                                          {:filter {}}
+                                          {:filter {"name" "x"} :names-ignore-case true}]})]
+    (is (str/includes? s "t.priority = ? AND (t.assignee = ? OR t.owner = ?) AND (LOWER(t.name) = LOWER(?))"))
+    (is (= [1 "ann" "bob" "x"] ps))
+    (is (code #(q/count-sqlvec pg {:entity :task :style :native :or [{:filter {}}]})))))
+
+(deftest variable-filters-and-sorts
+  (let [[s & ps] (q/select-sqlvec pg {:entity :task
+                                      :filter {"taskVariables" [{:name "Foo" :operator "like" :value "a%"}]}
+                                      :or [{:filter {"processVariables" [{:name "n" :operator "gt" :value 5}]}
+                                            :names-ignore-case true}]
+                                      :sort [{:by "taskVariable" :order "desc"
+                                              :parameters {:variable "n" :type "Integer"}}
+                                             {:by "caseInstanceId" :order "asc"}]})]
+    (is (str/includes? s "xv.text_value LIKE ?"))
+    (is (str/includes? s "LOWER(xv.name) = LOWER(?) AND xv.num_value > ?"))
+    (is (str/includes? s "ORDER BY (SELECT xv.num_value FROM wf.variables xv WHERE xv.task_id = t.task_id"))
+    (is (not (str/includes? s "case")))
+    (is (= ["Foo" "a%" "n" 5M "n"] (take 5 ps)))
+    (is (code #(q/select-sqlvec pg {:entity :task :sort [{:by "taskVariable" :order "asc"}]})))))

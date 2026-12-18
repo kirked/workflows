@@ -3,7 +3,8 @@
   Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
   :signal/deliver :timer/fire :job/execute :job/fail :job/update
   :incident/resolve :incident/annotate
-  :variables/set :conditions/evaluate :task/claim :task/complete
+  :variables/set :conditions/evaluate :task/claim :task/assign :task/delegate :task/resolve
+  :task/complete :task/update :task/link :task/bpmn-error :task/escalate
   :run/suspend :run/activate :run/modify :run/migrate :run/cancel,
   and, sent by the command service to a calling run, :call/return :call/error
   :call/escalation :call/cancel.
@@ -76,12 +77,39 @@
         [:annotation [:maybe :string]])
    (cmd :variables/set
         [:scope {:optional true} Id]
+        [:task-id {:optional true} Id]
         [:local? {:optional true} :boolean]
         [:variables Vars]
         [:remove {:optional true} [:vector {:gen/max 3} :string]])
    (cmd :conditions/evaluate OptVars)
    (cmd :task/claim [:task-id Id] [:user-id [:maybe :string]])
+   (cmd :task/assign [:task-id Id] [:user-id [:maybe :string]])
+   (cmd :task/delegate [:task-id Id] [:user-id [:maybe :string]])
+   (cmd :task/resolve [:task-id Id] OptVars)
    (cmd :task/complete [:task-id Id] OptVars)
+   (cmd :task/update
+        [:task-id Id]
+        [:name [:maybe :string]]
+        [:description [:maybe :string]]
+        [:assignee [:maybe :string]]
+        [:owner [:maybe :string]]
+        [:delegation [:maybe [:enum "pending" "resolved"]]]
+        [:priority :int]
+        [:due [:maybe v/Instant*]]
+        [:follow-up [:maybe v/Instant*]])
+   ;; role "assignee" and "owner" set the field; anything else is a link
+   (cmd :task/link
+        [:task-id Id]
+        [:op [:enum :add :remove]]
+        [:user-id {:optional true} :string]
+        [:group-id {:optional true} :string]
+        [:role :string])
+   (cmd :task/bpmn-error
+        [:task-id Id]
+        [:error-code :string]
+        [:error-message {:optional true} [:maybe :string]]
+        OptVars)
+   (cmd :task/escalate [:task-id Id] [:escalation-code :string] OptVars)
    (cmd :run/suspend)
    (cmd :run/activate)
    (cmd :run/modify [:instructions [:vector {:gen/max 3} ev/ModifyInstruction]])

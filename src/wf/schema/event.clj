@@ -2,7 +2,9 @@
   "Event log schemas (DESIGN 6.3). `registry` maps :type to {:version n :data schema}; `Event`
   is the full stored event (header + data) and `Decided` the header-less form returned by decide.
   Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
-  :variable/removed :call/started :task/created :task/assigned :job/created :job/failed :job/completed
+  :variable/removed :call/started :task/created :task/assigned :task/updated :task/ended
+  :task/identity-added :task/identity-removed :note/added :note/changed :note/removed
+  :job/created :job/failed :job/completed
   :job/updated :job-definition/updated :subscription/opened :incident/raised
   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
@@ -12,7 +14,8 @@
   :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
   access-rule streams :identity/user-created -updated -deleted -unlocked,
   :identity/password-changed, :identity/group-created -updated -deleted,
-  :identity/membership-added -removed and :access-rule/created -updated -deleted. Identity events
+  :identity/membership-added -removed and :access-rule/created -updated -deleted, and on filter
+  streams :filter/created -updated -deleted (query and properties are JSON text). Identity events
   never carry a password or hash.
   Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
   are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
@@ -75,6 +78,13 @@
        [:resource-id :string]
        [:permissions [:vector {:gen/max 3} :string]]))
 
+(def ^:private filter-data
+  (obj [:resource-type :string]
+       [:name :string]
+       [:owner {:optional true} [:maybe :string]]
+       [:query :string]
+       [:properties {:optional true} [:maybe :string]]))
+
 (def ^:private DecisionInput
   (obj [:id :string] [:label {:optional true} :string] [:value v/Value]))
 
@@ -120,6 +130,9 @@
    {:version 1
     :data (obj [:name :string]
                [:scope Id]
+               ;; of a task-local variable, whose :scope is the task
+               [:task-id {:optional true} Id]
+               [:step-id {:optional true} Id]
                [:value v/Value]
                [:replaces {:optional true} [:maybe SeqNo]]
                language)}
@@ -131,17 +144,70 @@
     :data (obj [:step-id Id] [:process-step :string] [:called-run-id Id])}
    :task/created
    {:version 1
-    :data (obj [:task-id Id] [:step-id Id] [:process-step :string]
+    :data (obj [:task-id Id]
+               ;; absent on a standalone task
+               [:step-id {:optional true} Id]
+               [:process-step {:optional true} :string]
+               [:parent-id {:optional true} MaybeId]
+               ;; the id the client chose, when it is not a UUID or a number
+               [:client-id {:optional true} :string]
+               [:owner {:optional true} [:maybe :string]]
+               [:delegation {:optional true} [:maybe [:enum "pending" "resolved"]]]
                [:name {:optional true} [:maybe :string]]
                [:assignee {:optional true} [:maybe :string]]
                [:candidate-users {:optional true} [:vector {:gen/max 3} :string]]
                [:candidate-groups {:optional true} [:vector {:gen/max 3} :string]]
                [:due {:optional true} [:maybe v/Instant*]]
-               [:priority {:optional true} :int])}
+               [:priority {:optional true} :int]
+               [:description {:optional true} [:maybe :string]]
+               [:follow-up {:optional true} [:maybe v/Instant*]]
+               [:form-key {:optional true} [:maybe :string]])}
    :task/assigned
    {:version 1
     :data (obj [:task-id Id] [:assignee [:maybe :string]]
-               [:action {:optional true} [:enum :claim :assign :unclaim :delegate]])}
+               [:action {:optional true} [:enum :claim :assign :unclaim :delegate :resolve]])}
+   ;; every mutable field but the assignee, as they are afterwards
+   :task/updated
+   {:version 1
+    :data (obj [:task-id Id]
+               [:name [:maybe :string]]
+               [:description [:maybe :string]]
+               [:owner [:maybe :string]]
+               [:delegation [:maybe [:enum "pending" "resolved"]]]
+               [:priority :int]
+               [:due [:maybe v/Instant*]]
+               [:follow-up [:maybe v/Instant*]]
+               [:parent-id {:optional true} MaybeId])}
+   ;; a standalone task only; a process task ends with its step
+   :task/ended
+   {:version 1
+    :data (obj [:task-id Id] [:status [:enum :completed :deleted]])}
+   :task/identity-added
+   {:version 1
+    :data (obj [:task-id Id] [:user-id {:optional true} :string] [:group-id {:optional true} :string]
+               [:role :string])}
+   :task/identity-removed
+   {:version 1
+    :data (obj [:task-id Id] [:user-id {:optional true} :string] [:group-id {:optional true} :string]
+               [:role :string])}
+   :note/added
+   {:version 1
+    :data (obj [:note-id Id] [:kind [:enum :comment :attachment]]
+               [:task-id {:optional true} Id]
+               [:process-instance-id {:optional true} Id]
+               [:name {:optional true} [:maybe :string]]
+               [:type {:optional true} [:maybe :string]]
+               [:text {:optional true} [:maybe :string]]
+               [:url {:optional true} [:maybe :string]]
+               [:file-id {:optional true} Id]
+               [:size {:optional true} :int]
+               [:sha256 {:optional true} :string])}
+   :note/changed
+   {:version 1
+    :data (obj [:note-id Id] [:text :string])}
+   :note/removed
+   {:version 1
+    :data (obj [:note-id Id])}
    :job/created
    {:version 1
     :data (obj [:job-id Id]
@@ -149,6 +215,8 @@
                [:process-step {:optional true} :string]
                [:kind [:enum :timer :async :external-task]]
                [:phase {:optional true} [:enum :before :after]]
+               ;; id of the timeout task listener
+               [:listener {:optional true} :string]
                [:flows {:optional true} [:vector {:gen/max 3} :string]]
                [:exclusive {:optional true} :boolean]
                [:due {:optional true} [:maybe v/Instant*]]
@@ -317,6 +385,9 @@
    :access-rule/created {:version 1 :data rule-data}
    :access-rule/updated {:version 1 :data rule-data}
    :access-rule/deleted {:version 1 :data (obj)}
+   :filter/created {:version 1 :data filter-data}
+   :filter/updated {:version 1 :data filter-data}
+   :filter/deleted {:version 1 :data (obj)}
    :stream/purged
    {:version 1
     :data (obj [:mode [:enum :hide :erase]]

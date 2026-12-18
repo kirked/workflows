@@ -349,7 +349,7 @@ The to-do list for people: work that a person must claim and complete.
 | `ended_at` | timestamptz | yes | |
 | `end_reason` | text | yes | |
 
-Primary key `(task_id, open, period)`. Indexes: `(run_id)`; `(assignee)`; `(definition_id, process_step_id)`; `(created_at)`.
+Primary key `(task_id, open, period)`. Indexes: `(run_id)`; `(assignee)`; `(definition_id, process_step_id)`; `(created_at)`;  on PostgreSQL, in the open partition only, `(created_at DESC, task_id)`, `(assignee, created_at DESC, task_id)`, the same without `assignee` where `assignee IS NULL`, and `(owner)` where not null (migration 015; they match the default list order of the query builder, so that a list of the newest 50 stops after 50 rows); on H2, `(assignee, created_at, task_id)`.
 
 A task is suspended when its run is; that is read from `wf.runs`.
 
@@ -372,7 +372,7 @@ Which users and groups may work on a task, or may start a process.
 | `removed_at` | timestamptz | yes | |
 | `removed_by` | text | yes | |
 
-Primary key `(participant_id, open, period)`. Indexes: `(task_id)`; `(user_id)`; `(group_id)`.
+Primary key `(participant_id, open, period)`. Indexes: `(task_id)`; `(user_id)`; `(group_id)`; on PostgreSQL, in the open partition, `(group_id, task_id)` and `(user_id, task_id)` (migration 015), which candidate and involved-user queries probe by task.
 
 The current assignee and owner are columns of `wf.tasks`. Former ones are added here as closed rows with the role `assignee` or `owner`, which history filters on involved users need.
 
@@ -427,6 +427,8 @@ Comments and attachments that people add to a task or run.
 | `created_at` | timestamptz | | |
 
 Primary key `(period, note_id)`. Indexes: `(run_id)`; `(task_id)`.
+
+The events `note/added`, `note/changed` and `note/removed` are on the stream of the task (the run's, for a process task), and rebuild restores the rows from them. `run_id` is the process instance the client named, not checked. Any change marks the task updated. An attachment's bytes go to `wf.files` like a file variable's (same size limit) and stay there after a removal. `removal_at` of a note is its root run's.
 
 #### `wf.decisions`
 
@@ -540,6 +542,8 @@ Saved task searches, shown as task lists in client applications.
 | `properties` | jsonb | yes | Free for clients |
 
 Primary key `(filter_id)`.
+
+The events `filter/created`, `filter/updated` and `filter/deleted` are on the stream of the filter (kind `filter`), and rebuild restores the rows from them; the owner's full access rule is not an event of the filter. `query` is Camunda's normalized form (empty `taskVariables`, `processVariables`, `caseInstanceVariables` and `orQueries` are kept). Deleting a filter also deletes the access rules about it. Camunda expressions (`${currentUser()}`, `${now()}` and the like) are stored as text and evaluated for the caller on each use. `query` and `properties` are in the events as JSON text.
 
 ### 3.6 Access
 
@@ -776,3 +780,35 @@ An earlier draft of this schema, with other table and column names and an `execu
 - Adding the finished rows did not noticeably change the first four.
 - History queries without a month spend most of their time planning across all months. Prepared statements avoid repeating that, and archiving old months reduces it.
 - These are single queries, not a load test; the targets are in [IMPL.md](IMPL.md) section 6.
+
+### Task list latency at 1 million open tasks
+
+Run with `clojure -M:dev:test -m wf.bench.tasks tasks=1000000 compare` (source in `dev/wf/bench/tasks.clj`; not part of the test suites). It starts PostgreSQL 16 in a container (`shared_buffers = 1GB`, `fsync = off`) or uses `url=`, loads 1 million open tasks by SQL (5,000 users, 200 groups, 100 definitions; 60% assigned, 40% unassigned with candidate groups, some with a candidate user; 90% in a run; every fifth with a variable), runs `VACUUM ANALYZE`, then times the SQL of 22 task list requests built by the real query builder (including authorization by 20 definitions, a page at offset 1000, and counts). `compare` runs everything twice: without and with migration 015. The p95 in ms over 100 rounds per case (JDBC, warm cache, `jit = off`), after 015:
+
+| Request | p95 | Without 015 |
+| --- | --- | --- |
+| my tasks, newest 50 (busiest user: 6.1) | 2.8 | 9.4 |
+| my tasks by due date | 10.3 | 5.4 |
+| candidate group, newest 50 | 32.2 | 40.7 |
+| candidate groups (3) | 155.3 | 158.3 |
+| candidate user (via 3 groups) | 153.3 | 155.2 |
+| candidate group or user with no tasks | 1.2; 11.3 | 2.7; 11.3 |
+| involved user | 8.9 | 51.0 |
+| name like | 18.1 | 159.9 |
+| definition key, priority order | 90.6 | 93.1 |
+| task variable | 82.6 | 93.4 |
+| page 1000 of a candidate group | 32.5 | 32.9 |
+| all tasks, newest 50 | 5.2 | 793.1 |
+| all tasks, authorized for 20 definitions | 11.2 | 120.0 |
+| my tasks, authorized | 8.3 | 3.0 |
+| candidate group, authorized | 24.1 | 24.8 |
+| count: my tasks; candidate group | 1.2; 14.5 | 2.7; 16.6 |
+| count: all tasks; all tasks authorized | 39.1; 54.4 | 42.5; 55.0 |
+
+All are under the 200 ms target of [IMPL.md](IMPL.md) section 6. Notes:
+
+- The indexes of migration 015 let the default order (`created_at DESC NULLS LAST, task_id`) stop after 50 rows; their ordering must match the query exactly or the planner sorts everything. The joins to `wf.runs` and the parent task are applied after the limit only when such an index gives the order.
+- The candidate filters read `task_id IN (SELECT ... OFFSET 0 ROWS)` on `wf.participants`. The fence makes the planner start from the participant rows; without it, a group with few or no tasks made it walk all 400,000 unassigned tasks in order (300 to 750 ms). The cost now grows with the number of candidate rows of the group or user (a group with 8,000 tasks: about 25 ms).
+- Set `jit = off` on PostgreSQL: JIT compilation added 60 to 100 ms to each of these queries.
+- The slowest remaining cases (about 90 ms) filter on a definition key with a priority order, or on a variable value; no index serves them.
+- On H2 the same requests are covered for correctness only (migration 015 adds one index there).

@@ -429,26 +429,181 @@
   :order [[:definition-id :desc]]}
 
  :task
- {:from "wf.tasks t"
+ {:extends [:_tenant-filters]
+  :from "wf.tasks t"
   :open-col "t.open"
   :pk ["t.task_id"]
-  :columns {:task-id {:expr "t.task_id" :type :uuid}
-            :run-id {:expr "t.run_id" :type :uuid}
+  :columns {:task-id {:expr "t.task_id" :type :uuid :camel "id"}
+            :run-id {:expr "t.run_id" :type :uuid :camel "processInstanceId"}
             :root-id {:expr "t.root_id" :type :uuid}
-            :definition-id {:expr "t.definition_id" :type :uuid}
-            :step-id {:expr "t.step_id" :type :uuid}
-            :process-step-id {:expr "t.process_step_id" :type :text}
+            :definition-id {:expr "t.definition_id" :type :uuid :camel "processDefinitionId"}
+            :step-id {:expr "t.step_id" :type :uuid :camel "executionId"}
+            :process-step-id {:expr "t.process_step_id" :type :text :camel "taskDefinitionKey"}
+            :parent-id {:expr "t.parent_id" :type :uuid :camel "parentTaskId"}
+            :client-id {:expr "t.client_id" :type :text}
+            :parent-client-id {:expr "pt.client_id" :type :text :join "pt"}
             :name {:expr "t.name" :type :text}
+            :description {:expr "t.description" :type :text}
             :assignee {:expr "t.assignee" :type :text}
             :owner {:expr "t.owner" :type :text}
+            :delegation {:expr "t.delegation" :type :text :camel "delegationState"}
             :priority {:expr "t.priority" :type :int}
-            :due-at {:expr "t.due_at" :type :instant}
+            :due-at {:expr "t.due_at" :type :instant :camel "due"}
+            :follow-up-at {:expr "t.follow_up_at" :type :instant :camel "followUp"}
+            :form-key {:expr "t.form_key" :type :text}
             :status {:expr "t.status" :type :text}
             :open {:expr "t.open" :type :bool}
-            :created-at {:expr "t.created_at" :type :instant}
+            :created-at {:expr "t.created_at" :type :instant :camel "created"}
+            :updated-at {:expr "t.updated_at" :type :instant :camel "lastUpdated"}
             :ended-at {:expr "t.ended_at" :type :instant}
-            :end-reason {:expr "t.end_reason" :type :text}}
+            :end-reason {:expr "t.end_reason" :type :text}
+            :tenant-id {:expr "r.tenant_id" :type :text :join "r"}
+            :suspended {:expr "(r.status = 'suspended')" :type :bool :join "r"}
+            :definition-key {:expr "d.model_key" :type :text :join "d" :hidden true}
+            :definition-name {:expr "d.name" :type :text :join "d" :hidden true}
+            :business-key {:expr "r.business_key" :type :text :join "r" :hidden true}
+            :name-lower {:expr "LOWER(t.name)" :type :text :hidden true :sort-expr true}}
+  :joins [{:alias "r" :sql "LEFT JOIN wf.runs r ON r.run_id = t.run_id AND r.open = t.open"}
+          {:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = t.definition_id"}
+          {:alias "pt" :sql "LEFT JOIN wf.tasks pt ON pt.task_id = t.parent_id"}]
+  :filters {"taskId" {:column :task-id :op :eq}
+            "taskIdIn" {:column :task-id :op :in}
+            "parentTaskId" {:column :parent-id :op :eq}
+            "processInstanceId" {:column :run-id :op :eq}
+            "processInstanceIdIn" {:column :run-id :op :in}
+            "processInstanceBusinessKey" {:column :business-key :op :eq}
+            "processInstanceBusinessKeyIn" {:column :business-key :op :in}
+            "processInstanceBusinessKeyLike" {:column :business-key :op :like}
+            "processDefinitionId" {:column :definition-id :op :eq}
+            "processDefinitionKey" {:column :definition-key :op :eq}
+            "processDefinitionKeyIn" {:column :definition-key :op :in}
+            "processDefinitionName" {:column :definition-name :op :eq}
+            "processDefinitionNameLike" {:column :definition-name :op :like}
+            "executionId" {:column :step-id :op :eq}
+            "activityInstanceIdIn" {:column :step-id :op :in}
+            "taskDefinitionKey" {:column :process-step-id :op :eq}
+            "taskDefinitionKeyIn" {:column :process-step-id :op :in}
+            "taskDefinitionKeyNotIn" {:column :process-step-id :op :nin}
+            "taskDefinitionKeyLike" {:column :process-step-id :op :like}
+            "name" {:column :name :op :ieq}
+            "nameNotEqual" {:column :name :op :ineq}
+            "nameLike" {:column :name :op :ilike}
+            "nameNotLike" {:column :name :op :inlike}
+            "description" {:column :description :op :ieq}
+            "descriptionLike" {:column :description :op :ilike}
+            "assignee" {:column :assignee :op :eq}
+            "assigneeLike" {:column :assignee :op :like}
+            "assigneeIn" {:column :assignee :op :in}
+            "assigneeNotIn" {:column :assignee :op :nin}
+            "owner" {:column :owner :op :eq}
+            "priority" {:column :priority :op :eq}
+            "minPriority" {:column :priority :op :gteq}
+            "maxPriority" {:column :priority :op :lteq}
+            "dueDate" {:column :due-at :op :eq-ms}
+            "dueAfter" {:column :due-at :op :gt}
+            "dueBefore" {:column :due-at :op :lt}
+            "withoutDueDate" {:kind :raw :sql "t.due_at IS NULL"}
+            "followUpDate" {:column :follow-up-at :op :eq-ms}
+            "followUpAfter" {:column :follow-up-at :op :gt}
+            "followUpBefore" {:column :follow-up-at :op :lt}
+            "followUpBeforeOrNotExistent"
+            {:kind :raw :type :instant :sql "t.follow_up_at IS NULL OR t.follow_up_at < ?"}
+            "createdOn" {:column :created-at :op :eq-ms}
+            "createdAfter" {:column :created-at :op :gt}
+            "createdBefore" {:column :created-at :op :lt}
+            "updatedAfter" {:kind :raw :type :instant :sql "COALESCE(t.updated_at, t.created_at) > ?"}
+            "assigned" {:kind :raw :sql "t.assignee IS NOT NULL"}
+            "unassigned" {:kind :raw :sql "t.assignee IS NULL"}
+            "active" {:kind :raw :joins ["r"] :sql "(r.status IS NULL OR r.status <> 'suspended')"}
+            "suspended" {:kind :raw :joins ["r"] :sql "r.status = 'suspended'"}
+            "delegationState" {:kind :raw :type :text :sql "t.delegation = LOWER(?)"}
+            ;; candidates: unassigned tasks, or any with the Any forms (includeAssignedTasks)
+            "candidateGroup"
+            {:kind :raw :type :text
+             :sql "t.assignee IS NULL AND t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND p.group_id = ? OFFSET 0 ROWS)"}
+            "candidateGroupAny"
+            {:kind :raw :type :text
+             :sql "t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND p.group_id = ? OFFSET 0 ROWS)"}
+            "candidateGroups"
+            {:kind :raw :type :text
+             :sql "t.assignee IS NULL AND t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND p.group_id IN (?*) OFFSET 0 ROWS)"}
+            "candidateGroupsAny"
+            {:kind :raw :type :text
+             :sql "t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND p.group_id IN (?*) OFFSET 0 ROWS)"}
+            "candidateGroupLike"
+            {:kind :raw :type :text
+             :sql "t.assignee IS NULL AND EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.group_id LIKE ? ESCAPE '\\')"}
+            "candidateGroupLikeAny"
+            {:kind :raw :type :text
+             :sql "EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.group_id LIKE ? ESCAPE '\\')"}
+            "candidateUser"
+            {:kind :raw :type :text
+             :sql "t.assignee IS NULL AND t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND (p.user_id = CAST(? AS VARCHAR) OR p.group_id = ANY(ARRAY(SELECT m.group_id FROM wf.memberships m WHERE m.user_id = CAST(? AS VARCHAR)))) OFFSET 0 ROWS)"
+             :repeat 2}
+            "candidateUserAny"
+            {:kind :raw :type :text
+             :sql "t.task_id IN (SELECT p.task_id FROM wf.participants p WHERE p.open AND p.role = 'candidate' AND (p.user_id = CAST(? AS VARCHAR) OR p.group_id = ANY(ARRAY(SELECT m.group_id FROM wf.memberships m WHERE m.user_id = CAST(? AS VARCHAR)))) OFFSET 0 ROWS)"
+             :repeat 2}
+            "involvedUser"
+            {:kind :raw :type :text
+             :sql "t.task_id IN (SELECT a.task_id FROM wf.tasks a WHERE a.assignee = CAST(? AS VARCHAR) UNION SELECT o.task_id FROM wf.tasks o WHERE o.owner = CAST(? AS VARCHAR) UNION SELECT p.task_id FROM wf.participants p WHERE p.open AND p.user_id = CAST(? AS VARCHAR))"
+             :repeat 3}
+            "withCandidateGroups"
+            {:kind :raw :sql "t.assignee IS NULL AND EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.group_id IS NOT NULL)"}
+            "withoutCandidateGroups"
+            {:kind :raw :sql "t.assignee IS NULL AND NOT EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.group_id IS NOT NULL)"}
+            "withCandidateUsers"
+            {:kind :raw :sql "t.assignee IS NULL AND EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.user_id IS NOT NULL)"}
+            "withoutCandidateUsers"
+            {:kind :raw :sql "t.assignee IS NULL AND NOT EXISTS (SELECT 1 FROM wf.participants p WHERE p.task_id = t.task_id AND p.open AND p.role = 'candidate' AND p.user_id IS NOT NULL)"}
+            "caseInstanceId" {:kind :never}
+            "caseInstanceBusinessKey" {:kind :never}
+            "caseInstanceBusinessKeyLike" {:kind :never}
+            "caseDefinitionId" {:kind :never}
+            "caseDefinitionKey" {:kind :never}
+            "caseDefinitionName" {:kind :never}
+            "caseDefinitionNameLike" {:kind :never}
+            "caseExecutionId" {:kind :never}
+            "caseInstanceVariables" {:kind :never}
+            "taskVariables"
+            {:kind :variables :mode :exists :scope "xv.task_id = t.task_id AND xv.open = t.open"}
+            "processVariables"
+            {:kind :variables :mode :exists
+             :scope "xv.run_id = t.run_id AND xv.scope_id = t.run_id AND xv.open = t.open"}}
+  :native-extra {"candidate-user" {:same "candidateUser"}
+                 "candidate-group" {:same "candidateGroup"}
+                 "involved-user" {:same "involvedUser"}
+                 "unassigned" {:same "unassigned"}
+                 "name-like" {:same "nameLike"}
+                 "assignee-like" {:same "assigneeLike"}
+                 "description-like" {:same "descriptionLike"}}
+  :sorts {"instanceId" :run-id "id" :task-id "name" :name "nameCaseInsensitive" :name-lower
+          "assignee" :assignee "created" :created-at "lastUpdated" :updated-at
+          "description" :description "dueDate" :due-at "followUpDate" :follow-up-at
+          "priority" :priority "executionId" :step-id}
+  :ignored-sorts ["caseInstanceId" "caseExecutionId" "caseExecutionVariable" "caseInstanceVariable"]
+  :variable-sorts {"taskVariable" "xv.task_id = t.task_id AND xv.open = t.open"
+                   "processVariable" "xv.run_id = t.run_id AND xv.scope_id = t.run_id AND xv.open = t.open"
+                   "executionVariable" "xv.run_id = t.run_id AND xv.scope_id = t.run_id AND xv.open = t.open"}
   :order [[:created-at :desc] [:task-id :desc]]}
+
+ ;; Saved task filters (Camunda /filter).
+ :filter
+ {:from "wf.filters f"
+  :pk ["f.filter_id"]
+  :columns {:filter-id {:expr "f.filter_id" :type :uuid :camel "id"}
+            :resource-type {:expr "f.resource_type" :type :text}
+            :name {:expr "f.name" :type :text}
+            :owner {:expr "f.owner" :type :text}
+            :query {:expr "CAST(f.query AS VARCHAR)" :type :text}
+            :properties {:expr "CAST(f.properties AS VARCHAR)" :type :text}}
+  :filters {"filterId" {:column :filter-id :op :eq}
+            "resourceType" {:column :resource-type :op :eq}
+            "name" {:column :name :op :eq}
+            "nameLike" {:column :name :op :like}
+            "owner" {:column :owner :op :eq}}
+  :sorts {"filterId" :filter-id "resourceType" :resource-type "name" :name "owner" :owner}
+  :order [[:filter-id :asc]]}
 
  :incident
  {:from "wf.incidents i"

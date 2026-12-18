@@ -13,8 +13,10 @@
 
   Changing functions take an optional last map {:actor user-id}. Failures are ex-info with :type
   :identity/bad-request, :identity/exists or :identity/not-found."
-  (:require [clojure.string :as str]
+  (:require [charred.api :as json]
+            [clojure.string :as str]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [wf.audit.chain :as chain]
             [wf.id :as id]
             [wf.identity.password :as password]
@@ -453,17 +455,29 @@
    (run-tx svc opts (fn [tx ctx] (run! #(grant-tx! svc tx ctx %) grants)))
    nil))
 
+(defn- task-text
+  "The API id of a task: the client's own when it chose one."
+  [tx task-id]
+  (or (when (= 8 (id/version task-id))
+        (:client_id (jdbc/execute-one! tx ["SELECT client_id FROM wf.tasks WHERE task_id = ?" task-id]
+                                       {:builder-fn rs/as-unqualified-lower-maps})))
+      (id/uuid->text task-id)))
+
 (defn task-grants!
-  "Camunda's rules for who a task is assigned or offered to, from stored run events and inside
-  their transaction `tx`."
+  "Camunda's rules for who a task is assigned or offered to, from stored events and inside their
+  transaction `tx`."
   [svc tx events ctx]
   (doseq [{:keys [type data]} events
-          :when (#{:task/created :task/assigned} type)
-          subject (concat (for [u (cons (:assignee data) (:candidate-users data))] {:user-id u})
-                          (for [g (:candidate-groups data)] {:group-id g}))]
+          :when (#{:task/created :task/assigned :task/updated :task/identity-added} type)
+          subject (concat (for [u (concat [(:assignee data) (:owner data) (:user-id data)]
+                                          (:candidate-users data))
+                                :when u]
+                            {:user-id u})
+                          (for [g (cons (:group-id data) (:candidate-groups data)) :when g]
+                            {:group-id g}))]
     (grant-tx! svc tx ctx (assoc subject
                                  :resource-type (resource-types :task)
-                                 :resource-id (id/uuid->text (:task-id data))
+                                 :resource-id (task-text tx (:task-id data))
                                  :permissions #{:read :update}))))
 
 ;;; Deleting users and groups
@@ -486,6 +500,69 @@
              (delete-rules-about! svc tx ctx "user" user-id)
              (identity-event! svc tx ctx "user" user-id :identity/user-deleted
                               {:user-id user-id})))
+   nil))
+
+;;; Filters
+
+(defn- filter-map [r]
+  (when r
+    {:id (id/uuid->text (:filter_id r)) :resource-type (:resource_type r) :name (:name r)
+     :owner (:owner r)
+     :query (json/read-json (:query r))
+     :properties (some-> (:properties r) json/read-json)}))
+
+(defn get-filter
+  "The filter as {:id :resource-type :name :owner :query :properties}, or nil. `filter-id` is
+  a uuid."
+  [{:keys [ds] :as svc} filter-id]
+  (some-> (q svc ds :select-filter {:filter-id filter-id}) filter-map))
+
+(defn- filter-data [{:keys [resource-type name owner query properties]}]
+  {:resource-type resource-type :name name :owner owner
+   :query (json/write-json-str query)
+   :properties (some-> properties json/write-json-str)})
+
+(defn- owner-grant! [svc tx ctx filter-id owner]
+  (when owner
+    (grant-tx! svc tx ctx {:user-id owner :resource-type (resource-types :filter)
+                           :resource-id (id/uuid->text filter-id) :permissions #{:all}})))
+
+(defn create-filter!
+  "Stores a filter of {:resource-type :name :owner :query :properties} (query and properties
+  are JSON values) and gives its owner all permissions on it. Returns the filter."
+  ([svc f] (create-filter! svc f nil))
+  ([{:keys [ids] :as svc} {:keys [owner] :as f} opts]
+   (let [filter-id (ids)]
+     (run-tx svc opts
+             (fn [tx ctx]
+               (emit! svc tx ctx :filter filter-id :filter/created (filter-data f))
+               (owner-grant! svc tx ctx filter-id owner)))
+     (get-filter svc filter-id))))
+
+(defn update-filter!
+  "Replaces the filter's name, owner, query and properties."
+  ([svc filter-id f] (update-filter! svc filter-id f nil))
+  ([svc filter-id {:keys [owner] :as f} opts]
+   (run-tx svc opts
+           (fn [tx ctx]
+             (let [old (q svc tx :select-filter {:filter-id filter-id})]
+               (when-not old
+                 (throw (failure :identity/not-found "no such filter" {:id filter-id})))
+               (emit! svc tx ctx :filter filter-id :filter/updated
+                      (filter-data (assoc f :resource-type (:resource_type old))))
+               (owner-grant! svc tx ctx filter-id owner))))
+   (get-filter svc filter-id)))
+
+(defn delete-filter!
+  "Removes the filter and the rules on it."
+  ([svc filter-id] (delete-filter! svc filter-id nil))
+  ([svc filter-id opts]
+   (run-tx svc opts
+           (fn [tx ctx]
+             (when-not (q svc tx :select-filter {:filter-id filter-id})
+               (throw (failure :identity/not-found "no such filter" {:id filter-id})))
+             (delete-rules-about! svc tx ctx "filter" (id/uuid->text filter-id))
+             (emit! svc tx ctx :filter filter-id :filter/deleted {})))
    nil))
 
 ;;; Groups

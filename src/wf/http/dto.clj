@@ -85,19 +85,27 @@
 (defn fetch [{:keys [ds engine]} spec]
   (:items (q/fetch! ds engine spec)))
 
-(defn list-rows
-  "Rows for a list request (GET parameters or POST body)."
-  [svc entity sorts req]
+(defn page-rows
+  "Rows of `spec` (already authorized) paged by the request's firstResult and maxResults."
+  [svc spec req]
   (let [first-result (paging req "firstResult")
         max-results (paging req "maxResults")]
     (if (and max-results (neg? max-results))
       []
-      (fetch svc (assoc (query-spec svc entity sorts req)
+      (fetch svc (assoc spec
                         :first-result (some-> first-result (max 0))
                         :max-results max-results)))))
 
-(defn count-rows [{:keys [ds engine] :as svc} entity sorts req]
-  {:count (q/count! ds engine (dissoc (query-spec svc entity sorts req) :sort))})
+(defn count-spec [{:keys [ds engine]} spec]
+  {:count (q/count! ds engine (dissoc spec :sort))})
+
+(defn list-rows
+  "Rows for a list request (GET parameters or POST body)."
+  [svc entity sorts req]
+  (page-rows svc (query-spec svc entity sorts req) req))
+
+(defn count-rows [svc entity sorts req]
+  (count-spec svc (query-spec svc entity sorts req)))
 
 ;;; Definitions
 
@@ -164,7 +172,10 @@
 (defn variable-instances
   "VariableInstance DTOs from :variable-instance rows."
   [{:keys [instances] :as svc} rows]
-  (let [info (infos svc rows)
+  (let [rows (map (fn [r] ; a task-local variable belongs to the task's execution
+                    (cond-> r (:taskId r) (assoc :executionId (:activityInstanceId r))))
+                  rows)
+        info (infos svc rows)
         local? #(not= (:executionId %) (:processInstanceId %))
         steps (instance/step-process-steps
                instances (map #(id/text->uuid (:executionId %)) (filter local? rows)))]

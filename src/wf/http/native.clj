@@ -54,6 +54,12 @@
   {:command/not-found [404 :run/not-found]
    :command/run-ended [409 :run/ended]
    :command/run-exists [409 :run/exists]
+   :task/not-found [404 :task/not-found]
+   :engine/task-claimed [409 :task/claimed]
+   :task/persistence [409 :task/exists]
+   :task/no-parent [400 :task/no-parent]
+   :task/in-process [409 :task/in-process]
+   :task/propagation [409 :task/propagation]
    :instance/definition-suspended [409 :definition/suspended]
    :definition/not-found [404 :definition/not-found]
    :definition/has-instances [409 :definition/has-instances]
@@ -322,6 +328,7 @@
                    :correlate (correlate/service cfg)
                    :identity identity-svc
                    :jobs (select-keys cfg [:command])
+                   :tasks (select-keys cfg [:ds :command])
                    :external (external/service (:command cfg) poller))
         ok (fn [req body] (fmt/response req 200 body))
         document (delay (openapi/document (:engine svc) resources))

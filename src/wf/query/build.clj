@@ -27,7 +27,7 @@
 
 ;;; Variables
 
-(def ^:private var-ops #{"eq" "neq" "gt" "gteq" "lt" "lteq" "like" "in"})
+(def ^:private var-ops #{"eq" "neq" "gt" "gteq" "lt" "lteq" "like" "notlike" "in"})
 
 (defn parse-variables-param
   "Camunda GET form: \"name_op_value,...\" to [{:name :operator :value}]. A value is
@@ -60,20 +60,22 @@
         :else :bad))
 
 (defn- var-cond
-  "Predicate on a variables row `a` (alias) for one {name operator value}."
-  [snips a c]
+  "Predicate on a variables row `a` (alias) for one {name operator value}. opts :names-ic and
+  :values-ic compare names and text values without case."
+  [snips a c {:keys [names-ic values-ic]}]
   (let [nm  (kget c :name)
         op  (some-> (kget c :operator) name str/lower-case)
         v   (kget c :value)
         ctx {:name (str "variable " (pr-str nm))}
         col (fn [c*] (str a "." c*))
-        f   (fn [k params] (sn/frag snips k params))]
+        f   (fn [k params] (sn/frag snips k params))
+        ic  (fn [plain ic-k] (if values-ic ic-k plain))]
     (when-not (and (string? nm) (not (str/blank? nm)))
       (err/fail! :bad-variable "Variable filter needs a name" {:variable c}))
     (when-not (var-ops op)
       (err/fail! :bad-variable (str "Unknown variable operator " (pr-str op))
                  {:variable c :allowed (sort var-ops)}))
-    (let [name-sv (f :eq {:col (col "name") :v nm})
+    (let [name-sv (f (if names-ic :ieq :eq) {:col (col "name") :v nm})
           value-sv
           (if (= "in" op)
             (let [vs (coerce/->list v ctx)
@@ -91,21 +93,25 @@
                       "neq" (f :neq {:col (col "type") :v "null"})
                       (err/fail! :bad-variable (str "Operator " op " does not apply to null") {:variable c}))
               :text (case op
-                      "eq" (f :text-eq {:col (col "text_value") :v v})
-                      "like" (f :like {:col (col "text_value") :v v})
+                      "eq" (if values-ic
+                             (f :ieq {:col (col "text_value") :v v})
+                             (f :text-eq {:col (col "text_value") :v v}))
+                      "neq" (f (ic :neq :ineq) {:col (col "text_value") :v v})
+                      "like" (f (ic :like :ilike) {:col (col "text_value") :v v})
+                      "notlike" (f (ic :nlike :inlike) {:col (col "text_value") :v v})
                       (f (keyword op) {:col (col "text_value") :v v}))
-              :num (if (= "like" op)
+              :num (if (#{"like" "notlike"} op)
                      (err/fail! :bad-variable "Operator like needs a text value" {:variable c})
                      (f (keyword op) {:col (col "num_value") :v (num-value v ctx)}))
               (err/fail! :bad-variable "Unsupported variable value" {:variable c})))]
       [name-sv value-sv])))
 
-(defn- variables-filter [snips fname* {:keys [mode scope alias]} value]
+(defn- variables-filter [snips fname* {:keys [mode scope alias]} value opts]
   (let [conds (cond (string? value) (parse-variables-param value)
                     (sequential? value) (vec value)
                     :else (err/fail! :bad-value (str "Expected a list for " fname*) {:name fname*}))]
     (for [c conds
-          :let [[n v] (var-cond snips (if (= mode :self) alias "xv") c)]]
+          :let [[n v] (var-cond snips (if (= mode :self) alias "xv") c opts)]]
       (case mode
         :self (sv-join " AND " [n v])
         :exists (let [[sql & ps] (sv-join " AND " [n v])]
@@ -123,23 +129,27 @@
 
 (defn- apply-filter
   "{:sqls [sqlvec ...] :joins #{alias}} for one filter, or nil when it adds nothing."
-  [snips e fname* {:keys [kind column op type joins] :as d :or {kind :cmp}} v]
+  [snips e fname* {:keys [kind column op type joins] :as d :or {kind :cmp}} v opts]
   (let [ctx {:name fname*}]
     (case kind
       :ignore nil
       :never (when-not (and (sequential? v) (empty? v)) {:sqls [(never)]})
-      :variables {:sqls (vec (variables-filter snips fname* d v))}
+      :variables {:sqls (vec (variables-filter snips fname* d v opts))}
       :cmp
       (let [{:keys [expr type]} (get-in e [:columns column])
             j (some-> (get-in e [:columns column :join]) vector set)]
         {:joins j
          :sqls
          [(case op
-            :in (let [vs (list-value v ctx)]
-                  (if (empty? vs)
-                    (never)
-                    (sn/frag snips :in {:col expr :vs (mapv #(coerce/->param type % ctx) vs)})))
-            :like (sn/frag snips :like {:col expr :v (coerce/->param :text v ctx)})
+            (:in :nin) (let [vs (list-value v ctx)]
+                         (if (empty? vs)
+                           (if (= :in op) (never) ["1 = 1"])
+                           (sn/frag snips op {:col expr :vs (mapv #(coerce/->param type % ctx) vs)})))
+            (:like :ilike :nlike :inlike) (sn/frag snips op {:col expr :v (coerce/->param :text v ctx)})
+            ;; a stored instant has finer than millisecond precision, a client's value does not
+            :eq-ms (let [^java.time.OffsetDateTime t (coerce/->param type v ctx)]
+                     (sv-join " AND " [(sn/frag snips :gteq {:col expr :v t})
+                                       (sn/frag snips :lt {:col expr :v (.plus t 1 java.time.temporal.ChronoUnit/MILLIS)})]))
             (sn/frag snips op {:col expr :v (coerce/->param type v ctx)}))]})
       :raw
       (let [sql (:sql d)
@@ -154,7 +164,8 @@
                             (map #(coerce/->param type % ctx)) vs))]})
 
           (str/includes? sql "?")
-          {:joins js :sqls [[(str "(" sql ")") (coerce/->param type v ctx)]]}
+          {:joins js
+           :sqls [(into [(str "(" sql ")")] (repeat (:repeat d 1) (coerce/->param type v ctx)))]}
 
           ;; a flag: true applies, false is the same as absent (as in Camunda)
           (coerce/->param :bool v ctx) {:joins js :sqls [[(str "(" sql ")")]]})))))
@@ -201,42 +212,92 @@
     "desc" :desc
     (err/fail! :bad-sort-order (str "sortOrder must be asc or desc: " (pr-str x)) {:value x})))
 
+(def ^:private variable-types
+  {"string" :text "integer" :num "long" :num "short" :num "double" :num "boolean" :num "date" :num})
+
+(defn- variable-sort
+  "A sort key on a variable: the entity's scope condition, the variable name, its column."
+  [e by params]
+  (let [name* (kget params :variable)
+        type* (some-> (kget params :type) str/lower-case)]
+    (when-not (and (string? name*) (not (str/blank? name*)) (variable-types type*))
+      (err/fail! :bad-sort (str "Sorting by " by " needs parameters variable and type, a type of "
+                                (str/join ", " (sort (keys variable-types))))
+                 {:sort by :parameters params}))
+    {:scope (get-in e [:variable-sorts by]) :name name* :type (variable-types type*)}))
+
 (defn- sort-items
   [e spec]
   (let [items (cond
-                (:sort spec) (mapv (fn [m] {:by (kget m :by) :order (kget m :order)}) (:sort spec))
+                (:sort spec) (mapv (fn [m] {:by (kget m :by) :order (kget m :order)
+                                            :params (kget m :parameters)})
+                                   (:sort spec))
                 (or (:sort-by spec) (:sort-order spec))
                 [{:by (:sort-by spec) :order (:sort-order spec)}]
-                :else [])]
+                :else [])
+        ignored? (fn [by] (contains? (set (:ignored-sorts e)) (str by)))
+        known? (fn [by] (or (get (:sorts e) (str by)) (get (:variable-sorts e) (str by)) (ignored? by)))]
     (doseq [{:keys [by order]} items]
       (when (or (nil? by) (nil? order))
         (err/fail! :bad-sort "sortBy and sortOrder must be given together" {:sort items})))
-    (let [unknown (remove #((:sorts e) (str (:by %))) items)]
+    (let [unknown (remove (comp known? :by) items)]
       (when (seq unknown)
-        (unknown! "sort" e (map :by unknown) (keys (:sorts e)))))
-    (mapv (fn [{:keys [by order]}] [(get (:sorts e) (str by)) (sort-order order)]) items)))
+        (unknown! "sort" e (map :by unknown)
+                  (concat (keys (:sorts e)) (keys (:variable-sorts e)) (:ignored-sorts e)))))
+    (into []
+          (comp (remove (comp ignored? :by))
+                (map (fn [{:keys [by order params]}]
+                       [(if (get (:variable-sorts e) (str by))
+                          (variable-sort e (str by) params)
+                          (get (:sorts e) (str by)))
+                        (sort-order order)])))
+          items)))
 
-(defn- order-frag [snips e ck dir]
-  (sn/frag snips (if (= dir :asc) :order-asc :order-desc)
-           {:col (get-in e [:columns ck :expr])}))
+(defn- order-frag [snips e x dir]
+  (if (map? x)
+    (let [{:keys [scope name type]} x]
+      [(str "(SELECT xv." (if (= :text type) "text_value" "num_value")
+            " FROM wf.variables xv WHERE " scope " AND xv.name = ? AND xv.status = 'created') "
+            (if (= dir :asc) "ASC" "DESC") " NULLS LAST")
+       name])
+    (sn/frag snips (if (= dir :asc) :order-asc :order-desc)
+             {:col (get-in e [:columns x :expr])})))
 
 (defn- non-neg [v what]
   (let [n (coerce/->param :int v {:name what})]
     (when (neg? n) (err/fail! :bad-value (str what " must not be negative") {:name what :value v}))
     n))
 
-(defn- plan [{:keys [registry snippets]} spec counting?]
+(defn- group-filters
+  "Applied filters of one {name value} map: [{:sqls :joins}]."
+  [{:keys [snippets]} e fdefs flt opts]
+  (let [fs (into (sorted-map)
+                 (comp (map (fn [[k v]] [(fname k) v])) (remove (comp nil? second)))
+                 flt)]
+    (when-let [bad (seq (remove fdefs (keys fs)))]
+      (unknown! "filter" e bad (keys fdefs)))
+    (vec (keep (fn [[n v]] (apply-filter snippets e n (get fdefs n) v opts)) fs))))
+
+(defn- spec-opts [m]
+  {:names-ic (:names-ignore-case m) :values-ic (:values-ignore-case m)})
+
+(defn- or-predicate
+  "One sqlvec true when any predicate of the group holds, or nil for a group without any."
+  [applied]
+  (when-let [sqls (seq (mapcat :sqls applied))]
+    (let [[sql & ps] (sv-join " OR " sqls)]
+      (into [(str "(" sql ")")] ps))))
+
+(defn- plan [{:keys [registry snippets] :as engine} spec counting?]
   (let [e     (assoc (reg/entity registry (:entity spec)) :name (:entity spec))
         style (or (:style spec) :compat)
         fdefs (style-filters e style)
-        fs    (into (sorted-map)
-                    (comp (map (fn [[k v]] [(fname k) v])) (remove (comp nil? second)))
-                    (:filter spec))
-        _     (when-let [bad (seq (remove fdefs (keys fs)))]
-                (unknown! "filter" e bad (keys fdefs)))
-        applied (keep (fn [[n v]] (apply-filter snippets e n (get fdefs n) v)) fs)
-        fsqls   (mapcat :sqls applied)
-        fjoins  (into #{} (mapcat :joins) applied)
+        _     (when (and (:or spec) (not= :compat style))
+                (err/fail! :unsupported "Or groups need the compatible style" {:entity (:name e)}))
+        applied (group-filters engine e fdefs (:filter spec) (spec-opts spec))
+        groups  (mapv #(group-filters engine e fdefs (:filter %) (spec-opts %)) (:or spec))
+        fsqls   (concat (mapcat :sqls applied) (keep or-predicate groups))
+        fjoins  (into #{} (mapcat :joins) (concat applied (apply concat groups)))
         open    (open-predicate e spec)
         fixed   (map vector (:where e))
         order   (case style

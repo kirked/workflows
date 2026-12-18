@@ -15,7 +15,12 @@
 (def Waiting
   [:multi {:dispatch :kind}
    [:external-task [:map [:kind [:= :external-task]] [:job-id :uuid]]]
-   [:user-task [:map [:kind [:= :user-task]] [:task-id :uuid]]]
+   [:user-task [:map [:kind [:= :user-task]] [:task-id :uuid]
+                ;; current task fields; dates as ISO text
+                [:task {:optional true} [:map-of :keyword [:maybe [:or :string :int]]]]
+                [:timeouts {:optional true}
+                 [:map-of :uuid [:map [:listener :string] [:repeat {:optional true} :string]
+                                 [:incident-id {:optional true} :uuid]]]]]]
    [:timer [:map [:kind [:= :timer]] [:job-id :uuid] [:repeat {:optional true} :string]]]
    [:message [:map [:kind [:= :message]] [:subscription-id :uuid]]]
    [:signal [:map [:kind [:= :signal]] [:subscription-id :uuid]]]

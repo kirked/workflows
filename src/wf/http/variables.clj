@@ -1,7 +1,7 @@
 (ns wf.http.variables
-  "Variable resources of process instances and executions, and /variable-instance (Camunda 7.24).
-  Object values are never deserialized. Process instance resources also take execution ids, and
-  then see the variables of the enclosing scopes."
+  "Variable resources of process instances, executions and tasks, and /variable-instance
+  (Camunda 7.24). Object values are never deserialized. Process instance resources also take
+  execution ids, and then see the variables of the enclosing scopes, as do a task's /variables."
   (:require [clojure.string :as str]
             [ring.middleware.multipart-params :as multipart]
             [ring.middleware.multipart-params.byte-array :as byte-array-store]
@@ -10,7 +10,8 @@
             [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
-            [wf.service.instance :as instance]))
+            [wf.service.instance :as instance]
+            [wf.service.task :as task]))
 
 ;;; Binary values
 
@@ -21,26 +22,47 @@
       :file (download/response t (:content (instance/file instances (id/text->uuid (str (:ref t))))))
       (dto/bad-request (str "Value of variable with id " owner-id " is not a binary value.")))))
 
-;;; Variables of a process instance or execution
+;;; Variables of a process instance, execution or task
 
-;; scope: {:run-id :scope-id :label "process instance" | "execution"}
+;; kind: :instance, :execution, :task (variables) or :task-local (localVariables)
+
+(def ^:private task-kinds #{:task :task-local})
+
+(defn- label [kind] (case kind :instance "process instance" :execution "execution" "task"))
+
+(defn- scope-of
+  "The scope of the task or execution `u`, or nil: {:run-id :scope-id :label :chain}."
+  [{:keys [instances] :as svc} u kind]
+  (when-let [x (if (task-kinds kind)
+                 (when-let [t (task/lookup svc u)]
+                   (let [line (task/lineage svc t)
+                         top (peek line)]
+                     (assoc (when (:run-id top) (instance/execution instances (:step-id top)))
+                            :task-id u
+                            :line (mapv :task-id line))))
+                 (instance/execution instances u))]
+    (assoc x
+           :label (label kind)
+           :chain (case kind
+                    :instance (instance/scope-chain instances (:run-id x) (:scope-id x))
+                    :execution [(:scope-id x)]
+                    :task (concat (:line x)
+                                  (when (:run-id x)
+                                    (instance/scope-chain instances (:run-id x) (:scope-id x))))
+                    :task-local [u]))))
 
 (defn- resolve-scope
   "The scope addressed by {id}, or nil."
-  [{:keys [instances]} req kind]
-  (when-let [x (instance/execution instances (dto/path-uuid req :id))]
-    (assoc x
-           :label (if (= :instance kind) "process instance" "execution")
-           :chain (if (= :instance kind)
-                    (instance/scope-chain instances (:run-id x) (:scope-id x))
-                    [(:scope-id x)]))))
+  [svc req kind]
+  (scope-of svc (dto/path-uuid req :id) kind))
 
-(defn- missing [req]
-  (str "execution " (dto/path req :id) " doesn't exist: execution is null"))
+(defn- missing [req kind]
+  (let [what (if (task-kinds kind) "task" "execution")]
+    (str what " " (dto/path req :id) " doesn't exist: " what " is null")))
 
 (defn- scope! [svc req kind error-type prefix]
   (or (resolve-scope svc req kind)
-      (dto/fail 500 error-type (str prefix (missing req)) 0)))
+      (dto/fail 500 error-type (str prefix (missing req kind)) 0)))
 
 (defn- rows
   "Visible variables, the nearest scope winning."
@@ -58,16 +80,20 @@
         (dto/fail 404 "InvalidRequestException"
                   (str (:label scope) " variable with name " n " does not exist")))))
 
-(defn- label [kind] (if (= :instance kind) "process instance" "execution"))
-
 (defn- modify!
   "Writes to a scope. `decode` yields the typed values; failures are reported after `what`."
-  [{:keys [instances]} req kind scope what {:keys [decode remove]}]
+  [{:keys [instances] :as svc} req kind scope what {:keys [decode remove]}]
   (try
-    (instance/modify-variables! instances scope {:set (when decode (decode))
-                                                 :remove remove
-                                                 :local? (= :execution kind)
-                                                 :actor (dto/actor req)})
+    (if (task-kinds kind)
+      (task/execute! svc (:task-id scope)
+                     (cond-> {:type :variables/set :variables (if decode (decode) {})
+                              :local? (= :task-local kind)}
+                       (seq remove) (assoc :remove (vec remove)))
+                     (dto/actor req))
+      (instance/modify-variables! instances scope {:set (when decode (decode))
+                                                   :remove remove
+                                                   :local? (= :execution kind)
+                                                   :actor (dto/actor req)}))
     dto/no-content
     (catch clojure.lang.ExceptionInfo e
       (let [t (:type (ex-data e))]
@@ -76,6 +102,12 @@
           (some-> t namespace #{"engine" "command"}) (dto/fail 500 "RestException" (str what ": " (ex-message e)) 0)
           :else (throw e))))))
 
+(defn task-variables
+  "The variable DTO map of a task (a uuid); only its own with `local?`."
+  [svc task-id local?]
+  (when-let [scope (scope-of svc task-id (if local? :task-local :task))]
+    (dto/variable-map (rows svc scope))))
+
 (defn- list-handler [svc kind]
   (fn [req]
     (dto/ok (dto/variable-map (rows svc (scope! svc req kind "NullValueException" ""))))))
@@ -83,7 +115,8 @@
 (defn- modifications-handler [svc kind]
   (fn [req]
     (let [what (str "Cannot modify variables for " (label kind))
-          scope (scope! svc req kind "RestException" (str what ": "))
+          scope (scope! svc req kind "RestException"
+                        (str what (when (task-kinds kind) (str " " (dto/path req :id))) ": "))
           {:keys [modifications deletions]} (dto/body req)]
       (if (or (seq modifications) (seq deletions))
         (modify! svc req kind scope what {:decode #(vars/decode modifications) :remove (seq deletions)})
@@ -106,7 +139,13 @@
   (fn [req]
     (let [n (dto/path req :name)
           what (str "Cannot delete " (label kind) " variable " n)
-          scope (scope! svc req kind "RestException" (str what ": "))]
+          scope (or (resolve-scope svc req kind)
+                    (dto/fail 500 "RestException"
+                              (str what ": " (if (task-kinds kind)
+                                               (str "Cannot find task with id " (dto/path req :id)
+                                                    ": task is null")
+                                               (missing req kind)))
+                              0))]
       (if (some #(= n (:name %)) (rows svc scope))
         (modify! svc req kind scope what {:remove [n]})
         dto/no-content))))
@@ -151,7 +190,7 @@
           value (upload (:multipart-params req))]
       (modify! svc req kind scope what {:decode (constantly {n value})}))))
 
-(defn- wrap-upload [limit]
+(defn wrap-upload [limit]
   (fn [handler]
     (multipart/wrap-multipart-params
      handler
@@ -186,6 +225,7 @@
     (assoc r :id (text (:variable-id r))
            :processInstanceId (text (:run-id r))
            :executionId (text (:scope-id r))
+           :activityInstanceId (text (:step-id r))
            :definitionId (text (:definition-id r))
            :taskId (text (:task-id r)))))
 

@@ -82,14 +82,29 @@
     (assoc-in state [:tokens step-id :waiting] w)
     state))
 
-(defmethod apply-event :task/created [state {{:keys [step-id task-id]} :data}]
-  (wait state step-id {:kind :user-task :task-id task-id}))
+(def ^:private task-fields
+  [:name :description :assignee :owner :delegation :priority :due :follow-up])
 
-(defmethod apply-event :job/created [state {{:keys [step-id job-id kind repeat phase flows]} :data}]
-  (wait state step-id (cond-> {:kind kind :job-id job-id}
-                        (and (= :timer kind) repeat) (assoc :repeat repeat)
-                        phase (assoc :phase phase)
-                        flows (assoc :flows flows))))
+(defn- task-data [data]
+  (into {} (map (fn [[k v]] [k (if (instance? java.time.Instant v) (str v) v)]))
+        (select-keys data task-fields)))
+
+(defmethod apply-event :task/created [state {{:keys [step-id task-id] :as data} :data}]
+  (wait state step-id {:kind :user-task :task-id task-id
+                       :task (merge {:priority 50} (task-data data))}))
+
+(defmethod apply-event :job/created
+  [state {{:keys [step-id job-id kind repeat phase flows listener]} :data}]
+  (if listener
+    ;; a timeout listener's job: the task keeps waiting as before
+    (if (contains? (:tokens state) step-id)
+      (assoc-in state [:tokens step-id :waiting :timeouts job-id]
+                (cond-> {:listener listener} repeat (assoc :repeat repeat)))
+      state)
+    (wait state step-id (cond-> {:kind kind :job-id job-id}
+                          (and (= :timer kind) repeat) (assoc :repeat repeat)
+                          phase (assoc :phase phase)
+                          flows (assoc :flows flows)))))
 
 (defmethod apply-event :call/started [state {{:keys [step-id called-run-id]} :data}]
   (wait state step-id {:kind :call-activity :run-id called-run-id}))
@@ -97,20 +112,50 @@
 (defn- waiting-on [state k v]
   (some (fn [[id t]] (when (= v (get (:waiting t) k)) id)) (:tokens state)))
 
+(defn- timeout-on
+  "[step-id job-id] of the timeout job matching (pred job-id waiting)."
+  [state pred]
+  (some (fn [[id t]]
+          (some (fn [[j w]] (when (pred j w) [id j])) (:timeouts (:waiting t))))
+        (:tokens state)))
+
+(defn- assignment [state task-id assignee]
+  (if-let [id (waiting-on state :task-id task-id)]
+    (assoc-in state [:tokens id :waiting :task :assignee] assignee)
+    state))
+
+(defmethod apply-event :task/assigned [state {{:keys [task-id assignee action]} :data}]
+  (assignment (if-let [id (and (= :delegate action) (waiting-on state :task-id task-id))]
+                (update-in state [:tokens id :waiting :task]
+                           (fn [t] (assoc t :owner (or (:owner t) (:assignee t)) :delegation "pending")))
+                state)
+              task-id assignee))
+
+(defmethod apply-event :task/updated [state {{:keys [task-id] :as data} :data}]
+  (if-let [id (waiting-on state :task-id task-id)]
+    (update-in state [:tokens id :waiting :task] merge (task-data data))
+    state))
+
 (defmethod apply-event :job/completed [state {{:keys [job-id]} :data}]
   (if-let [id (waiting-on state :job-id job-id)]
     (wait state id {:kind :none})
-    state))
+    (if-let [[id j] (timeout-on state (fn [j _] (= j job-id)))]
+      (update-in state [:tokens id :waiting :timeouts] dissoc j)
+      state)))
 
 (defmethod apply-event :incident/raised [state {{:keys [incident-id job-id]} :data}]
   (if-let [id (and job-id (waiting-on state :job-id job-id))]
     (assoc-in state [:tokens id :waiting :incident-id] incident-id)
-    state))
+    (if-let [[id j] (timeout-on state (fn [j _] (= j job-id)))]
+      (assoc-in state [:tokens id :waiting :timeouts j :incident-id] incident-id)
+      state)))
 
 (defmethod apply-event :incident/resolved [state {{:keys [incident-id]} :data}]
   (if-let [id (waiting-on state :incident-id incident-id)]
     (update-in state [:tokens id :waiting] dissoc :incident-id)
-    state))
+    (if-let [[id j] (timeout-on state (fn [_ w] (= incident-id (:incident-id w))))]
+      (update-in state [:tokens id :waiting :timeouts j] dissoc :incident-id)
+      state)))
 
 (defmethod apply-event :subscription/opened
   [state {{:keys [step-id subscription-id kind name correlation-key]} :data}]

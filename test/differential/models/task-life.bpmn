@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+ <bpmn:error id="E" name="e" errorCode="bad"/>
+ <bpmn:escalation id="X" name="x" escalationCode="up"/>
+ <bpmn:process id="tl" isExecutable="true" camunda:historyTimeToLive="1">
+  <bpmn:startEvent id="s"/>
+  <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="t"/>
+  <bpmn:userTask id="t" name="Review" camunda:assignee="${who}" camunda:candidateGroups="g1,g2" camunda:candidateUsers="u9" camunda:dueDate="2027-03-01T10:00:00Z" camunda:followUpDate="${fu}" camunda:priority="70" camunda:formKey="embedded:app:forms/x.html">
+   <bpmn:documentation>Docs here</bpmn:documentation>
+   <bpmn:extensionElements><camunda:taskListener  event="create" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"></camunda:taskListener><camunda:taskListener  event="assignment" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"></camunda:taskListener><camunda:taskListener  event="update" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"></camunda:taskListener><camunda:taskListener  event="complete" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"></camunda:taskListener><camunda:taskListener  event="delete" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"></camunda:taskListener><camunda:taskListener id="to1" event="timeout" expression="${execution.setVariable('log', log.concat(task.eventName).concat(':').concat(task.assignee == null ? '-' : task.assignee).concat(';'))}"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></camunda:taskListener><camunda:inputOutput><camunda:inputParameter name="in1">one</camunda:inputParameter></camunda:inputOutput></bpmn:extensionElements>
+  </bpmn:userTask>
+  <bpmn:boundaryEvent id="be" attachedToRef="t"><bpmn:errorEventDefinition errorRef="E" camunda:errorCodeVariable="ec" camunda:errorMessageVariable="em"/></bpmn:boundaryEvent>
+  <bpmn:boundaryEvent id="bx" attachedToRef="t" cancelActivity="false"><bpmn:escalationEventDefinition escalationRef="X" camunda:escalationCodeVariable="xc"/></bpmn:boundaryEvent>
+  <bpmn:userTask id="herr"/><bpmn:userTask id="hesc"/>
+  <bpmn:endEvent id="end"/><bpmn:endEvent id="end2"/><bpmn:endEvent id="end3"/>
+  <bpmn:sequenceFlow id="f2" sourceRef="t" targetRef="end"/>
+  <bpmn:sequenceFlow id="f3" sourceRef="be" targetRef="herr"/>
+  <bpmn:sequenceFlow id="f4" sourceRef="bx" targetRef="hesc"/>
+  <bpmn:sequenceFlow id="f5" sourceRef="herr" targetRef="end2"/>
+  <bpmn:sequenceFlow id="f6" sourceRef="hesc" targetRef="end3"/>
+ </bpmn:process>
+</bpmn:definitions>

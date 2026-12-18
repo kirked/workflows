@@ -60,9 +60,9 @@ UPDATE wf.variables SET type = :type, text_value = :text-value, num_value = :num
 WHERE scope_id = :scope-id AND name = :name AND open
 
 -- :name insert-variable :! :n
-INSERT INTO wf.variables (variable_id, open, period, run_id, root_id, scope_id, step_id, name, type,
-                          text_value, num_value, file_id, status, hidden, created_at)
-VALUES (:variable-id, true, :period, :run-id, :root-id, :scope-id, :step-id, :name, :type,
+INSERT INTO wf.variables (variable_id, open, period, run_id, root_id, scope_id, step_id, task_id,
+                          name, type, text_value, num_value, file_id, status, hidden, created_at)
+VALUES (:variable-id, true, :period, :run-id, :root-id, :scope-id, :step-id, :task-id, :name, :type,
         :text-value, :num-value, :file-id, 'created', false, :created-at)
 
 -- :name remove-variable :! :n
@@ -82,15 +82,55 @@ UPDATE wf.variables SET hidden = true WHERE scope_id = :scope-id AND name = :nam
 DELETE FROM wf.variables WHERE scope_id = :scope-id AND name = :name AND NOT open
 
 -- :name insert-task :! :n
-INSERT INTO wf.tasks (task_id, open, period, run_id, root_id, definition_id, step_id, process_step_id,
-                      name, assignee, priority, due_at, status, created_at)
-VALUES (:task-id, true, :period, :run-id, :root-id, :definition-id, :step-id, :process-step,
-        :name, :assignee, :priority, :due-at, 'active', :created-at)
+INSERT INTO wf.tasks (task_id, open, period, client_id, run_id, root_id, definition_id, step_id,
+                      parent_id, process_step_id, name, description, assignee, owner, delegation,
+                      priority, due_at, follow_up_at, form_key, status, created_at)
+VALUES (:task-id, true, :period, :client-id, :run-id, :root-id, :definition-id, :step-id,
+        :parent-id, :process-step, :name, :description, :assignee, :owner, :delegation,
+        :priority, :due-at, :follow-up-at, :form-key, 'active', :created-at)
 
--- :name insert-candidate :! :n
+-- :name insert-participant :! :n
 INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, group_id,
                              added_at, added_by)
-VALUES (:participant-id, true, :period, :task-id, 'candidate', :user-id, :group-id, :added-at, :added-by)
+VALUES (:participant-id, true, :period, :task-id, :role, :user-id, :group-id, :added-at, :added-by)
+
+-- :name remove-user-participant :! :n
+UPDATE wf.participants SET open = false, removed_at = :at, removed_by = :by
+WHERE open AND task_id = :task-id AND role = :role AND user_id = :user-id
+
+-- :name remove-group-participant :! :n
+UPDATE wf.participants SET open = false, removed_at = :at, removed_by = :by
+WHERE open AND task_id = :task-id AND role = :role AND group_id = :group-id
+
+-- :name touch-task :! :n
+UPDATE wf.tasks SET updated_at = :at WHERE task_id = :task-id
+
+-- :name touch-note-task :! :n
+UPDATE wf.tasks SET updated_at = :at
+WHERE task_id = (SELECT task_id FROM wf.notes WHERE note_id = :note-id)
+
+-- :name set-task-parent :! :n
+UPDATE wf.tasks SET parent_id = :parent-id WHERE task_id = :task-id
+
+-- :name close-task :! :n
+UPDATE wf.tasks SET open = false, status = :status, ended_at = :ended-at, end_reason = :status
+WHERE task_id = :task-id AND open
+
+-- :name close-task-participants :! :n
+UPDATE wf.participants SET open = false, removed_at = :ended-at
+WHERE open AND task_id = :task-id
+
+-- :name insert-note :! :n
+INSERT INTO wf.notes (period, note_id, kind, run_id, root_id, task_id, author, name, type, text,
+                      url, file_id, created_at)
+VALUES (:period, :note-id, :kind, :run-id, :root-id, :task-id, :author, :name, :type, :text,
+        :url, :file-id, :created-at)
+
+-- :name set-note-text :! :n
+UPDATE wf.notes SET text = :text, created_at = :at WHERE note_id = :note-id
+
+-- :name delete-note :! :n
+DELETE FROM wf.notes WHERE note_id = :note-id
 
 -- :name insert-former-assignee :! :n
 INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at, added_by,
@@ -113,6 +153,24 @@ UPDATE wf.tasks SET assignee = :assignee, updated_at = :at WHERE task_id = :task
 UPDATE wf.tasks SET owner = CASE WHEN owner IS NULL THEN assignee ELSE owner END,
                     delegation = 'pending', assignee = :assignee, updated_at = :at
 WHERE task_id = :task-id
+
+-- :name insert-former-owner :! :n
+INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at, added_by,
+                             removed_at, removed_by)
+SELECT :participant-id, false, period, task_id, 'owner', owner, COALESCE(updated_at, created_at),
+       NULL, :at, :by
+FROM wf.tasks WHERE task_id = :task-id AND owner IS NOT NULL
+  AND owner IS DISTINCT FROM CAST(:owner AS varchar)
+
+-- :name set-task-fields :! :n
+UPDATE wf.tasks SET name = :name, description = :description, owner = :owner,
+                    delegation = :delegation, priority = :priority, due_at = :due-at,
+                    follow_up_at = :follow-up-at, updated_at = :at
+WHERE task_id = :task-id
+
+-- :name close-step-task-variables :! :n
+UPDATE wf.variables SET open = false
+WHERE open AND scope_id IN (SELECT task_id FROM wf.tasks WHERE step_id = :step-id)
 
 -- :name close-step-task :! :n
 UPDATE wf.tasks SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
@@ -316,7 +374,8 @@ WHERE (run_id = :run-id AND root_incident_id = incident_id)
 DELETE FROM wf.decisions WHERE run_id = :run-id
 
 -- :name delete-run-notes :! :n
-DELETE FROM wf.notes WHERE run_id = :run-id
+DELETE FROM wf.notes
+WHERE run_id = :run-id OR task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
 
 -- :name delete-run-row :! :n
 DELETE FROM wf.runs WHERE run_id = :run-id
@@ -327,10 +386,19 @@ DELETE FROM wf.participants WHERE task_id = :stream-id
 -- :name delete-task-stream-task :! :n
 DELETE FROM wf.tasks WHERE task_id = :stream-id
 
+-- :name delete-task-stream-variables :! :n
+DELETE FROM wf.variables WHERE task_id = :stream-id AND run_id IS NULL
+
+-- :name delete-task-stream-notes :! :n
+DELETE FROM wf.notes WHERE task_id = :stream-id
+
 -- :name delete-decision-stream :! :n
 DELETE FROM wf.decisions WHERE stream_id = :stream-id
 
 -- Whole-table clears for a full rebuild.
+
+-- :name clear-notes :! :n
+DELETE FROM wf.notes
 
 -- :name clear-participants :! :n
 DELETE FROM wf.participants
@@ -470,6 +538,17 @@ VALUES (:access-rule-id, :effect, :user-id, :group-id, :resource-type, :resource
 
 -- :name delete-rule :! :n
 DELETE FROM wf.access_rules WHERE access_rule_id = :access-rule-id
+
+-- :name delete-filter :! :n
+DELETE FROM wf.filters WHERE filter_id = :filter-id
+
+-- :name clear-filters :! :n
+DELETE FROM wf.filters
+
+-- :name select-filter :? :1
+SELECT filter_id, resource_type, name, owner,
+  CAST(query AS VARCHAR) AS query, CAST(properties AS VARCHAR) AS properties
+FROM wf.filters WHERE filter_id = :filter-id
 
 -- :name delete-stream-memberships :! :n
 DELETE FROM wf.memberships WHERE user_id IN

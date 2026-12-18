@@ -71,7 +71,7 @@
            (set (rest (names os)))))
     (testing "an incident open at the end is resolved on completion, deleted otherwise"
       (is (= "resolved" (:status (second (first (filter #(= :close-run-incidents (first %))
-                                                         (ops (ev :run/ended {:status :completed}))))))))
+                                                        (ops (ev :run/ended {:status :completed}))))))))
       (is (= "deleted" (:status (second (first (filter #(= :close-run-incidents (first %)) os)))))))))
 
 (deftest steps
@@ -90,12 +90,12 @@
       (let [done (ops (ev :step/completed {:step-id sid :process-step "t"}))
             cancel (ops (ev :step/cancelled {:step-id sid :process-step "t" :reason :interrupted}))]
         (is (= (names done) (names cancel)))
-        (is (= #{:close-step :close-scope-variables :close-step-participants :close-step-task
+        (is (= #{:close-step :close-scope-variables :close-step-task-variables :close-step-participants :close-step-task
                  :close-step-incidents :delete-step-jobs :delete-step-subscriptions}
                (set (names done))))
         (is (= ["completed" "cancelled"] (map #(get-in % [0 1 :status]) [done cancel])))
-        (is (= ["completed" "deleted"] (map #(get-in % [3 1 :status]) [done cancel])))
-        (is (= "interrupted" (get-in cancel [3 1 :end-reason])))))))
+        (is (= ["completed" "deleted"] (map #(get-in % [4 1 :status]) [done cancel])))
+        (is (= "interrupted" (get-in cancel [4 1 :end-reason])))))))
 
 (deftest variables
   (let [data {:name "x" :scope run :value {:type :integer :value 3}}
@@ -115,7 +115,7 @@
   (let [t (id 5) step (id 6)
         os (ops (ev :task/created {:task-id t :step-id step :process-step "ut" :name "Approve"
                                    :candidate-users ["u1"] :candidate-groups ["g1" "g2"]}))]
-    (is (= [:insert-task :set-step-task :insert-candidate :insert-candidate :insert-candidate] (names os)))
+    (is (= [:insert-task :set-step-task :insert-participant :insert-participant :insert-participant] (names os)))
     (is (= 50 (get-in os [0 1 :priority])) "default priority")
     (is (= [["u1" nil] [nil "g1"] [nil "g2"]] (mapv (fn [[_ p]] [(:user-id p) (:group-id p)]) (drop 2 os))))
     (is (= 3 (count (set (map #(:participant-id (second %)) (drop 2 os))))))

@@ -22,6 +22,25 @@
 -- :snip like
 :i:col LIKE :v ESCAPE '\'
 
+-- Case-insensitive and negated forms, for names and descriptions that Camunda compares so.
+-- :snip ieq
+LOWER(:i:col) = LOWER(:v)
+
+-- :snip ineq
+LOWER(:i:col) <> LOWER(:v)
+
+-- :snip ilike
+LOWER(:i:col) LIKE LOWER(:v) ESCAPE '\'
+
+-- :snip inlike
+LOWER(:i:col) NOT LIKE LOWER(:v) ESCAPE '\'
+
+-- :snip nlike
+:i:col NOT LIKE :v ESCAPE '\'
+
+-- :snip nin
+:i:col NOT IN (:v*:vs)
+
 -- :snip in
 :i:col IN (:v*:vs)
 

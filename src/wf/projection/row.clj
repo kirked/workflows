@@ -6,9 +6,9 @@
   context {:run-id :root-id :definition-id :period :stream-kind}, never on current table contents,
   so incremental projection and rebuild agree."
   (:require [charred.api :as c]
+            [clojure.walk :as walk]
             [wf.codec :as codec]
-            [wf.job-definition :as jobdef]
-            [clojure.walk :as walk])
+            [wf.job-definition :as jobdef])
   (:import (java.time Instant LocalDate ZoneOffset)
            (java.util Base64 UUID)))
 
@@ -138,6 +138,7 @@
 (defn- end-step [ctx {:keys [data at]} status task-status task-reason incident-status]
   (let [id (:step-id data)]
     [[:close-step {:step-id id :status status :ended-at at}]
+     [:close-step-task-variables {:step-id id}]
      [:close-scope-variables {:scope-id id}]
      [:close-step-participants {:step-id id :ended-at at}]
      [:close-step-task {:step-id id :status task-status :ended-at at :end-reason task-reason}]
@@ -153,15 +154,19 @@
 
 ;;; variables
 
+(def ^:private no-run {:run-id nil :root-id nil :definition-id nil})
+
 (defmethod project-event :variable/set [ctx {:keys [data at seq] :as e}]
   (let [{:keys [name scope value]} data
         cols (value-columns value)
-        step? (not= scope (:run-id ctx))]
+        step-id (or (:step-id data)
+                    (when (and (:run-id ctx) (not= scope (:run-id ctx))) scope))]
     [[:upsert-variable
-      (merge (step-ctx ctx)
+      (merge no-run
+             (step-ctx ctx)
              (select-keys cols [:type :text-value :num-value :file-id :meta])
              {:variable-id (derived-id "variable" (:stream/id e) scope name seq)
-              :scope-id scope :step-id (when step? scope) :name name :created-at at})]]))
+              :scope-id scope :step-id step-id :task-id (:task-id data) :name name :created-at at})]]))
 
 (defmethod project-event :variable/removed [_ {:keys [data]}]
   [[:remove-variable {:scope-id (:scope data) :name (:name data)}]])
@@ -169,19 +174,24 @@
 ;;; tasks
 
 (defmethod project-event :task/created [ctx {:keys [data at actor seq] :as e}]
-  (let [{:keys [task-id step-id process-step name assignee due priority
-                candidate-users candidate-groups]} data
-        cand (fn [k id] [:insert-candidate (assoc (select-keys ctx [:period])
-                                                  :participant-id (derived-id "candidate" (:stream/id e) seq k id)
-                                                  :task-id task-id
-                                                  :user-id (when (= k :user) id)
-                                                  :group-id (when (= k :group) id)
-                                                  :added-at at :added-by actor)])]
-    (into [[:insert-task (assoc (step-ctx ctx)
-                                :task-id task-id :step-id step-id :process-step process-step
-                                :name name :assignee assignee :priority (or priority 50)
-                                :due-at due :created-at at)]
-           [:set-step-task {:step-id step-id :task-id task-id}]]
+  (let [{:keys [task-id step-id process-step name assignee due priority follow-up description
+                form-key candidate-users candidate-groups]} data
+        cand (fn [k id] [:insert-participant
+                         (assoc (select-keys ctx [:period])
+                                :participant-id (derived-id "candidate" (:stream/id e) seq k id)
+                                :task-id task-id :role "candidate"
+                                :user-id (when (= k :user) id)
+                                :group-id (when (= k :group) id)
+                                :added-at at :added-by actor)])]
+    (into [[:insert-task (merge no-run
+                                (step-ctx ctx)
+                                {:task-id task-id :step-id step-id :process-step process-step
+                                 :client-id (:client-id data) :parent-id (:parent-id data)
+                                 :name name :assignee assignee :owner (:owner data)
+                                 :delegation (:delegation data) :priority (or priority 50)
+                                 :description description :form-key form-key
+                                 :due-at due :follow-up-at follow-up :created-at at})]
+           (when step-id [:set-step-task {:step-id step-id :task-id task-id}])]
           (concat (map #(cand :user %) candidate-users)
                   (map #(cand :group %) candidate-groups)))))
 
@@ -191,6 +201,53 @@
            :assignee assignee :at at :by actor}]
     [(if assignee [:insert-former-assignee-if-changed p] [:insert-former-assignee p])
      [(if (= :delegate action) :set-task-delegate :set-task-assignee) p]]))
+
+(defmethod project-event :task/updated [_ {:keys [data at actor seq] :as e}]
+  (let [{:keys [task-id name description owner delegation priority due follow-up]} data
+        p {:participant-id (derived-id "owner" (:stream/id e) seq) :task-id task-id :name name
+           :description description :owner owner :delegation delegation :priority priority
+           :due-at due :follow-up-at follow-up :at at :by actor}]
+    [[:insert-former-owner p]
+     [:set-task-fields p]
+     (when (contains? data :parent-id)
+       [:set-task-parent {:task-id task-id :parent-id (:parent-id data)}])]))
+
+(defmethod project-event :task/ended [_ {:keys [data at]}]
+  (let [p {:task-id (:task-id data) :status (name (:status data)) :ended-at at}]
+    [[:close-task p]
+     [:close-task-participants p]
+     [:close-scope-variables {:scope-id (:task-id data)}]]))
+
+(defmethod project-event :task/identity-added [ctx {:keys [data at actor seq] :as e}]
+  [[:insert-participant {:period (:period ctx)
+                         :participant-id (derived-id "link" (:stream/id e) seq)
+                         :task-id (:task-id data) :role (:role data) :user-id (:user-id data)
+                         :group-id (:group-id data) :added-at at :added-by actor}]
+   [:touch-task {:task-id (:task-id data) :at at}]])
+
+(defmethod project-event :task/identity-removed [_ {:keys [data at actor]}]
+  [[(if (:user-id data) :remove-user-participant :remove-group-participant)
+    {:task-id (:task-id data) :role (:role data) :user-id (:user-id data)
+     :group-id (:group-id data) :at at :by actor}]
+   [:touch-task {:task-id (:task-id data) :at at}]])
+
+;;; comments and attachments
+
+(defmethod project-event :note/added [ctx {:keys [data at actor]}]
+  [[:insert-note {:period (:period ctx) :note-id (:note-id data) :kind (name (:kind data))
+                  :run-id (:process-instance-id data) :root-id (:root-id ctx)
+                  :task-id (:task-id data) :author actor :name (:name data) :type (:type data)
+                  :text (:text data) :url (:url data) :file-id (:file-id data) :created-at at}]
+   [:touch-task {:task-id (:task-id data) :at at}]])
+
+(defmethod project-event :note/changed [_ {:keys [data at]}]
+  [[:set-note-text {:note-id (:note-id data) :text (:text data) :at at}]
+   [:touch-note-task {:note-id (:note-id data) :at at}]])
+
+;; Camunda marks the task updated by any change to its notes
+(defmethod project-event :note/removed [_ {:keys [data at]}]
+  [[:touch-note-task {:note-id (:note-id data) :at at}]
+   [:delete-note {:note-id (:note-id data)}]])
 
 ;;; jobs, subscriptions, incidents
 
@@ -208,7 +265,7 @@
         d (definition-of ctx e)]
     (cond-> [[:insert-job (assoc d :job-id job-id :step-id step-id
                                  :job-definition-id
-                                 (when-let [v (and process-step (jobdef/variant kind phase))]
+                                 (when-let [v (and process-step (jobdef/variant kind phase (:listener data)))]
                                    (jobdef/id (:definition-id d) process-step v))
                                  :suspended (boolean (:suspended data))
                                  :process-step process-step :kind (job-kinds kind) :topic topic
@@ -216,6 +273,11 @@
                                  :exclusive (boolean exclusive) :due-at due :created-at at)]]
       ;; the event was received; only its async-after continuation is left
       (= :after phase) (conj [:delete-step-subscriptions {:step-id step-id}])
+      ;; an asyncAfter user task is done once completed, though its step is not
+      (= :after phase) (into [[:close-step-task-variables {:step-id step-id}]
+                              [:close-step-participants {:step-id step-id :ended-at at}]
+                              [:close-step-task {:step-id step-id :status "completed" :ended-at at
+                                                 :end-reason nil}]])
       (= :external-task kind)
       (conj [:set-step-type {:step-id step-id :step-type (:activity-type data "serviceTask")}])
       (and (nil? step-id) (:repeat data))
@@ -388,6 +450,16 @@
 
 (defmethod project-event :access-rule/deleted [_ {:keys [stream/id]}]
   [[:delete-rule {:access-rule-id id}]])
+
+(defn- filter-row [{:keys [data stream/id]}]
+  [[:upsert-filter {:filter-id id :resource-type (:resource-type data) :name (:name data)
+                    :owner (:owner data) :query (:query data) :properties (:properties data)}]])
+
+(defmethod project-event :filter/created [_ e] (filter-row e))
+(defmethod project-event :filter/updated [_ e] (filter-row e))
+
+(defmethod project-event :filter/deleted [_ {:keys [stream/id]}]
+  [[:delete-filter {:filter-id id}]])
 
 ;;; deletion
 

@@ -100,7 +100,22 @@ As in Camunda's default `authorizationCheckRevokes: auto`, a global rule that la
 - A failing synchronous expression leaves an incident; Camunda answers 500 and rolls back.
 - Camunda's activity instance tree shows only some of the scopes around the handlers of a nested compensation; those scenarios omit the tree.
 
-Not compared: connectors (Camunda Run lacks them), Java delegate field injection, user task completion and `complete` task listeners (no `/task` API yet), form content, the `exclusive` flag.
+Not compared: connectors (Camunda Run lacks them), Java delegate field injection, form content, the `exclusive` flag.
+
+## Tasks
+
+`task_test.clj` (`task-life.bpmn`) covers the `/task` lifecycle, update, variables, task listeners including `complete` and `timeout`, the errors for finished and suspended tasks, standalone tasks with client ids, subtasks, identity links, comments (task and process instance) and attachments. `CAMUNDA_URL` should have the job executor off, no deployments and no example application (`start --rest`). Left different:
+
+- `executionId` is the step id; Camunda gives a task whose scope has no execution of its own the process instance's.
+- `complete` and `resolve` without a body work; Camunda 7.24 answers 500.
+- `submit-form`, task forms and `form-variables` are deferred with forms.
+- A task variable's `taskId` shows a hashed uuid for a client-chosen id.
+- A process task cannot be made a subtask by `PUT`; `parentTaskId` is ignored for it.
+- A group `owner` identity link is accepted and ignored; a link without a type is a candidate link.
+- Comments and attachments are insert-only events: they survive a projection rebuild, and a comment on a completed task keeps no process instance ids beyond those given.
+- `removalTime` of comments and attachments stays null until history time to live is applied.
+- Attachment content is stored like a file variable (same size limit); `url` attachments have no data.
+- Definition versions keep counting after a cascade delete.
 
 ## Decisions and business rule tasks
 
@@ -113,3 +128,15 @@ Not compared: connectors (Camunda Run lacks them), Java delegate field injection
 - Unknown bindings and expression syntax errors are rejected at deployment.
 - Outside the mapped result variable, a whole number that fits is an `Integer` here (DESIGN 5.4).
 - Date-valued results of a business rule task are date variables; Camunda stores a Java object, which its JSON serialization cannot write.
+
+## Task queries and filters
+
+`task_query_test.clj` (`task-life.bpmn` plus standalone tasks) compares `GET` and `POST` `/task` and `/task/count` (every filter, `orQueries`, variable filters, sorting, paging, return options, error messages) and the `/filter` resource (create, read, update, delete, list, count, singleResult, `itemCount`). It needs `CAMUNDA_URL` (or the distribution) with the job executor off and no leftover tasks; the `All tasks` filter Camunda Run creates is ignored by name. Left different:
+
+- A `GET` variable value is typed here (`n_eq_30` matches the number 30); Camunda compares text.
+- Camunda drops `taskIdIn`, `withCandidateGroups` and similar fields of a saved query on read; they are kept here.
+- Expressions in a saved filter evaluate `currentUser()`, `currentUserGroups()`, `now()` and `dateTime()` with plus and minus only; an expression in an `orQueries` group of an ad hoc query is 400, Camunda answers 500.
+- Camunda orders NULL first when ascending; here it is last. Sorting by `id` on a client id orders by the stored uuid.
+- `taskState` and `lastUpdated` are not compared: Camunda stamps a task on more edits (a local variable) than the event log does.
+- `PUT /filter/{id}` without a `query` is 400; Camunda answers a 500 NullPointerException.
+- Case and tenant filters match nothing; tenants are not supported.

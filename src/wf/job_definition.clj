@@ -13,10 +13,10 @@
    (.getBytes (str "job-definition|" definition-id "|" process-step "|" variant) "UTF-8")))
 
 (defn variant
-  "Of a :job/created kind and phase, or nil for jobs without a definition."
-  [kind phase]
+  "Of a :job/created kind, phase and task listener id, or nil for jobs without a definition."
+  [kind phase listener]
   (case kind
-    :timer "timer"
+    :timer (if listener (str "timer-" listener) "timer")
     :async (str "async-" (name (or phase :before)))
     nil))
 
@@ -47,15 +47,26 @@
           :when on?]
       {:variant v :type "async-continuation" :configuration v})))
 
+(defn- timeouts
+  [{:keys [task-listeners]}]
+  (for [{:keys [event id] definition :timer} task-listeners
+        :when (= "timeout" event)
+        :let [[k x] (some (fn [k] (when-let [x (get definition k)] [k x])) [:duration :date :cycle])]
+        :when k]
+    {:variant (variant :timer nil id) :type "timer-task-listener"
+     :configuration (str (.toUpperCase (name k)) ": " (expr-text x))}))
+
 (defn of-model
   "[{:process-step :variant :type :configuration}] of a parsed process."
   [model]
   (let [{k :model/key :keys [elements]} (mi/expand model)]
     (vec (for [e (sort-by (juxt :loc :id) (vals elements))
-               d (cond->> (async e)
-                   (= :timer (get-in e [:event :kind]))
-                   (cons (timer e (= k (:scope e))
-                                (= :event-sub-process (get-in elements [(:scope e) :type])))))
+               d (concat
+                  (cond->> (async e)
+                    (= :timer (get-in e [:event :kind]))
+                    (cons (timer e (= k (:scope e))
+                                 (= :event-sub-process (get-in elements [(:scope e) :type])))))
+                  (timeouts e))
                :when (:type d)]
            (assoc d :process-step (:id e))))))
 

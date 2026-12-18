@@ -16,7 +16,9 @@
             [wf.service.deploy :as deploy]
             [wf.service.identity :as identity]
             [wf.service.job :as job]
-            [wf.service.signal :as signal])
+            [wf.service.note :as note]
+            [wf.service.signal :as signal]
+            [wf.service.task :as task])
   (:import (java.util Base64 Date UUID)))
 
 ;;; Schemas
@@ -57,11 +59,69 @@
     (request :run/suspend [:run-id :uuid])
     (request :run/activate [:run-id :uuid])
     (request :variables/set
-             [:run-id :uuid]
+             [:run-id {:optional true} :uuid]
              [:scope {:optional true} :uuid]
+             [:task-id {:optional true} :uuid]
              [:local? {:optional true} :boolean]
              [:variables {:optional true} Vars]
              [:remove {:optional true} [:vector :string]])
+    (request :task/claim [:task-id :uuid] [:user-id :string])
+    (request :task/unclaim [:task-id :uuid])
+    (request :task/assign [:task-id :uuid] [:user-id [:maybe :string]])
+    (request :task/delegate [:task-id :uuid] [:user-id :string])
+    (request :task/resolve [:task-id :uuid] [:variables {:optional true} Vars])
+    (request :task/complete [:task-id :uuid] [:variables {:optional true} Vars])
+    (request :task/update
+             [:task-id :uuid]
+             [:name [:maybe :string]]
+             [:description [:maybe :string]]
+             [:assignee [:maybe :string]]
+             [:owner [:maybe :string]]
+             [:delegation [:maybe [:enum "pending" "resolved"]]]
+             [:priority :int]
+             [:due [:maybe inst?]]
+             [:follow-up [:maybe inst?]])
+    (request :task/bpmn-error
+             [:task-id :uuid]
+             [:error-code [:string {:min 1}]]
+             [:error-message {:optional true} [:maybe :string]]
+             [:variables {:optional true} Vars])
+    (request :task/escalate
+             [:task-id :uuid]
+             [:escalation-code [:string {:min 1}]]
+             [:variables {:optional true} Vars])
+    (request :task/create
+             [:id {:optional true} [:string {:min 1}]]
+             [:name {:optional true} [:maybe :string]]
+             [:description {:optional true} [:maybe :string]]
+             [:assignee {:optional true} [:maybe :string]]
+             [:owner {:optional true} [:maybe :string]]
+             [:priority {:optional true} :int]
+             [:due {:optional true} [:maybe inst?]]
+             [:follow-up {:optional true} [:maybe inst?]]
+             [:parent-id {:optional true} :uuid])
+    (request :task/delete [:task-id :uuid])
+    (request :task/add-identity
+             [:task-id :uuid]
+             [:user-id {:optional true} [:string {:min 1}]]
+             [:group-id {:optional true} [:string {:min 1}]]
+             [:role {:optional true} [:string {:min 1}]])
+    (request :task/remove-identity
+             [:task-id :uuid]
+             [:user-id {:optional true} [:string {:min 1}]]
+             [:group-id {:optional true} [:string {:min 1}]]
+             [:role [:string {:min 1}]])
+    (request :note/add
+             [:task-id :uuid]
+             [:kind [:enum :comment :attachment]]
+             [:text {:optional true} [:maybe :string]]
+             [:name {:optional true} :string]
+             [:type {:optional true} :string]
+             [:url {:optional true} :string]
+             [:content {:optional true} [:fn {:error/message "base64 content"} bytes?]]
+             [:mime {:optional true} :string])
+    (request :note/change [:note-id :uuid] [:text :string])
+    (request :note/delete [:note-id :uuid])
     (request :message/correlate
              [:name :string]
              [:business-key {:optional true} :string]
@@ -184,6 +244,8 @@
 
 (def ^:private coercions
   {:command kw-in
+   :task-id uuid-in :parent-id uuid-in :note-id uuid-in :kind kw-in :content decode64
+   :follow-up #(if (string? %) (or (coerce/->instant %) %) %)
    :run-id uuid-in :step-id uuid-in :scope uuid-in :deployment-id uuid-in
    :definition #(if (map? %)
                   (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in)))
@@ -264,12 +326,87 @@
 (defmethod perform :run/activate [svc {:keys [run-id]} actor]
   (engine! svc run-id {:type :run/activate} actor))
 
-(defmethod perform :variables/set [svc {:keys [run-id scope local? variables] rm :remove} actor]
-  (engine! svc run-id (cond-> {:type :variables/set :variables (or variables {})}
-                        scope (assoc :scope scope)
-                        local? (assoc :local? true)
-                        (seq rm) (assoc :remove rm))
-           actor))
+(defn- task! [{:keys [tasks]} task-id c actor]
+  (when-not (schema/valid? (assoc c :task-id task-id))
+    (fmt/fail 400 :command/invalid "Invalid command" (schema/explain (assoc c :task-id task-id))))
+  (let [r (task/execute! tasks task-id c actor)]
+    (cond-> {:op-id (:op-id r)}
+      (:run-id r) (assoc :run {:run-id (:run-id r) :status (:run/status (:state r))}))))
+
+(defmethod perform :variables/set [svc {:keys [run-id scope task-id local? variables] rm :remove} actor]
+  (let [c (cond-> {:type :variables/set :variables (or variables {})}
+            scope (assoc :scope scope)
+            local? (assoc :local? true)
+            (seq rm) (assoc :remove rm))]
+    (cond
+      task-id (task! svc task-id c actor)
+      run-id (engine! svc run-id c actor)
+      :else (fmt/fail 400 :command/invalid "A :run-id or :task-id is needed"))))
+
+;; the engine command has the request's fields; unclaim is a claim by nobody
+(defn- task-command [svc {:keys [command task-id] :as c} actor]
+  (let [c (-> c (dissoc :command :task-id) (assoc :type command))
+        c (if (= :task/unclaim command) {:type :task/claim :user-id nil} c)]
+    (task! svc task-id c actor)))
+
+(doseq [t [:task/claim :task/unclaim :task/assign :task/delegate :task/resolve :task/complete
+           :task/update :task/bpmn-error :task/escalate]]
+  (.addMethod ^clojure.lang.MultiFn perform t task-command))
+
+(defmethod perform :task/create [{:keys [tasks]} c actor]
+  (let [t (task/create! tasks (-> (dissoc c :command :parent-id)
+                                  (assoc :parent-id (some-> (:parent-id c) id/uuid->text)
+                                         :due (coerce/->instant (:due c))
+                                         :follow-up (coerce/->instant (:follow-up c))))
+                        actor)]
+    {:op-id (:op-id t) :task-id (:task-id t)}))
+
+(defmethod perform :task/delete [{:keys [tasks]} {:keys [task-id]} actor]
+  (select-keys (task/delete! tasks task-id actor) [:op-id]))
+
+(defn- link [op {:keys [user-id group-id role] :as c}]
+  (let [role (or role "candidate")]
+    (when (or (= (some? user-id) (some? group-id))
+              (and group-id (#{"assignee" "owner"} role)))
+      (fmt/fail 400 :command/invalid "One :user-id or :group-id is needed; assignee and owner are users"))
+    (cond-> {:command :task/link :task-id (:task-id c) :op op :role role}
+      user-id (assoc :user-id user-id)
+      group-id (assoc :group-id group-id))))
+
+(defmethod perform :task/add-identity [svc c actor] (task-command svc (link :add c) actor))
+(defmethod perform :task/remove-identity [svc c actor] (task-command svc (link :remove c) actor))
+
+(defmethod perform :note/add [{:keys [tasks]} {:keys [task-id kind text content url] :as c} actor]
+  (when-not (task/find-any tasks task-id)
+    (throw (task/not-found (id/uuid->text task-id))))
+  (when (if (= :comment kind) (nil? text) (not (or content url)))
+    (fmt/fail 400 :command/invalid "A comment needs :text; an attachment :content or :url"))
+  {:note-id (if (= :comment kind)
+              (note/add-comment! tasks task-id {:message text} actor)
+              (note/add-attachment! tasks task-id (assoc (select-keys c [:name :type :url :content :mime])
+                                                         :description text :filename (:name c))
+                                    actor))})
+
+(defn- note!
+  "The note, when the caller may change it: as in Camunda, attachments ask nothing."
+  [tasks note-id]
+  (let [n (or (note/note tasks note-id)
+              (fmt/fail 404 :note/not-found (str "No such note: " note-id)))]
+    (when (= "comment" (:kind n))
+      (let [t (task/find-any tasks (:task-id n))]
+        (authz/check! :task/claim {:task-id (:id t) :definition-key (:definition-key t)})))
+    n))
+
+(defmethod perform :note/change [{:keys [tasks]} {:keys [note-id text]} actor]
+  (let [n (note! tasks note-id)]
+    (when-not (= "comment" (:kind n))
+      (fmt/fail 409 :note/not-a-comment "Only a comment has text to change"))
+    (note/change-comment! tasks n text actor)
+    {}))
+
+(defmethod perform :note/delete [{:keys [tasks]} {:keys [note-id]} actor]
+  (note/remove! tasks [(note! tasks note-id)] actor)
+  {})
 
 (defmethod perform :message/correlate [{:keys [correlate]} {:keys [run-id] :as c} _]
   {:results (mapv result (:results (correlate/correlate!
@@ -383,6 +520,7 @@
   (done (access/delete-rule! identity (:access-rule-id c) actor)))
 
 (defn execute!
-  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity :jobs services."
+  "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity :jobs :tasks
+  services."
   [svc c actor]
   (perform svc c actor))
