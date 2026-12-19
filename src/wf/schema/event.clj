@@ -9,7 +9,8 @@
   -suspension-set -deleted (on :batch streams; a batch's jobs use :job/failed and :job/updated)
   :subscription/opened :incident/raised
   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
-  :run/migrated :run/imported :run/import-activated :run/import-withdrawn :run/ended :operation/annotated
+  :run/migrated :run/imported :history/imported :run/import-activated :run/import-withdrawn :run/ended
+  :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :period/archived
   :period/export-rewritten :period/dropped :period/restored :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
@@ -172,6 +173,8 @@
                ;; of a task-local variable, whose :scope is the task
                [:task-id {:optional true} Id]
                [:step-id {:optional true} Id]
+               ;; kept from the source of an imported history (D11.5); otherwise derived
+               [:variable-id {:optional true} Id]
                [:value v/Value]
                [:replaces {:optional true} [:maybe SeqNo]]
                language)}
@@ -383,6 +386,15 @@
                [:source-id :string]
                [:history-stream-id {:optional true} Id])}
    ;; ends the hold of :run/imported; the run then takes commands and its jobs run
+   ;; first event of a :run-history stream (D11.5): whose history it holds and the context its
+   ;; run, step, task, variable and incident events are projected in
+   :history/imported
+   {:version 1
+    :data (obj [:source :string]
+               [:source-id :string]
+               [:run-id Id]
+               [:root-id Id]
+               [:definition-id Id])}
    :run/import-activated
    {:version 1
     :data (obj [:source :string])}

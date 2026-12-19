@@ -19,7 +19,8 @@
   events whose data was erased.
 
   Never projected: password hashes, lockout counters, job locks (lock_owner, lock_until)."
-  (:require [next.jdbc :as jdbc]
+  (:require [clojure.string :as str]
+            [next.jdbc :as jdbc]
             [wf.codec :as codec]
             [wf.engine.evolve :as evolve]
             [wf.projection.row :as row]
@@ -101,6 +102,19 @@
 (def ^:private closes-incidents
   #{:incident/resolved :step/completed :step/cancelled :run/ended})
 
+(defn- history-contexts
+  "{stream-id ctx} for the imported-history streams in `events`: the context comes from the
+  stream's :history/imported header, so its run, step and task events project as a run's do."
+  [events]
+  (into {}
+        (keep (fn [[sid evs]]
+                (when-let [h (first (filter #(= :history/imported (:type %)) evs))]
+                  [sid {:run-id (get-in h [:data :run-id]) :root-id (get-in h [:data :root-id])
+                        :definition-id (get-in h [:data :definition-id])
+                        :period (or (:period h) (row/month-start (:at h)))
+                        :stream-kind :run-history}])))
+        (group-by :stream/id (filter #(= :run-history (:stream/kind %)) events))))
+
 (defn project!
   "Applies stored events to the derived tables within transaction `tx`.
   args: :run-id the run whose stream the run events belong to (nil when none); :root-id;
@@ -113,12 +127,14 @@
         run-evs (filterv #(and run-id (= run-id (:stream/id %))) events)
         run-ctx0 (when (seq run-evs) (run-ctx stmts tx run-id root-id run-evs))
         ended? (boolean (some #(= :run/ended (:type %)) run-evs))
-        ctx (volatile! run-ctx0)]
+        ctx (volatile! run-ctx0)
+        history (history-contexts events)]
     (doseq [e events]
       (let [run? (and run-ctx0 (= run-id (:stream/id e)))
-            c (if run? @ctx (other-ctx e))]
+            h (history (:stream/id e))
+            c (cond run? @ctx h h :else (other-ctx e))]
         (psql/exec! stmts tx (row/project-event c e))
-        (propagate-incidents! stmts tx e)
+        (when-not h (propagate-incidents! stmts tx e)) ; the source has the callers' incidents
         (when run? (vreset! ctx (row/next-ctx c e)))))
     (when-let [e (last (filter #(closes-incidents (:type %)) run-evs))]
       (psql/call-stmt stmts tx :close-caller-incidents {:root-id (:root-id run-ctx0) :ended-at (:at e)}))
@@ -169,13 +185,36 @@
                             :password-hash (:password_hash r) :failed-logins (:failed_logins r)
                             :locked-until (:locked_until r)}]])))
 
+(defn- delete-history-rows!
+  "The rows an imported-history stream made, by id: its run, if it holds the run itself, shares
+  its id with live rows of the run, and steps and tasks of a live run do too."
+  [tx evs]
+  (let [ids (fn [t k] (into [] (comp (filter #(= t (:type %))) (map #(get-in % [:data k]))) evs))
+        del (fn [table col xs]
+              (doseq [chunk (partition-all 500 xs)]
+                (jdbc/execute! tx (into [(str "DELETE FROM " table " WHERE " col " IN ("
+                                              (str/join "," (repeat (count chunk) "?")) ")")]
+                                        chunk))))
+        header (first (filter #(= :history/imported (:type %)) evs))]
+    (del "wf.variables" "variable_id"
+         (for [e evs :when (= :variable/set (:type e))]
+           (or (get-in e [:data :variable-id])
+               (row/derived-id "variable" (:stream/id e) (get-in e [:data :scope])
+                               (get-in e [:data :name]) (:seq e)))))
+    (del "wf.incidents" "incident_id" (ids :incident/raised :incident-id))
+    (del "wf.tasks" "task_id" (ids :task/created :task-id))
+    (del "wf.steps" "step_id" (ids :step/started :step-id))
+    (when (some #(= :run/started (:type %)) evs)
+      (del "wf.runs" "run_id" [(get-in header [:data :run-id])]))))
+
 (defn- replay-stream! [stmts tx {:keys [stream_kind stream_id]} dels relink?]
-  (psql/delete-stream-rows! stmts tx stream_id)
+  (when-not (= "run-history" stream_kind) (psql/delete-stream-rows! stmts tx stream_id))
   (let [ds (get dels stream_id)]
     (if (some (comp empty? :seqs) ds)
       0
       (let [run? (= "run" stream_kind)
             evs (stream-events stmts tx stream_id)
+            _ (when (= "run-history" stream_kind) (delete-history-rows! tx evs))
             n (project! tx {:run-id (when run? stream_id) :events evs
                             :state-after (when run? (reduce evolve/evolve nil evs))})]
         (doseq [d ds :when (not= stream_id (:in d))] ; same-stream ones ran in place

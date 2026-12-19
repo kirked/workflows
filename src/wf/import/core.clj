@@ -12,6 +12,7 @@
             [wf.bpmn.parse :as bpmn]
             [wf.import.definitions :as definitions]
             [wf.import.dry :as dry]
+            [wf.import.history :as history]
             [wf.import.identity :as identity]
             [wf.import.ids :as ids]
             [wf.import.items :as items]
@@ -36,11 +37,13 @@
   (items/put! svc (:ds svc) :import "camunda7" {:status status :data data :now (Instant/now)}))
 
 (defn status
-  "Progress for GET /api/status/import: the import record and item counts per kind and status."
+  "Progress for GET /api/status/import: the import record, the background history and item counts
+  per kind and status."
   [{:keys [ds kind]}]
   (let [svc {:ds ds :kind kind}
         main (items/get-item svc ds :import "camunda7")]
     {:import (when main {:status (:status main) :updated-at (:updated-at main) :data (:data main)})
+     :history (history/progress {:ds ds :kind kind})
      :items (items/counts svc ds)}))
 
 ;;; Preconditions
@@ -220,8 +223,8 @@
 ;;; Whole import
 
 (defn import-scope!
-  "scope :definitions, :running or :full. :full also queues the background history, which is not
-  built yet: it is reported as pending. Returns a report."
+  "scope :definitions, :running or :full. :full also queues the background history, which
+  wf.import.history runs after activation. Returns a report."
   [{:keys [source] :as cfg} scope]
   (put-import! (:items (services cfg)) :running {:scope scope})
   (when (#{:running :full} scope)
@@ -235,6 +238,6 @@
         report (cond-> {:scope scope :definitions d}
                  r (assoc :running r)
                  (= :full scope) (assoc :history {:status :pending
-                                                  :reason "background history is not implemented yet"}))]
+                                                  :reason "runs after activation (wf.import.history)"}))]
     (put-import! (:items (services cfg)) :done (select-keys report [:scope]))
     report))

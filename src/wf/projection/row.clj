@@ -101,7 +101,7 @@
 ;;; run
 
 (defmethod project-event :run/started [ctx {:keys [data at actor seq] :as e}]
-  (let [run-id (:stream/id e)]
+  (let [run-id (or (:run-id ctx) (:stream/id e))] ; an imported history stream is not the run's
     (cond-> [[:insert-run {:run-id run-id :period (:period ctx) :root-id (:root-id data)
                            :parent-id (get-in data [:parent :run-id])
                            :definition-id (:definition-id data)
@@ -200,7 +200,7 @@
       (merge no-run
              (step-ctx ctx)
              (select-keys cols [:type :text-value :num-value :file-id :meta])
-             {:variable-id (derived-id "variable" (:stream/id e) scope name seq)
+             {:variable-id (or (:variable-id data) (derived-id "variable" (:stream/id e) scope name seq))
               :scope-id scope :step-id step-id :task-id (:task-id data) :name name :created-at at})]]))
 
 (defmethod project-event :variable/removed [_ {:keys [data]}]

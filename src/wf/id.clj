@@ -68,6 +68,11 @@
   ^UUID [^UUID stream-id]
   (UUID/nameUUIDFromBytes (.getBytes (str "wf-tombstone:" stream-id) StandardCharsets/UTF_8)))
 
+(defn history-stream-id
+  "Id of the stream holding the imported history of a run (DESIGN 11.5): derived from the run's."
+  ^UUID [^UUID run-id]
+  (UUID/nameUUIDFromBytes (.getBytes (str "wf-import:history|" run-id) StandardCharsets/UTF_8)))
+
 (defn period-id
   "Id of the archive stream of a period (`yyyy-mm`): derived, so it can be found without a lookup."
   ^UUID [^String period]

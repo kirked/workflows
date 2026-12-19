@@ -500,7 +500,7 @@ The cost falls on history queries: one that does not say which month it wants ha
 - **One event per variable value.** `:variable/set` holds exactly one value. Other events refer to it by sequence number and never copy it, so one variable can be erased without touching anything else. Decision inputs and outputs are held only in `:decision/evaluated`.
 - **`event_id`** uses a plain sequence because PostgreSQL 16 does not support identity columns on partitioned tables.
 
-Event types include `:run/started`, `:step/started`, `:step/completed`, `:step/cancelled`, `:flow/taken`, `:variable/set`, `:variable/removed`, `:task/created`, `:task/assigned`, `:job/created`, `:job/failed`, `:job/completed`, `:subscription/opened`, `:incident/raised`, `:incident/resolved`, `:decision/evaluated`, `:run/modified`, `:run/migrated`, `:run/imported`, `:run/import-withdrawn`, `:run/ended`, `:operation/annotated`, `:history/removal-time-set`, `:history/deleted`, `:stream/purged`, `:definition/subscribed` and `:definition/unsubscribed`.
+Event types include `:run/started`, `:step/started`, `:step/completed`, `:step/cancelled`, `:flow/taken`, `:variable/set`, `:variable/removed`, `:task/created`, `:task/assigned`, `:job/created`, `:job/failed`, `:job/completed`, `:subscription/opened`, `:incident/raised`, `:incident/resolved`, `:decision/evaluated`, `:run/modified`, `:run/migrated`, `:run/imported`, `:history/imported`, `:run/import-withdrawn`, `:run/ended`, `:operation/annotated`, `:history/removal-time-set`, `:history/deleted`, `:stream/purged`, `:definition/subscribed` and `:definition/unsubscribed`.
 
 ### 6.4 What has no table
 
@@ -977,18 +977,21 @@ The operator chooses what to bring over, in order of priority:
 ```clojure
 {:history
  [{:state :running}                                      ; earlier steps of live runs
-  {:definitions ["invoice"] :ended-after "2024-01-01"}
-  {:definitions :all        :ended-after "2025-07-01"}]
+  {:definitions ["invoice"] :from "2024-01-01"}
+  {:from "2025-07-01"}]
  :rate {:rows-per-second 5000
         :pause-when {:command-p99-ms 100}}}
 ```
 
+An entry selects finished root runs by definition key and by start time (`:from` inclusive, `:to` exclusive; a date or an instant); `:state :running` selects the runs imported live.
+
 - **No conflict with live work.** Anything open at cutover belongs to the new engine; the background task imports only what had already finished in Camunda. The two sets never overlap, even if a run ends in the new engine before its earlier history arrives.
-- **Separate streams.** Imported history goes into its own event stream per run, with original timestamps and actors in `at` and `actor`. Live hash chains are not touched.
-- **Closed rows only.** It writes only events and closed rows, in the partitions for the months when the runs started. Execution never reads it, so order and speed do not affect open runs.
-- **Deletions are respected.** Removal times are carried over from Camunda. If a run's history is deleted here before its earlier history arrives, the importer skips it, and reruns do not bring it back.
-- **Throttled.** It runs as its own process with its own small connection pool, limited by rate and pausing when live latency rises.
-- **Controllable.** It can be paused, resumed, reprioritised and extended with further selections. Each root run is one transaction.
+- **Separate streams.** Imported history goes into its own event stream per run (kind `run-history`, id derived from the run id), with original timestamps and actors in `at` and `actor` and the import time in `recorded_at`. It opens with `:history/imported`, which gives the projection its context, then holds `:run/started`, steps, tasks, variables, incidents, `:run/ended` and the removal time, reusing the live event types. Live hash chains are not touched. Seals and `verify` treat the streams like any other (D6.5).
+- **Closed rows only.** It writes only events and closed rows, in the partitions for the months when the runs started (created first). Execution never reads it, so order and speed do not affect open runs. A run imported live (`:state :running`) gets a stream of only the steps and tasks that had ended by its warm copy, with the live run's id; steps it has already are left out.
+- **Deletions are respected.** Removal times are carried over from Camunda as absolute times. If a run's history is deleted or purged here, the importer skips it, and reruns do not bring it back; deleting a run's history also deletes its imported stream. The deletion that withdrawing a live copy makes does not count: a run that ended in Camunda after the warm copy gets its history.
+- **Throttled.** It runs as its own process with its own small connection pool, limited by rate and pausing while a latency probe is above the limit. The probe is the p99 of a few cheap round-trips to the database, because the service does not measure its commands' latency in process.
+- **Controllable.** It can be paused, resumed and run again with further selections; roots already imported are not redone. Each root run, with its called runs, is one transaction. Events are loaded with `COPY` on PostgreSQL and with inserts on H2; derived rows are written by the projection in the same transaction.
+- **Not imported.** Job logs, external task logs, variable updates and details, the user operation log, identity link logs, candidate groups of past tasks and standalone tasks. Variables are their last value; deleted variables are left out. History of a tree is found by `ROOT_PROC_INST_ID_`.
 
 Finished runs can also be imported before cutover, since they no longer change. Until the task completes, history queries return only what has arrived; `GET /api/status/import` reports progress per selection. The Camunda database must be kept, unchanged, until the operator signs off the result.
 

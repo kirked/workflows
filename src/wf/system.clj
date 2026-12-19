@@ -261,22 +261,22 @@
   (if-let [opts (verify-opts args)]
     (if (:export opts)
       (verify-export opts)
-    (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
-        (try
-          (let [c (:audit/seals cfg)
-                deps (seal-deps (or c {:anchor {:kind :memory}}) false)
-                r ((resolve-fn 'wf.audit.verify/verify "verify") deps (dissoc opts :json?))
-                errors (filter #(= :error (:severity %)) (:findings r))]
-            (if (:json? opts)
-              (println ((resolve-fn 'charred.api/write-json-str "json")
-                        (update r :findings (fn [fs] (mapv #(update-vals % str) fs)))))
-              (do (println (str (if (:ok r) "OK" "FAILED") ": " (:seals r) " seals, " (:streams r) " streams, "
-                                (:events r) " events checked, " (:unsealed-events r) " not yet sealed"))
-                  (doseq [f (:findings r)]
-                    (println (str "  " (name (:severity f)) " " (name (:type f)) " "
-                                  (pr-str (update-vals (dissoc f :type :severity) str)))))))
-            (if (seq errors) 1 0))
-          (finally (mount/stop)))))
+      (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+          (try
+            (let [c (:audit/seals cfg)
+                  deps (seal-deps (or c {:anchor {:kind :memory}}) false)
+                  r ((resolve-fn 'wf.audit.verify/verify "verify") deps (dissoc opts :json?))
+                  errors (filter #(= :error (:severity %)) (:findings r))]
+              (if (:json? opts)
+                (println ((resolve-fn 'charred.api/write-json-str "json")
+                          (update r :findings (fn [fs] (mapv #(update-vals % str) fs)))))
+                (do (println (str (if (:ok r) "OK" "FAILED") ": " (:seals r) " seals, " (:streams r) " streams, "
+                                  (:events r) " events checked, " (:unsealed-events r) " not yet sealed"))
+                    (doseq [f (:findings r)]
+                      (println (str "  " (name (:severity f)) " " (name (:type f)) " "
+                                    (pr-str (update-vals (dissoc f :type :severity) str)))))))
+              (if (seq errors) 1 0))
+            (finally (mount/stop)))))
     (do (println "usage: wf verify [--stream <uuid>] [--period <yyyy-mm>] [--from-seal <n>] [--no-anchor] [--json]\n       wf verify --export <yyyy-mm> [--json]")
         64)))
 
@@ -315,7 +315,7 @@
             (let [svc ((resolve-fn 'wf.service.history/service "history service")
                        {:ds datasource :kind (:db/kind cfg)})
                   n ((resolve-fn 'wf.service.history/redact! "history service") svc target
-                                                                                  {:mode mode :reason reason :actor (option args "--actor")})]
+                                                                                {:mode mode :reason reason :actor (option args "--actor")})]
               (println (str "redacted; " n " deletion events appended; run `clean` to carry them out"))
               0)
             (finally (mount/stop))))
@@ -355,14 +355,17 @@
   (str "usage: wf import --source-url <jdbc-url> [--source-user <u>] [--source-password-file <path>]\n"
        "                 [--schema <s>] [--prefix <p>] [--zone <tz>]\n"
        "                 (--scope definitions|running|full | --dry-run | --delta | --acknowledge <who>\n"
-       "                  | --activate | --verify | --status)\n"
-       "The source password defaults to WF_IMPORT_SOURCE_PASSWORD."))
+       "                  | --activate | --verify | --status | --history | --pause | --resume)\n"
+       "                 [--history-file <selection.edn>]\n"
+       "The source password defaults to WF_IMPORT_SOURCE_PASSWORD. --history-file names the history to\n"
+       "import in the background (DESIGN 11.5): with --scope full it is stored and --activate then\n"
+       "runs it; --history runs or resumes it; --pause and --resume flip the switch any run obeys."))
 
 (defn- import-opts [args]
   (let [valued {"--source-url" :jdbc-url "--source-user" :user "--schema" :schema "--prefix" :prefix
-                "--zone" :zone "--acknowledge" :acknowledge}
+                "--zone" :zone "--acknowledge" :acknowledge "--history-file" :history-file}
         flags {"--dry-run" :dry-run "--delta" :delta "--activate" :activate "--verify" :verify
-               "--status" :status}]
+               "--status" :status "--history" :history "--pause" :pause "--resume" :resume}]
     (loop [[a v & more :as as] args, opts {}]
       (cond
         (empty? as) opts
@@ -372,9 +375,17 @@
         (flags a) (recur (rest as) (assoc opts (flags a) true))
         :else nil))))
 
-(defn- import-action [{:keys [scope dry-run delta acknowledge activate verify status]}]
+(defn- import-action [{:keys [scope dry-run delta acknowledge activate verify status history pause resume]}]
   (cond scope :scope dry-run :dry-run delta :delta acknowledge :acknowledge activate :activate
-        verify :verify status :status))
+        verify :verify status :status history :history pause :pause resume :resume))
+
+(defn- import-history
+  "The selection of --history-file, else the stored one; nil if there is none."
+  [opts c]
+  (let [parse (resolve-fn 'wf.import.history/parse-selection "importer")]
+    (if-let [f (:history-file opts)]
+      (parse (slurp f))
+      (some-> ((resolve-fn 'wf.import.history/selection "importer") c) :selection parse))))
 
 (defn- import-cmd
   "Import from a Camunda 7 database (DESIGN 11). The source is only read."
@@ -392,16 +403,36 @@
         (try
           (let [c {:ds datasource :kind (:db/kind cfg) :source source}
                 pp (resolve-fn 'clojure.pprint/pprint "pprint")
+                hist (fn [n] (resolve-fn (symbol "wf.import.history" n) "importer"))
+                run-history (fn [] (if-let [sel (import-history opts c)]
+                                     ((hist "run!") c sel)
+                                     (throw (ex-info "no history selection: pass --history-file"
+                                                     {:type :import/selection}))))
                 result (case action
-                         :scope ((core "import-scope!") c (:scope opts))
+                         :scope (let [sel (when (and (= :full (:scope opts)) (:history-file opts))
+                                            (import-history opts c))
+                                      r ((core "import-scope!") c (:scope opts))]
+                                  (when sel ((hist "plan!") c sel))
+                                  r)
                          :dry-run ((core "dry-run") c)
                          :delta ((core "delta!") c)
                          :acknowledge ((core "acknowledge!") c (:acknowledge opts))
-                         :activate {:activated ((core "activate!") c)}
+                         :activate (let [n ((core "activate!") c)
+                                         full? (= "full" (get-in ((core "status") c) [:import :data :scope]))
+                                         sel (when (or full? (:history-file opts)) (import-history opts c))]
+                                     (cond-> {:activated n}
+                                       sel (assoc :history ((hist "run!") c sel))))
+                         :history (run-history)
+                         :pause ((hist "pause!") c)
+                         :resume (do ((hist "resume!") c) (run-history))
                          :verify ((core "verify") c)
                          :status ((core "status") c))]
             (pp result)
             (if (and (= :verify action) (not (:ok? result))) 1 0))
+          (catch clojure.lang.ExceptionInfo e
+            (if (= :import/selection (:type (ex-data e)))
+              (do (println (ex-message e)) 64)
+              (throw e)))
           (finally ((resolve-fn 'wf.import.source/close "importer source") source)
                    (mount/stop)))))))
 

@@ -26,6 +26,6 @@
                                      StandardCharsets/UTF_8)))
 
 (defn history-stream-id
-  "Stream of the history of an imported run (DESIGN 11.4); not the run's own stream."
+  "Stream of the history of an imported run (DESIGN 11.5); not the run's own stream."
   ^UUID [^UUID run-id]
-  (derived "history" run-id))
+  (id/history-stream-id run-id))

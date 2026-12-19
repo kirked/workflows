@@ -115,7 +115,7 @@ Insert only. Rows are ordered and hash-chained within a stream (D6.3, D6.5).
 | --- | --- | --- | --- |
 | `period` | date | | Partition month of the stream; not hashed |
 | `event_id` | bigint | | Global sequence; tells the sealer what is new; not hashed |
-| `stream_kind` | text | | `run`, `imported`, `task`, `decision`, `deployment`, `definition`, `batch`, `identity`, `access-rule`, `filter`, `tombstone`, `archive` |
+| `stream_kind` | text | | `run`, `run-history`, `task`, `decision`, `deployment`, `definition`, `batch`, `identity`, `access-rule`, `filter`, `tombstone`, `archive` |
 | `stream_id` | uuid | | What the stream is about |
 | `seq` | integer | | Position in the stream, from 1 without gaps |
 | `root_id` | uuid | yes | Root run |
@@ -611,7 +611,7 @@ Can be dropped once the import is signed off.
 
 | Column | Type | Null | Meaning |
 | --- | --- | --- | --- |
-| `kind` | text | | `import`, `selection`, `definition`, `run`, `user`, `group`, `membership`, `authorization`, `filter`, `history` and so on |
+| `kind` | text | | `import`, `definition`, `run`, `user`, `group`, `membership`, `authorization`, `filter`, `history` (one per root run of imported history; `running:<id>` for a live run) and `history-control` (`selection`, with its progress; `control`, the pause switch) |
 | `source_id` | text | | Id in Camunda; a name for imports and selections |
 | `status` | text | | `pending`, `done`, `skipped`, `failed`, `withdrawn` |
 | `fingerprint` | bytea | yes | Hash of the source rows; shows what changed since the warm copy |
@@ -714,6 +714,9 @@ Every command also inserts into `events`, updates `runs.seq` and `runs.state` if
 | Time to live | `runs.removal_at`, `decisions.removal_at`, `batches.removal_at` | As for a deletion |
 
 Statements for deletion, cleanup and the cleanable reports are in `sql/common/history.sql`. A root run that ends with a definition time to live gets a `history/removal-time-set` event (end plus days); its projection sets `removal_at` on the whole tree, and a called run inserted later copies its root's. A standalone decision evaluation carries `removal-time` in its event. A time to live change affects only runs ending later. `due-roots` pages by `(removal_at, run_id)`, skips trees with an open run, and cleanup appends a `history/deleted` per run stream of a tree in one transaction. A single historic variable deletion names every `variable/set` and `variable/removed` seq of that variable, so the event-based logs drop them.
+
+Imported history (D11.5) is a `run-history` stream per run, in the month the root run started: `history/imported` first, then the live event types at their original times, loaded with COPY on PostgreSQL. Its rows have the run's own ids (variables keep the Camunda id), so a rebuild of one such stream deletes the rows its events name, not every row of the run. Deleting a run's history appends `history/deleted` to its own stream and, when it exists, to the `run-history` stream; `import-history-deleted` (sql/common/import.sql) tells the importer not to bring it back.
+
 | Archive | All partitions of one month, `seals` | Detaches the partitions; the export directory is written; `archive` stream events |
 | Import, live | Camunda; `import_items` | Open rows in all work and waiting tables, `files`, `import_items` |
 | Import, history | Camunda; `import_items` | `events`, `files` and closed rows; never open rows |

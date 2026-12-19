@@ -13,6 +13,7 @@
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.history.ttl :as ttl]
+            [wf.id :as id]
             [wf.query.coerce :as coerce]
             [wf.schema.event :as ev]
             [wf.service.definition :as definition]
@@ -50,6 +51,17 @@
                                         ;; one event of a stream cannot be purged without breaking its chain
                                         :mode (removal/event-mode history-mode seqs)}
                                  reason (assoc :reason reason))))
+
+(defn- run-deletions
+  "The deletions [[stream decided] ...] of a run's history: on its own stream and, when its
+  history was imported (D11.5), on that stream too, so that rebuild and erasure cover it."
+  [svc run-id period root-id reason]
+  (let [hid (id/history-stream-id run-id)]
+    (cond-> [[{:kind :run :id run-id :period period :root-id root-id}
+              (deleted-event svc run-id [] reason)]]
+      (q svc (:ds svc) :history-stream {:period period :stream-id hid})
+      (conj [{:kind :run-history :id hid :period period :root-id root-id}
+             (deleted-event svc hid [] reason)]))))
 
 (defn- project-by-run!
   "Projects events as the run commands do, a run's events together, so that `runs.seq` follows."
@@ -111,8 +123,7 @@
     (authz/check! :history/delete {:definition-key (:model_key row)})
     (when (:open row) (throw (not-found :run run-id)))
     (delete-in! svc actor
-                [[{:kind :run :id run-id :period (events/->date (:period row)) :root-id (:root_id row)}
-                  (deleted-event svc run-id [] reason)]])))
+                (run-deletions svc run-id (events/->date (:period row)) (:root_id row) reason))))
 
 ;;; Variables
 
@@ -273,9 +284,10 @@
   (authz/internal
    (delete-in! (assoc svc :history-mode mode) nil
                (concat
-                (for [r runs]
-                  [{:kind :run :id (:run_id r) :period (events/->date (:period r)) :root-id (:root_id r)}
-                   (deleted-event (assoc svc :history-mode mode) (:run_id r) [] "time to live")])
+                (mapcat (fn [r]
+                          (run-deletions (assoc svc :history-mode mode) (:run_id r)
+                                         (events/->date (:period r)) (:root_id r) "time to live"))
+                        runs)
                 (for [d decisions]
                   [{:kind :decision :id (:stream_id d) :period (events/->date (:period d))}
                    (deleted-event (assoc svc :history-mode mode) (:stream_id d) [(:seq d)] "time to live")])))))

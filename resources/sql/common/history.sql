@@ -82,3 +82,7 @@ SELECT d.definition_id, d.model_key, d.name, d.version, d.time_to_live,
 FROM wf.definitions d
 WHERE d.kind = 'decision' AND NOT d.hidden
 ORDER BY d.model_key, d.version
+
+-- :name history-stream :? :1
+-- The imported history of a run (DESIGN 11.5), if it has one.
+SELECT stream_id FROM wf.events WHERE period = :period AND stream_id = :stream-id AND seq = 1

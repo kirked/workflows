@@ -272,7 +272,7 @@ Bulk deletion and the `set-removal-time` operations are batches, so they follow 
 
 ### Phase 11: Camunda 7 import
 
-Items 1-6 are built (`wf.import.*`, the `import` subcommand, `GET /api/status/import`); the `^:docker` test `wf.import.import-test` runs Camunda 7.24 from `camunda/dist` in a JDK 21 container on a PostgreSQL container, leaves one run at each wait state, imports into H2 and PostgreSQL, finishes the run in both engines and compares variables and started steps. Items 7 and 8 are not built.
+All items are built (`wf.import.*`, the `import` subcommand, `GET /api/status/import`, `docs/IMPORT-RUNBOOK.md`). The `^:docker` test `wf.import.import-test` runs Camunda 7.24 from `camunda/dist` in a JDK 21 container on a PostgreSQL container, leaves one run at each wait state, imports into H2 and PostgreSQL, finishes the run in both engines and compares variables and started steps. `wf.import.history-test` compares the compatible history API on imported runs with Camunda (also for a run that finished before its earlier history arrived), and covers delta, withdraw, add, pause, the rate and the skip of deleted history. `wf.bench.history` times commands while history is imported (numbers below).
 
 1. Source reader for PostgreSQL, read-only, converting ids with `wf.id`. Test sources with UUID, numeric and custom ids; the last keep working for lookups but are shown as UUIDs (D6.8).
 2. `definitions` scope: deployments, identity, authorizations, filters.
@@ -281,6 +281,7 @@ Items 1-6 are built (`wf.import.*`, the `import` subcommand, `GET /api/status/im
 5. Warm copy as held runs, source fingerprints, delta import and activation (D11.3).
 6. `import_items` for resuming, verification report, dry run with stub handlers.
 7. Background history (D11.5): selection file, event conversion loaded with `COPY`, past partitions, removal times, skipping runs already deleted here, throttling, pause and resume, progress endpoint.
+   First numbers (`wf.bench.history`, laptop, Docker on colima, 4000 finished runs, 56000 history rows, one PostgreSQL and a single command stream): `:run/start` p99 69 ms and task completion p99 40 ms with no import; with the import at full speed (322 rows/s here) 47 ms and 27 ms; capped at 2000 rows/s the same. The import did not slow commands measurably, but the cap did not bind and the pause threshold was not reached, so they are exercised only by `history-test` with a fake clock and probe. The sustained 500 steps/s and `fetchAndLock` wake-up targets are not measured here; they need the sized two-node setup of phase 12.
 8. Runbooks for each scope: preparation, warm copy, quiesce, delta, verify, activate, abort, sign-off.
 
 **Exit:** for each construct and wait state, a run started in Camunda and imported finishes with the same path and variables as one left in Camunda. Background history runs at full rate while the latency targets in section 6 hold, and gives the same result when runs finish before their earlier history arrives. Two consecutive rehearsals on a clone of your database give clean reports and a measured downtime.

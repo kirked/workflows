@@ -41,6 +41,7 @@
   ^bytes [rows]
   (let [norm (walk/postwalk (fn [x]
                               (cond (bytes? x) (str "bytes:" (Arrays/hashCode ^bytes x))
+                                    (instance? Instant x) (str x) ; its print form has an identity hash
                                     (map? x) (into (sorted-map) x)
                                     :else x))
                             rows)
@@ -207,7 +208,7 @@
                          (concat [(pair :run/import-withdrawn {:source ids/source :reason reason})]
                                  (for [[sid t] (sort-by (comp str key) (:tokens state))]
                                    (pair :step/cancelled {:step-id sid :process-step (:process-step t)
-                                                          :reason "import withdrawn"}))
+                                                          :reason :canceled}))
                                  [(pair :run/ended {:status :canceled :reason "import withdrawn"})
                                   (pair :history/deleted {:target-stream-id rid :mode :hide :seqs []
                                                           :reason "import withdrawn"})])

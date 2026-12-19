@@ -2,12 +2,17 @@
   "Event log access for the command service: transaction id, root lock, stream load and insert.
   Stored events are plain maps with the header keys wf.audit.chain hashes, plus :data (decoded),
   :data-json, :data-salt, :data-hash, :prev-hash, :hash, :event-id and :period."
-  (:require [wf.codec :as codec]
+  (:require [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
+            [wf.archive.csv :as csv]
+            [wf.codec :as codec]
             [wf.store.dialect :as dialect]
             [wf.store.sql :as sql])
-  (:import (java.sql Date Timestamp)
+  (:import (java.io StringReader StringWriter)
+           (java.sql Date Timestamp)
            (java.time Instant LocalDate OffsetDateTime ZoneOffset)
-           (java.util.concurrent.locks ReentrantReadWriteLock)))
+           (java.util.concurrent.locks ReentrantReadWriteLock)
+           (org.postgresql PGConnection)))
 
 (set! *warn-on-reflection* true)
 
@@ -96,3 +101,35 @@
                      :op-id (:op-id e) :data (:data-json e) :data-salt (:data-salt e)
                      :data-hash (:data-hash e) :prev-hash (:prev-hash e) :hash (:hash e)})]
     (assoc e :event-id (:event_id r) :period period)))
+
+(defn- hex [^bytes b] (when b (str "\\x" (.formatHex (java.util.HexFormat/of) b))))
+
+(def ^:private copy-sql
+  "COPY wf.events (period, event_id, stream_kind, stream_id, seq, root_id, subject_id, tenant_id,
+  type, version, at, recorded_at, actor, op_id, data, data_salt, data_hash, prev_hash, hash)
+  FROM STDIN WITH (FORMAT csv)")
+
+(defn- copy-events!
+  [tx period evs]
+  (let [ids (mapv val (mapcat identity (jdbc/execute! tx ["SELECT nextval('wf.event_ids') AS id FROM generate_series(1, ?) ORDER BY 1"
+                                                          (count evs)]
+                                                      {:builder-fn rs/as-unqualified-lower-maps})))
+        stored (mapv #(assoc %1 :event-id %2 :period period) evs ids)
+        w (StringWriter.)]
+    (doseq [e stored]
+      (csv/write-record w [period (:event-id e) (kw->text (:stream/kind e)) (:stream/id e) (:seq e)
+                           (:root-id e) (:subject-id e) (:tenant-id e) (kw->text (:type e))
+                           (:version e) (:at e) (:recorded-at e) (:actor e) (:op-id e)
+                           (:data-json e) (hex (:data-salt e)) (hex (:data-hash e))
+                           (hex (:prev-hash e)) (hex (:hash e))]))
+    (.copyIn (.getCopyAPI ^PGConnection (.unwrap ^java.sql.Connection tx PGConnection))
+             ^String copy-sql (StringReader. (str w)))
+    stored))
+
+(defn insert-events!
+  "Inserts chained events of one period, as many as given: with COPY on PostgreSQL, one by one on
+  H2. Returns them with :event-id and :period. Call txid! first, as for insert-event!."
+  [store tx period evs]
+  (if (and (seq evs) (= :postgres (:kind store)))
+    (copy-events! tx period evs)
+    (mapv #(insert-event! store tx period %) evs)))
