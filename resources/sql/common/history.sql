@@ -26,9 +26,14 @@ ORDER BY d.removal_at, d.decision_id
 LIMIT :limit
 
 -- :name get-run :? :1
-SELECT r.run_id, r.root_id, r.period, r.open, r.definition_id, r.ended_at, d.model_key
+SELECT r.run_id, r.root_id, r.period, r.open, r.definition_id, r.ended_at, d.model_key, d.time_to_live
 FROM wf.runs r JOIN wf.definitions d ON d.definition_id = r.definition_id
 WHERE r.run_id = :run-id
+
+-- :name operation-runs :? :*
+-- Run streams that hold events of the user operation `op-id`.
+SELECT DISTINCT stream_id, period, root_id FROM wf.events
+WHERE op_id = :op-id AND stream_kind = 'run'
 
 -- :name get-variable :? :1
 SELECT v.variable_id, v.run_id, v.root_id, v.scope_id, v.task_id, v.name, v.open, v.hidden, v.period,
@@ -42,9 +47,13 @@ WHERE v.variable_id = :variable-id AND NOT v.hidden
 SELECT variable_id, scope_id, name FROM wf.variables WHERE run_id = :run-id AND NOT hidden
 
 -- :name get-decision :? :1
-SELECT c.decision_id, c.stream_id, c.seq, c.period, c.run_id, c.root_id, c.definition_id, d.model_key
+SELECT c.decision_id, c.stream_id, c.seq, c.period, c.run_id, c.root_id, c.definition_id, c.evaluated_at,
+       d.model_key, d.time_to_live
 FROM wf.decisions c JOIN wf.definitions d ON d.definition_id = c.definition_id
 WHERE c.decision_id = :decision-id
+
+-- :name get-batch :? :1
+SELECT batch_id, period, ended_at FROM wf.batches WHERE batch_id = :batch-id
 
 -- :name process-report :? :*
 -- One row per process definition; finished runs, and those past their removal time.
@@ -55,6 +64,14 @@ SELECT d.definition_id, d.model_key, d.name, d.version, d.time_to_live,
 FROM wf.definitions d
 WHERE d.kind = 'process' AND NOT d.hidden
 ORDER BY d.model_key, d.version
+
+-- :name batch-report :? :*
+SELECT b.type, COUNT(*) AS finished,
+       SUM(CASE WHEN b.removal_at <= :now THEN 1 ELSE 0 END) AS cleanable
+FROM wf.batches b
+WHERE b.ended_at IS NOT NULL
+GROUP BY b.type
+ORDER BY b.type
 
 -- :name decision-report :? :*
 SELECT d.definition_id, d.model_key, d.name, d.version, d.time_to_live,

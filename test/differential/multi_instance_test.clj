@@ -108,8 +108,8 @@
 (defn- jobs [{:keys [pi]}] (ok! :get (str "/job?processInstanceId=" pi)))
 
 (defn- snapshot
-  "omit: :async drops the tree and variable owners; waiting async continuations are transition
-  instances in Camunda, which the activity instance tree does not report yet."
+  "omit: :async drops the tree and variable owners; Camunda also lists the finished instances of
+  a multi-instance body as transition instances, which the activity instance tree leaves out."
   [{:keys [pi omit] :as run}]
   (let [at (call :get (str "/process-instance/" pi "/activity-instances"))]
     (if-not (:ok? at)

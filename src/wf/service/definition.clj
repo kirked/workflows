@@ -163,6 +163,31 @@
     (mapv (fn [r] {:id (:process_step_id r) :instances (long (:instances r))})
           (q svc ds :activity-statistics {:definition-ids (vec definition-ids)}))))
 
+(defn process-statistics
+  "{definition-id {:instances n :failed-jobs n :incidents [{:type :count}]}} of the open runs,
+  failed jobs (with `failed-jobs?`) and incidents (`incidents`: :all or :root, narrowed to `type`)."
+  [{:keys [ds] :as svc} definition-ids {:keys [failed-jobs? incidents type]}]
+  (if (empty? definition-ids)
+    {}
+    (let [ids (vec definition-ids)
+          by (fn [stmt] (q svc ds stmt {:definition-ids ids}))
+          zero {:instances 0 :failed-jobs 0 :incidents []}
+          m (reduce (fn [m r] (assoc-in m [(:definition_id r) :instances] (long (:n r))))
+                    (zipmap ids (repeat zero))
+                    (by :instance-counts))
+          m (if failed-jobs?
+              (reduce (fn [m r] (assoc-in m [(:definition_id r) :failed-jobs] (long (:n r)))) m
+                      (by :failed-job-counts))
+              m)]
+      (if incidents
+        (reduce (fn [m r]
+                  (cond-> m
+                    (or (nil? type) (= type (:type r)))
+                    (update-in [(:definition_id r) :incidents] conj {:type (:type r) :count (long (:n r))})))
+                m
+                (by (if (= :root incidents) :root-incident-counts :incident-counts)))
+        m))))
+
 ;;; Transactions
 
 (defn micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))

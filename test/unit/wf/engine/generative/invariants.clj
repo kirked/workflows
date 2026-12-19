@@ -18,6 +18,8 @@
             (case type
               :step/started (conj open (:step-id data))
               (:step/completed :step/cancelled) (disj open (:step-id data))
+              :run/migrated (-> (into open (map :step-id) (:added data))
+                                (as-> o (reduce disj o (:removed data))))
               open))
           #{} events))
 

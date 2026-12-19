@@ -5,7 +5,9 @@
   :variable/removed :call/started :task/created :task/assigned :task/updated :task/ended
   :task/identity-added :task/identity-removed :note/added :note/changed :note/removed
   :job/created :job/failed :job/completed
-  :job/updated :job-definition/updated :subscription/opened :incident/raised
+  :job/updated :job-definition/updated :batch/created -seeded -executed -monitored -ended
+  -suspension-set -deleted (on :batch streams; a batch's jobs use :job/failed and :job/updated)
+  :subscription/opened :incident/raised
   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
   :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :period/archived
@@ -49,12 +51,42 @@
 (def ^:private language
   [:language {:optional true} (obj [:name :string] [:version :string])])
 
+(defn- instruction-schema
+  "Modification instructions; `extra` are the fields only the command carries (variables)."
+  [extra]
+  (let [start (fn [k]
+                [k (into [:map [:kind [:= k]] [:element-id :string]
+                          [:ancestor {:optional true} :uuid]
+                          [:text {:optional true} :string]
+                          [:ancestor-text {:optional true} :string]]
+                         extra)])]
+    [:multi {:dispatch :kind}
+     (start :start-before)
+     (start :start-after)
+     [:start-transition (into [:map [:kind [:= :start-transition]] [:flow-id :string]
+                               [:ancestor {:optional true} :uuid]
+                               [:ancestor-text {:optional true} :string]]
+                              extra)]
+     ;; an activity or transition instance
+     [:cancel [:map [:kind [:= :cancel]] [:step-id :uuid] [:transition? {:optional true} :boolean]
+               [:text {:optional true} :string]]]
+     ;; every instance of an element; :cancel-new? also cancels those this modification started
+     [:cancel-all [:map [:kind [:= :cancel-all]] [:element-id :string]
+                   [:cancel-new? {:optional true} :boolean]]]]))
+
 (def ModifyInstruction
-  [:multi {:dispatch :kind}
-   [:start-before [:map [:kind [:= :start-before]] [:element-id :string] [:scope {:optional true} :uuid]]]
-   [:start-after [:map [:kind [:= :start-after]] [:element-id :string] [:scope {:optional true} :uuid]]]
-   [:start-transition [:map [:kind [:= :start-transition]] [:flow-id :string]]]
-   [:cancel [:map [:kind [:= :cancel]] [:step-id :uuid]]]])
+  (instruction-schema
+   [[:variables {:optional true} [:map-of {:gen/max 3} :string v/Input]]
+    [:local-variables {:optional true} [:map-of {:gen/max 3} :string v/Input]]]))
+
+;; the event keeps no values; they arrive as :variable/set events
+(def ModifiedInstruction (instruction-schema []))
+
+(def ModifyOptions
+  [[:skip-custom-listeners? {:optional true} :boolean]
+   [:skip-io-mappings? {:optional true} :boolean]
+   [:silent? {:optional true} :boolean]
+   [:annotation {:optional true} [:maybe :string]]])
 
 (def ^:private user-data
   (obj [:user-id :string]
@@ -103,7 +135,13 @@
     :data (obj [:definition-id Id]
                [:root-id Id]
                [:business-key {:optional true} [:maybe :string]]
-               [:parent {:optional true} [:maybe (obj [:run-id Id] [:step-id Id])]])}
+               [:parent {:optional true} [:maybe (obj [:run-id Id] [:step-id Id])]]
+               ;; a restart of a finished run; the first run of a restart call also has the size
+               ;; of the call, for the user operation log
+               [:restarted-from {:optional true} Id]
+               [:restart-count {:optional true} [:int {:min 1}]]
+               [:skip-custom-listeners? {:optional true} :boolean]
+               [:skip-io-mappings? {:optional true} :boolean])}
    :step/started
    {:version 1
     :data (obj [:step-id Id] [:process-step :string] [:scope Id]
@@ -238,7 +276,7 @@
                [:worker-id {:optional true} :string])}
    :job/completed
    {:version 1
-    :data (obj [:job-id Id])}
+    :data (obj [:job-id Id] [:deleted {:optional true} :boolean])}
    :job/updated
    {:version 1
     :data (obj [:job-id Id]
@@ -252,6 +290,37 @@
                [:suspended {:optional true} :boolean]
                [:priority {:optional true} [:maybe :int]]
                [:include-jobs {:optional true} :boolean])}
+   :batch/created
+   {:version 1
+    :data (obj [:type :string]
+               [:config :string]
+               [:items [:vector {:gen/max 3} :string]]
+               [:total-jobs [:int {:min 0}]]
+               [:jobs-per-seed [:int {:min 1}]]
+               [:items-per-job [:int {:min 1}]]
+               [:seed-job-id Id])}
+   :batch/seeded
+   {:version 1
+    :data (obj [:seed-job-id Id]
+               [:created-jobs [:int {:min 0}]]
+               [:jobs [:vector {:gen/max 2} (obj [:job-id Id] [:items [:vector {:gen/max 3} :string]])]]
+               [:monitor-job-id {:optional true} Id])}
+   :batch/executed
+   {:version 1
+    :data (obj [:job-id Id] [:count [:int {:min 0}]])}
+   :batch/monitored
+   {:version 1
+    :data (obj [:job-id Id] [:next-job-id Id] [:due v/Instant*])}
+   :batch/ended
+   {:version 1
+    :data (obj [:job-id Id])}
+   :batch/suspension-set
+   {:version 1
+    :data (obj [:suspended :boolean])}
+   :batch/deleted
+   {:version 1
+    :data (obj [:cascade :boolean]
+               [:history-only {:optional true} :boolean])}
    :subscription/opened
    {:version 1
     :data (obj [:subscription-id Id] [:step-id Id]
@@ -263,9 +332,12 @@
     :data (obj [:incident-id Id]
                [:step-id {:optional true} Id]
                [:process-step {:optional true} :string]
-               [:kind [:enum :failed-job :failed-external-task :unhandled-error :expression]]
+               [:kind [:enum :failed-job :failed-external-task :unhandled-error :expression :custom]]
                [:message {:optional true} [:maybe :string]]
                [:job-id {:optional true} Id]
+               ;; of a :custom incident
+               [:incident-type {:optional true} :string]
+               [:configuration {:optional true} [:maybe :string]]
                language)}
    :incident/resolved
    {:version 1
@@ -289,11 +361,22 @@
                [:outputs [:vector {:gen/max 3} DecisionOutput]])}
    :run/modified
    {:version 1
-    :data (obj [:instructions [:vector {:gen/max 3} ModifyInstruction]])}
+    :data (into (obj [:instructions [:vector {:gen/max 3} ModifiedInstruction]]) ModifyOptions)}
+   ;; tokens: every live step with its new process step and, when it moves, its new scope; added:
+   ;; scope steps the target definition needs; removed: scopes it dissolves; retrigger: steps
+   ;; whose subscription or job the target defines anew
    :run/migrated
    {:version 1
-    :data (obj [:from-definition-id Id] [:to-definition-id Id]
-               [:mapping [:map-of {:gen/max 3} :string :string]])}
+    :data (into (obj [:from-definition-id Id] [:to-definition-id Id]
+                     [:mapping [:map-of {:gen/max 3} :string :string]]
+                     [:tokens {:optional true}
+                      [:vector {:gen/max 3} (obj [:step-id Id] [:process-step :string]
+                                                 [:scope {:optional true} Id])]]
+                     [:added {:optional true}
+                      [:vector {:gen/max 3} (obj [:step-id Id] [:process-step :string] [:scope Id])]]
+                     [:removed {:optional true} [:vector {:gen/max 3} Id]]
+                     [:retrigger {:optional true} [:vector {:gen/max 3} Id]])
+                ModifyOptions)}
    :run/imported
    {:version 1
     :data (obj [:source :string]
@@ -312,6 +395,7 @@
    :history/removal-time-set
    {:version 1
     :data (obj [:removal-time [:maybe v/Instant*]]
+               [:decision-id {:optional true} Id]
                [:strategy {:optional true} [:enum :end :start :absolute]])}
    :history/deleted
    {:version 1

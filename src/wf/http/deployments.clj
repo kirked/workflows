@@ -15,6 +15,7 @@
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]
             [wf.http.errors :as errors]
+            [wf.http.system :as system]
             [wf.id :as id]
             [wf.query :as q]
             [wf.query.coerce :as coerce]
@@ -263,6 +264,48 @@
                  :body (ByteArrayInputStream. ^bytes (:content r))})
         :else {:status 200 :headers {"Cache-Control" "no-cache"} :body (resource-dto dep r)}))))
 
+;;; Redeploy
+
+(defn- missing-resources [dep-text what wanted]
+  (errors/error-response
+   404 "InvalidRequestException"
+   (str "Cannot redeploy deployment '" dep-text "': The deployment with id '" dep-text
+        "' does not contain the following resources with " what ": " (str/join ", " wanted))
+   0))
+
+(defn- redeploy-handler [svc prefix]
+  (fn [req]
+    (with-deployment
+      svc req
+      (fn [d]
+        (let [dep (:deployment-id d)
+              dep-text (get-in req [:path-params :id])
+              {:keys [resourceIds resourceNames source]} (or (:body-params req) {})
+              all (deploy/resources svc dep)
+              by-id (into {} (map (juxt #(id/uuid->text (:file-id %)) identity)) all)
+              by-name (into {} (map (juxt :name identity)) all)
+              unknown-ids (remove by-id resourceIds)
+              unknown-names (remove by-name resourceNames)]
+          (authz/check! :deployment/read {:deployment-id (id/uuid->text dep)})
+          (cond
+            (seq unknown-ids) (missing-resources dep-text "id" unknown-ids)
+            (seq unknown-names) (missing-resources dep-text "name" unknown-names)
+            :else
+            (let [chosen (if (or (seq resourceIds) (seq resourceNames))
+                           (distinct (concat (map by-id resourceIds) (map by-name resourceNames)))
+                           all)
+                  result (deploy/deploy!
+                          svc
+                          {:name (:name d)
+                           :source source
+                           :actor (get-in req [:wf/principal :user-id])
+                           :resources (mapv (fn [r]
+                                              {:name (:name r)
+                                               :bytes (:content (deploy/resource svc dep (:file-id r)))
+                                               :media-type (:media-type r)})
+                                            chosen)})]
+              {:status 200 :body (create-dto req prefix result)})))))))
+
 ;;; Delete
 
 (defn- delete-handler [svc]
@@ -287,10 +330,12 @@
      ["/deployment"
       ["" {:get {:handler (list-handler svc)}}]
       ["/count" {:get {:handler (count-handler svc)}}]
+      ["/registered" {:get {:handler (system/registered svc)}}]
       ["/create" {:post {:middleware [#(multipart/wrap-multipart-params % {:store (byte-array-store/byte-array-store)})]
                          :handler (create-handler svc prefix)}}]
       ["/{id}" {:get {:handler (get-handler svc)}
                :delete {:handler (delete-handler svc)}}]
+      ["/{id}/redeploy" {:post {:handler (redeploy-handler svc prefix)}}]
       ["/{id}/resources" {:get {:handler (resources-handler svc)}}]
       ["/{id}/resources/{rid}" {:get {:handler (resource-handler svc false)}}]
       ["/{id}/resources/{rid}/data" {:get {:handler (resource-handler svc true)}}]]]))

@@ -261,6 +261,12 @@
         true dto/ok)
       (no-match req))))
 
+(defn- candidate-group-count [{:keys [instances] :as svc}]
+  (fn [_]
+    (let [ids (map :id (dto/fetch svc (authz/scoped {:entity :task :filter {"unassigned" true}})))]
+      (dto/ok (mapv (fn [{:keys [group-name task-count]}] {:groupName group-name :taskCount task-count})
+                    (instance/candidate-group-counts instances (keep id/text->uuid ids)))))))
+
 (defn routes
   "Route data for /task; `variables` are the subroutes below /{id}."
   [svc variables]
@@ -269,6 +275,7 @@
         post (fn [h] {:post {:handler h}})]
     ["/task"
      ["" {:get {:handler list-handler} :post {:handler list-handler}}]
+     ["/report/candidate-group-count" {:get {:handler (candidate-group-count svc)}}]
      ["/count" {:get {:handler count-handler} :post {:handler count-handler}}]
      ["/create" {:post {:handler (create-task svc)}}]
      (into ["/{id}"

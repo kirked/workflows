@@ -3,6 +3,7 @@
   dialect statements (jsonb columns) are chosen from the connection, since project! receives only
   a transaction."
   (:require [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [wf.codec :as codec]
             [wf.store.dialect :as dialect]
             [wf.store.sql :as sql])
@@ -40,20 +41,36 @@
     (f tx (update-vals params coerce))
     (throw (ex-info "Unknown projection statement" {:name name}))))
 
-(defn- tables-with-steps
-  "Open rows that follow a run when it migrates: table, id column."
-  [] [["wf.steps" "step_id" true] ["wf.tasks" "task_id" true] ["wf.incidents" "incident_id" true]
-      ["wf.jobs" "job_id" false] ["wf.subscriptions" "subscription_id" false]])
+(defn- migrate-job-definition
+  "The target's job definition standing in for the one a job had."
+  [tx old definition-id process-step]
+  (when-let [o (when old
+                 (jdbc/execute-one! tx ["SELECT type, configuration FROM wf.job_definitions WHERE job_definition_id = ?" old]
+                                    {:builder-fn rs/as-unqualified-lower-maps}))]
+    (let [cs (jdbc/execute! tx ["SELECT job_definition_id, configuration FROM wf.job_definitions WHERE definition_id = ? AND process_step_id = ? AND type = ?"
+                                definition-id process-step (:type o)]
+                            {:builder-fn rs/as-unqualified-lower-maps})]
+      (:job_definition_id (or (first (filter #(= (:configuration o) (:configuration %)) cs))
+                              (first cs))))))
 
-(defn- migrate-open-rows! [tx {:keys [run-id definition-id mapping]}]
-  (doseq [[t idc open?] (tables-with-steps)]
-    (doseq [r (jdbc/execute! tx [(str "SELECT " idc " AS id, process_step_id FROM " t
-                                      " WHERE run_id = ?" (when open? " AND open"))
-                                 run-id])]
-      (let [new (get mapping (:process_step_id r) (:process_step_id r))]
-        (jdbc/execute! tx [(str "UPDATE " t " SET definition_id = ?, process_step_id = ? WHERE "
-                                idc " = ?")
-                           definition-id new (:id r)])))))
+(defn- migrate-step!
+  "Open rows of a step follow it into the target definition; closed history keeps its own."
+  [tx {:keys [step-id definition-id process-step move? parent-id]}]
+  (jdbc/execute! tx (into [(str "UPDATE wf.steps SET definition_id = ?, process_step_id = ?"
+                                (when move? ", parent_id = ?") " WHERE step_id = ? AND open")
+                           definition-id process-step]
+                          (concat (when move? [parent-id]) [step-id])))
+  (doseq [t ["wf.tasks" "wf.incidents"]]
+    (jdbc/execute! tx [(str "UPDATE " t " SET definition_id = ?, process_step_id = ? WHERE step_id = ? AND open")
+                       definition-id process-step step-id]))
+  (jdbc/execute! tx ["UPDATE wf.subscriptions SET definition_id = ?, process_step_id = ? WHERE step_id = ?"
+                     definition-id process-step step-id])
+  (doseq [j (jdbc/execute! tx ["SELECT job_id, job_definition_id FROM wf.jobs WHERE step_id = ?" step-id]
+                           {:builder-fn rs/as-unqualified-lower-maps})]
+    (jdbc/execute! tx ["UPDATE wf.jobs SET definition_id = ?, process_step_id = ?, job_definition_id = COALESCE(CAST(? AS uuid), job_definition_id) WHERE job_id = ?"
+                       definition-id process-step
+                       (some-> (migrate-job-definition tx (:job_definition_id j) definition-id process-step) str)
+                       (:job_id j)])))
 
 (def ^:private run-row-deletes
   [:delete-run-participants :delete-run-notes :delete-run-tasks :delete-run-steps
@@ -71,6 +88,9 @@
              :delete-definition-job-definitions]]
     (call stmts tx n {:definition-id stream-id}))
   (call stmts tx :delete-stream-memberships {:stream-id stream-id})
+  (doseq [n [:delete-batch-incidents :delete-batch-jobs :delete-batch-job-definitions
+             :delete-batch-row]]
+    (call stmts tx n {:batch-id stream-id}))
   (call stmts tx :delete-stream-identity {:stream-id stream-id})
   (call stmts tx :delete-rule {:access-rule-id stream-id})
   (call stmts tx :delete-filter {:filter-id stream-id}))
@@ -110,7 +130,7 @@
       :upsert-rule (upsert! stmts tx :update-rule :insert-rule p)
       :upsert-filter (upsert! stmts tx :update-filter :insert-filter p)
       :delete-history (delete-history! stmts tx p)
-      :migrate-open-rows (migrate-open-rows! tx p)
+      :migrate-step (migrate-step! tx p)
       :fn (p tx stmts)
       (call stmts tx op p))))
 

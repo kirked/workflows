@@ -220,19 +220,20 @@ Primary key `(definition_id)`. Unique: `(kind, tenant_id, model_key, version)`, 
 
 #### `wf.job_definitions`
 
-One row per asynchronous continuation and timer event of a deployed process. The id is derived from definition, step and kind, so events need not store a mapping.
+One row per asynchronous continuation and timer event of a deployed process, and three per batch (seed, execution, monitor). The id is derived from definition, step and kind (for a batch, from the batch and role), so events need not store a mapping.
 
 | Column | Type | Null | Meaning |
 | --- | --- | --- | --- |
 | `job_definition_id` | uuid | | |
-| `definition_id` | uuid | | |
-| `process_step_id` | text | | |
-| `type` | text | | `async-continuation`, `timer-start-event`, `timer-intermediate-transition`, `timer-transition` |
-| `configuration` | text | yes | `async-before`, `async-after`, or the timer text such as `DURATION: P1D` |
+| `definition_id` | uuid | yes | Null for a batch job definition |
+| `process_step_id` | text | yes | Null for a batch job definition |
+| `batch_id` | uuid | yes | Batch that a batch job definition belongs to |
+| `type` | text | | `async-continuation`, `timer-start-event`, `timer-intermediate-transition`, `timer-transition`, or a batch's `batch-seed-job`, `batch-monitor-job` or its batch type |
+| `configuration` | text | yes | `async-before`, `async-after`, or the timer text such as `DURATION: P1D`; a batch's id |
 | `suspended` | boolean | | Jobs created from now on start suspended |
 | `priority` | bigint | yes | Overrides the model's job priority |
 
-Primary key `(job_definition_id)`. Index: `(definition_id)`.
+Primary key `(job_definition_id)`. Indexes: `(definition_id)`, `(batch_id)`.
 
 ### 3.3 Work
 
@@ -521,7 +522,7 @@ Bulk operations, such as cancelling a thousand runs, and their progress.
 | `created_jobs` | integer | | |
 | `jobs_per_seed` | integer | | |
 | `items_per_job` | integer | | |
-| `config` | jsonb | | What to do; the ids to do it to are in a file |
+| `config` | jsonb | | What to do; the ids to do it to are in its `:batch/created` event |
 | `started_by` | text | yes | |
 | `started_at` | timestamptz | | |
 | `execution_started_at` | timestamptz | yes | First job executed |
@@ -674,7 +675,7 @@ Every command also inserts into `events`, updates `runs.seq` and `runs.state` if
 | Suspend, activate | `runs`, `definitions`, `job_definitions` | `runs`, `definitions`, `job_definitions`, `jobs` |
 | Modify, migrate | `runs`, `steps`, `variables` | All work and waiting tables of the run |
 | End or cancel a run | All open rows of the run | Closes them; deletes `jobs` and `subscriptions` rows; sets `removal_at` |
-| Batch | `batches`, `jobs`, `files` | `batches`, `jobs`; then as for the operation it repeats |
+| Batch | `batches`, `jobs` | `batches`, `jobs`; then as for the operation it repeats |
 
 **Deploying a new version** never touches existing runs. They stay on their own version, and their jobs, tasks and subscriptions (rows with a `run_id`) are left alone. Only the previous version's start timers and start subscriptions (`run_id` null) are deleted; otherwise one message or timer would start a run of both versions. Deleting the latest version, by deployment or definition, gives the previous one new start subscriptions, as Camunda does. Message and signal start subscriptions are logged as `:definition/subscribed` and `:definition/unsubscribed` on the definition's stream, so `rebuild` restores them. They stay while a definition is suspended, but nothing starts from them. If such a start timer is already executing, whichever transaction commits first wins: either the run starts on the old version, or the job finds its row gone and rolls back.
 

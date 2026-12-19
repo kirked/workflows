@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:diff">
+  <bpmn:process id="modcomp" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="s"/>
+    <bpmn:userTask id="U1"/>
+    <bpmn:boundaryEvent id="cb1" attachedToRef="U1"><bpmn:compensateEventDefinition/></bpmn:boundaryEvent>
+    <bpmn:userTask id="H1" isForCompensation="true"/>
+    <bpmn:userTask id="U2"/>
+    <bpmn:intermediateThrowEvent id="thr"><bpmn:compensateEventDefinition/></bpmn:intermediateThrowEvent>
+    <bpmn:userTask id="U3"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="U1"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="U1" targetRef="U2"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="U2" targetRef="thr"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="thr" targetRef="U3"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="U3" targetRef="e"/>
+    <bpmn:association id="as1" associationDirection="One" sourceRef="cb1" targetRef="H1"/>
+  </bpmn:process>
+</bpmn:definitions>

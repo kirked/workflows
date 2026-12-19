@@ -674,6 +674,7 @@
             :root-id {:expr "j.root_id" :type :uuid}
             :definition-id {:expr "j.definition_id" :type :uuid :camel "processDefinitionId"}
             :job-definition-id {:expr "j.job_definition_id" :type :uuid :camel "jobDefinitionId"}
+            :batch-id {:expr "j.batch_id" :type :uuid :camel "batchId"}
             :definition-key {:expr "d.model_key" :type :text :join "d" :camel "processDefinitionKey"}
             :definition-version {:expr "d.version" :type :int :join "d"}
             :step-id {:expr "j.step_id" :type :uuid :camel "executionId"}
@@ -687,7 +688,7 @@
             :error-message {:expr "j.error_message" :type :text :camel "exceptionMessage"}
             :created-at {:expr "j.created_at" :type :instant :camel "createTime"}}
   :joins [{:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = j.definition_id"}]
-  :filters {"engineJobs" {:kind :raw :sql "j.kind IN ('async', 'timer')"}
+  :filters {"engineJobs" {:kind :raw :sql "j.kind IN ('async', 'timer', 'batch')"}
             "jobId" {:column :job-id :op :eq}
             "jobIds" {:column :job-id :op :in}
             "jobDefinitionId" {:column :job-definition-id :op :eq}
@@ -727,9 +728,54 @@
           "tenantId" :job-id}
   :order [[:created-at :desc] [:job-id :desc]]}
 
+ :_batch
+ {:from "wf.batches b"
+  :pk ["b.batch_id"]
+  :columns {:batch-id {:expr "b.batch_id" :type :uuid :camel "id"}
+            :period {:expr "b.period" :type :text}
+            :type {:expr "b.type" :type :text}
+            :total-jobs {:expr "b.total_jobs" :type :int :camel "totalJobs"}
+            :created-jobs {:expr "b.created_jobs" :type :int :camel "jobsCreated"}
+            :jobs-per-seed {:expr "b.jobs_per_seed" :type :int :camel "batchJobsPerSeed"}
+            :items-per-job {:expr "b.items_per_job" :type :int :camel "invocationsPerBatchJob"}
+            :suspended {:expr "b.suspended" :type :bool}
+            :started-by {:expr "b.started_by" :type :text :camel "createUserId"}
+            :started-at {:expr "b.started_at" :type :instant :camel "startTime"}
+            :execution-started-at {:expr "b.execution_started_at" :type :instant :camel "executionStartTime"}
+            :ended-at {:expr "b.ended_at" :type :instant :camel "endTime"}
+            :removal-at {:expr "b.removal_at" :type :instant :camel "removalTime"}
+            :remaining-jobs {:expr "(b.total_jobs - b.created_jobs + (SELECT COUNT(*) FROM wf.jobs x JOIN wf.job_definitions xd ON xd.job_definition_id = x.job_definition_id WHERE x.batch_id = b.batch_id AND xd.type = b.type))" :type :int :camel "remainingJobs"}
+            :completed-jobs {:expr "(b.created_jobs - (SELECT COUNT(*) FROM wf.jobs x JOIN wf.job_definitions xd ON xd.job_definition_id = x.job_definition_id WHERE x.batch_id = b.batch_id AND xd.type = b.type))" :type :int :camel "completedJobs"}
+            :failed-jobs {:expr "(SELECT COUNT(*) FROM wf.jobs x WHERE x.batch_id = b.batch_id AND x.retries = 0)" :type :int :camel "failedJobs"}}
+  :filters {"batchId" {:column :batch-id :op :eq}
+            "type" {:column :type :op :eq}
+            "createdBy" {:column :started-by :op :eq}
+            "startedBefore" {:column :started-at :op :lt}
+            "startedAfter" {:column :started-at :op :gt}
+            "finishedBefore" {:column :ended-at :op :lt}
+            "finishedAfter" {:column :ended-at :op :gt}
+            "completed" {:kind :raw :sql "b.ended_at IS NOT NULL"}
+            "suspended" {:kind :raw :sql "b.suspended"}
+            "active" {:kind :raw :sql "NOT b.suspended"}
+            "tenantIdIn" {:kind :never}
+            "withoutTenantId" {:kind :ignore}}
+  :sorts {"batchId" :batch-id
+          "tenantId" :batch-id
+          "startTime" :started-at
+          "endTime" :ended-at}
+  :order [[:started-at :desc] [:batch-id :desc]]}
+
+ :batch
+ {:extends [:_batch]
+  :where ["b.ended_at IS NULL"]}
+
+ :history-batch
+ {:extends [:_batch]}
+
  :job-definition
- {:from "wf.job_definitions jd JOIN wf.definitions d ON d.definition_id = jd.definition_id AND NOT d.hidden"
+ {:from "wf.job_definitions jd LEFT JOIN wf.definitions d ON d.definition_id = jd.definition_id"
   :pk ["jd.job_definition_id"]
+  :where ["(jd.definition_id IS NULL OR NOT d.hidden)"]
   :columns {:job-definition-id {:expr "jd.job_definition_id" :type :uuid :camel "id"}
             :definition-id {:expr "jd.definition_id" :type :uuid :camel "processDefinitionId"}
             :definition-key {:expr "d.model_key" :type :text :camel "processDefinitionKey"}
@@ -967,6 +1013,7 @@
 
  :history-activity-instance
  {:extends [:_history]
+  :where ["s.status NOT IN ('pending', 'void')"]
   :from "wf.steps s"
   :open-col "s.open"
   :pk ["s.step_id"]

@@ -1,7 +1,8 @@
 (ns wf.http.jobs
   "/job, /job-definition and /incident (Camunda 7.24) over wf.service.job. Mounted under an engine
-  prefix with `routes`. Not provided: the batch forms of retries, deleting a job, recalculating a
-  due date, delayed suspension (executionDate), tenants."
+  prefix with `routes`. Batch jobs show their `batchId`; the batch form of retries is in wf.http.batch. Not provided:
+  delayed suspension (executionDate), tenants. A start timer's due date cannot be recalculated
+  (400) nor a batch job deleted (400)."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]
@@ -54,10 +55,11 @@
 (defn- job->dto
   [r]
   (assoc (select-keys r [:id :jobDefinitionId :processInstanceId :executionId :processDefinitionKey
-                         :dueDate :createTime :exceptionMessage :retries :suspended :priority])
+                         :dueDate :createTime :exceptionMessage :retries :suspended :priority
+                         :batchId])
          :processDefinitionId (definition-text r)
          :failedActivityId (when (:exceptionMessage r) (:failedActivityId r))
-         :tenantId nil :batchId nil))
+         :tenantId nil))
 
 (defn- job-definition->dto
   [r]
@@ -73,8 +75,9 @@
                          :activityId :configuration :jobDefinitionId :incidentMessage :annotation])
          :processDefinitionId (definition-text r)
          ;; Camunda leaves it unset for an external task's own incident
-         :failedActivityId (when-not (and (= "failedExternalTask" (:incidentType r))
-                                          (= id (:causeIncidentId r)))
+         :failedActivityId (when-not (or (not (dto/engine-incident-types (:incidentType r)))
+                                         (and (= "failedExternalTask" (:incidentType r))
+                                              (= id (:causeIncidentId r))))
                              (:activityId r))
          :causeIncidentId (:causeIncidentId r) :rootCauseIncidentId (:rootCauseIncidentId r)
          :tenantId nil))
@@ -140,6 +143,11 @@
   (first (:items (q/fetch! ds engine (authz/scoped {:entity entity :filter filters
                                                     :style :compat})))))
 
+(defn incident-body
+  "The incident DTO of an incident id the caller may read, or nil."
+  [svc incident-id]
+  (some-> (row svc :incident {"incidentId" incident-id}) incident->dto))
+
 ;;; Jobs
 
 (defn- no-job
@@ -168,6 +176,41 @@
       (if (engine-job? svc job-id)
         (f job-id (dto/body req) (opts req))
         (missing req))
+      dto/no-content)))
+
+(defn- delete-job
+  [{:keys [jobs] :as svc}]
+  (fn
+    [req]
+    (let [job-id (path-id req)]
+      (when-not (engine-job? svc job-id)
+        (dto/fail 404 "InvalidRequestException"
+                  (str "No job found with id '" (dto/path req :id) "': job is null") nil))
+      (try
+        (job/delete-job! jobs job-id (opts req))
+        (catch clojure.lang.ExceptionInfo e
+          (if (= :job/not-deletable (:type (ex-data e)))
+            (dto/bad-request (ex-message e))
+            (throw e))))
+      dto/no-content)))
+
+(defn- recalculate
+  [{:keys [jobs] :as svc}]
+  (fn
+    [req]
+    (let [job-id (path-id req)]
+      (when-not (engine-job? svc job-id)
+        (dto/fail 404 "InvalidRequestException"
+                  (str "No job found with id '" (dto/path req :id) "': job is null") 0))
+      (try
+        (job/recalculate-due-date! jobs job-id
+                                   (assoc (opts req)
+                                          :creation-based? (not= "false" (dto/query req "creationDateBased"))))
+        (catch clojure.lang.ExceptionInfo e
+          (if (= :job/not-timer (:type (ex-data e)))
+            (no-job 500 (str "Only timer jobs can be recalculated, but the job with id '"
+                             (dto/path req :id) "' is of type 'async-continuation'."))
+            (throw e))))
       dto/no-content)))
 
 (defn- check-retries
@@ -418,7 +461,8 @@
      ["/job" (lists :job job-sorts prepared-jobs job->dto)]
      ["/job/count" (counts :job job-sorts prepared-jobs)]
      ["/job/suspended" {:put {:handler (suspend-jobs svc)}}]
-     ["/job/{id}" {:get {:handler (get-job svc)}}]
+     ["/job/{id}" {:get {:handler (get-job svc)} :delete {:handler (delete-job svc)}}]
+     ["/job/{id}/duedate/recalculate" {:post {:handler (recalculate svc)}}]
      ["/job/{id}/stacktrace" {:get {:handler (stacktrace svc)}}]
      ["/job/{id}/execute" {:post {:handler (execute svc)}}]
      ["/job/{id}/retries" {:put {:handler (set-retries svc)}}]

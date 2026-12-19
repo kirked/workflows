@@ -70,6 +70,37 @@
 (defmethod apply-event :step/cancelled [state {{:keys [step-id]} :data}]
   (remove-step state step-id))
 
+;; scopes keep their id across a migration; only their element and parent change
+(defmethod apply-event :run/migrated
+  [state {{:keys [to-definition-id mapping tokens added removed]} :data}]
+  (let [rn (fn [ps] (get mapping ps ps))
+        state (reduce (fn [st {:keys [step-id process-step scope]}]
+                        (-> st
+                            (ensure-scope scope)
+                            (assoc-in [:tokens step-id] {:process-step process-step :scope scope
+                                                         :waiting {:kind :none}})))
+                      state added)
+        state (reduce (fn [st {:keys [step-id process-step scope]}]
+                        (if-not (get-in st [:tokens step-id])
+                          st
+                          (let [st (cond-> st scope (ensure-scope scope))]
+                            (cond-> (assoc-in st [:tokens step-id :process-step] process-step)
+                              scope (assoc-in [:tokens step-id :scope] scope)
+                              (and scope (contains? (:scopes st) step-id))
+                              (assoc-in [:scopes step-id :parent] scope)
+                              (contains? (:scopes st) step-id)
+                              (assoc-in [:scopes step-id :process-step] process-step)))))
+                      state tokens)
+        state (reduce remove-step state removed)]
+    (-> state
+        (assoc :definition/id to-definition-id)
+        (update :joins (fn [js] (into {} (map (fn [[id j]]
+                                                [id (assoc j :process-step (rn (:process-step j))
+                                                           :scope (or (get-in state [:tokens id :scope])
+                                                                      (:scope j)))]))
+                                      js)))
+        (update :compensations (fn [cs] (mapv #(-> % (update :process-step rn) (update :activity rn)) cs))))))
+
 (defmethod apply-event :flow/taken [state {{:keys [from-step to-step]} :data}]
   (if-let [t (get-in state [:tokens to-step])]
     (update-in state [:joins to-step]

@@ -15,7 +15,13 @@
   "Throws a Camunda error; unlike wf.http.errors/http-error, a nil code stays null."
   ([status type message] (fail status type message nil))
   ([status type message code]
-   (throw (ex-info message {::status status ::type type ::code code}))))
+   (fail status type message code nil))
+  ([status type message code extra]
+   (throw (ex-info message {::status status ::type type ::code code ::extra extra}))))
+
+(def engine-incident-types
+  "Incident types the engine raises; Camunda leaves failedActivityId unset on any other."
+  #{"failedJob" "failedExternalTask" "unhandledError" "expression"})
 
 (defn bad-request [message] (fail 400 "InvalidRequestException" message))
 
@@ -24,9 +30,10 @@
     (try
       (handler req)
       (catch clojure.lang.ExceptionInfo e
-        (let [{::keys [status type code] :as d} (ex-data e)]
+        (let [{::keys [status type code extra] :as d} (ex-data e)]
           (cond
-            status (errors/error-response status type (ex-message e) code)
+            status (cond-> (errors/error-response status type (ex-message e) code)
+                     extra (update :body merge extra))
             (= :wf.query/invalid (:type d)) (errors/error-response 400 "InvalidRequestException" (ex-message e) nil)
             (= :deploy/duplicate-start (:type d)) (errors/error-response 500 "ProcessEngineException" (ex-message e) 0)
             (= :http/variable (:type d)) (errors/error-response 400 (:error-type d) (ex-message e) nil)
@@ -81,6 +88,11 @@
     (authz/scoped {:entity entity
                    :filter (into {} (filter (fn [[k _]] (names k))) params)
                    :sort (not-empty (sorting sort-items sorts))})))
+
+(defn scoped-spec
+  "The authorized query of a list request, to fetch without paging."
+  [svc entity sorts req]
+  (query-spec svc entity sorts req))
 
 (defn fetch [{:keys [ds engine]} spec]
   (:items (q/fetch! ds engine spec)))
@@ -221,6 +233,13 @@
                     (mapv (fn [i] {:id (id/uuid->text (:incident-id i))
                                    :activityId (or (:process-step-id i) activity)})
                           (:incidents n)))
+        transition (fn [parent {:keys [step-id process-step] :as t}]
+                     (let [is (incidents t process-step)]
+                       {:id (id/uuid->text step-id) :parentActivityInstanceId parent
+                        :processInstanceId pi :processDefinitionId definition-text
+                        :activityId process-step :activityName (:name t) :activityType (:type t)
+                        :executionId (id/uuid->text step-id)
+                        :incidentIds (mapv :id is) :incidents is :targetActivityId process-step}))
         node (fn node [parent {:keys [step-id process-step] :as n}]
                (let [this (id/activity-text process-step step-id)
                      is (incidents n process-step)]
@@ -228,7 +247,7 @@
                   :activityType (:type n) :processInstanceId pi
                   :processDefinitionId definition-text
                   :childActivityInstances (mapv #(node this %) (:children n))
-                  :childTransitionInstances []
+                  :childTransitionInstances (mapv #(transition this %) (:transitions n))
                   :executionIds [(id/uuid->text step-id)]
                   :activityName (:name n) :incidentIds (mapv :id is) :incidents is
                   :name (:name n)}))
@@ -237,5 +256,6 @@
      :activityType "processDefinition" :processInstanceId pi
      :processDefinitionId definition-text
      :childActivityInstances (mapv #(node pi %) (:children tree))
-     :childTransitionInstances [] :executionIds [pi] :activityName (:name tree)
+     :childTransitionInstances (mapv #(transition pi %) (:transitions tree))
+     :executionIds [pi] :activityName (:name tree)
      :incidentIds (mapv :id is) :incidents is :name (:name tree)}))

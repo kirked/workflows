@@ -13,10 +13,13 @@
             [wf.history.log :as log]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
+            [wf.http.variables :as variables]
             [wf.id :as id]
             [wf.query.coerce :as coerce]
+            [wf.service.history :as hist]
             [wf.service.instance :as instance]
-            [wf.store.events :as events]))
+            [wf.store.events :as events]
+            [wf.store.sql :as sql]))
 
 (def ^:private max-runs 5000)
 
@@ -63,6 +66,24 @@
                                          :root-id (id/text->uuid (:rootProcessInstanceId r))}
                                         evs)))))
           runs)))
+
+(defn- batch-entries-of
+  "User operation entries of every batch stream the caller may read, deleted batches included."
+  [{:keys [command ds]}]
+  (let [store (:store command)]
+    (into []
+          (comp (map (fn [r] [(:stream_id r) (java.time.LocalDate/parse (str (:period r)))]))
+                (filter (fn [[batch-id _]] (authz/permitted? :batch/read-history {:batch-id (str batch-id)})))
+                (mapcat (fn [[batch-id period]]
+                          (log/batch-entries batch-id (events/stream-events store ds period batch-id)))))
+          (sql/call (:stmts store) :batch-streams ds {}))))
+
+(defn- entries-for
+  "Entries of `kind` for `runs`, plus those of batches for the user operation log."
+  [svc kind runs]
+  (if (= :user-operation kind)
+    (concat (entries-of svc runs) (batch-entries-of svc))
+    (entries-of svc runs)))
 
 ;;; Filters and sorts
 
@@ -123,11 +144,11 @@
   [(eq p "processDefinitionId" :processDefinitionId) (eq p "processDefinitionKey" :processDefinitionKey)
    (eq p "processInstanceId" :processInstanceId) (eq p "executionId" :executionId)
    (eq p "taskId" :taskId) (eq p "jobId" :jobId) (eq p "userId" :userId)
-   (eq p "operationId" :operationId) (eq p "operationType" :operationType)
+   (eq p "operationId" :operationId) (eq p "batchId" :batchId) (eq p "operationType" :operationType)
    (eq p "entityType" :entityType) (in? p "entityTypeIn" :entityType)
    (eq p "category" :category) (in? p "categoryIn" :category) (eq p "property" :property)
    (date-cmp p "afterTimestamp" :at >) (date-cmp p "beforeTimestamp" :at <)
-   (when (or (get p "deploymentId") (get p "batchId") (get p "externalTaskId")
+   (when (or (get p "deploymentId") (get p "externalTaskId")
              (get p "jobDefinitionId"))
      (constantly false))])
 
@@ -224,12 +245,12 @@
 (defn- matching [svc kind filters req]
   (let [p (params-of req)
         preds (predicates filters p)]
-    (->> (entries-of svc (visible-runs svc p))
+    (->> (entries-for svc kind (visible-runs svc p))
          (filter #(= kind (:log %)))
          (filter (fn [e] (every? #(% e) preds))))))
 
 (defn- resource
-  [svc path {:keys [kind filters sorts make by-id extra]}]
+  [svc path {:keys [kind filters sorts make by-id extra data?]}]
   (let [list-handler (fn [req]
                        (dto/ok (->> (sorted (matching svc kind filters req) sorts (sorting req))
                                     (#(paged % req))
@@ -238,7 +259,7 @@
         by-id-handler (fn [req]
                         (let [wanted (dto/path req :id)
                               e (first (filter #(= wanted (:id %))
-                                               (entries-of svc (visible-runs svc {}))))]
+                                               (entries-for svc kind (visible-runs svc {}))))]
                           (if (and e (= kind (:log e)))
                             (dto/ok (make e))
                             (dto/fail 404 "InvalidRequestException"
@@ -248,15 +269,24 @@
         text-handler (fn [req]
                        (let [wanted (dto/path req :id)
                              e (first (filter #(= wanted (:id %))
-                                              (entries-of svc (visible-runs svc {}))))]
+                                              (entries-for svc kind (visible-runs svc {}))))]
                          (if (and e (= kind (:log e)) (:details e))
                            {:status 200 :headers {"content-type" "text/plain"} :body (:details e)}
-                           (dto/fail 406 "NotAcceptableException" "HTTP 406 Not Acceptable"))))]
+                           (dto/fail 406 "NotAcceptableException" "HTTP 406 Not Acceptable"))))
+        data-handler (fn [req]
+                       (let [wanted (dto/path req :id)
+                             e (first (filter #(= wanted (:id %))
+                                              (entries-for svc kind (visible-runs svc {}))))]
+                         (if (and e (= kind (:log e)))
+                           (variables/binary-value svc (:value e) wanted)
+                           (dto/fail 404 "InvalidRequestException"
+                                     (str "Historic detail with Id '" wanted "' does not exist.")))))]
     (cond-> [path
              ["" {:get {:handler list-handler} :post {:handler list-handler}}]
              ["/count" {:get {:handler count-handler} :post {:handler count-handler}}]]
       by-id (conj (cond-> ["/{id}" ["" {:get {:handler by-id-handler}}]]
-                    extra (conj [extra {:get {:handler text-handler}}]))))))
+                    extra (conj [extra {:get {:handler text-handler}}])
+                    data? (conj ["/data" {:get {:handler data-handler}}]))))))
 
 (def ^:private job-sorts
   {"timestamp" :at "occurrence" :at "jobId" :jobId "jobDefinitionId" :jobDefinitionId
@@ -311,6 +341,20 @@
    :variableInstanceId :variableType :value :valueInfo :initial :revision
    :errorMessage])
 
+(defn- annotation-handler
+  "PUT set-annotation or clear-annotation of a user operation (all its entries)."
+  [{:keys [history]} clear?]
+  (fn [req]
+    (let [op-id (dto/path-uuid req :operationId)]
+      (try
+        (hist/annotate-operation! history op-id (when-not clear? (:annotation (dto/body req)))
+                                  {:actor (dto/actor req)})
+        (catch clojure.lang.ExceptionInfo e
+          (if (= :history/not-found (:type (ex-data e)))
+            (dto/fail 400 "BadUserRequestException" "operation is null" 0)
+            (throw e))))
+      dto/no-content)))
+
 (defn routes
   "Route data of the event-based history resources."
   [svc]
@@ -327,6 +371,9 @@
    (resource svc "/user-operation"
              {:kind :user-operation :filters operation-filters :sorts {"timestamp" :at}
               :make (comp #(fill operation-keys %) #(out :timestamp %))})
+   ["/user-operation/{operationId}"
+    ["/set-annotation" {:put {:handler (annotation-handler svc false)}}]
+    ["/clear-annotation" {:put {:handler (annotation-handler svc true)}}]]
    (resource svc "/detail"
-             {:kind :detail :filters detail-filters :sorts detail-sorts :by-id "detail"
+             {:kind :detail :filters detail-filters :sorts detail-sorts :by-id "detail" :data? true
               :make (comp #(fill detail-keys %) detail-out)})])

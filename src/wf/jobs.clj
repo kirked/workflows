@@ -10,6 +10,7 @@
   (:require [charred.api :as c]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
+            [wf.batch :as batch]
             [wf.job-definition :as jobdef]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
@@ -69,7 +70,7 @@
       :due-at (->instant (:due_at r)) :exclusive? (:exclusive r) :suspended? (:suspended r)
       :lock-owner (:lock_owner r) :lock-until (->instant (:lock_until r))
       :error-message (:error_message r) :created-at (->instant (:created_at r))
-      :payload (:payload r)})))
+      :batch-id (:batch_id r) :payload (:payload r)})))
 
 (defn- repeat-of [j]
   (some-> (:payload j) c/read-json (get "repeat")))
@@ -219,6 +220,33 @@
            {:now t :actor nil :op-id (:op-id result)}))
         (check-expiry! ex @owned))})))
 
+(defn- fire-batch-job!
+  "Runs a batch job: seeding, one execution job's items (all in this transaction, so they commit
+  or roll back together), or monitoring. Needs :batch-runner in the command service."
+  [{:keys [command] :as ex} {:keys [job-id batch-id]} opts]
+  (in-tx
+   command
+   (fn [tx]
+     (let [j (own! ex tx job-id opts)
+           b (or (batch/info tx batch-id)
+                 (throw (failure :job/lost "batch is gone" {:job-id job-id})))
+           t (now command)
+           role (batch/role (:payload j))
+           append! (fn [decided]
+                     (batch/append! command tx batch-id (:period b) decided
+                                    {:now t :actor nil :op-id ((:ids command))}))]
+       (case role
+         "seed" (append! (batch/seed command tx b job-id))
+         "monitor" (append! (batch/monitor command tx b job-id t))
+         "execute"
+         (let [run! (or (:batch-runner command)
+                        (throw (failure :batch/no-runner "no batch runner" {:batch-id batch-id})))
+               items (batch/job-items (:payload j))]
+           (run! command tx b items)
+           (append! [(batch/executed batch-id job-id (count items))])))
+       (check-expiry! ex j)
+       (query command tx :job-unlock {:job-id job-id :owner (:owner ex)})))))
+
 (defn- stacktrace [^Throwable t]
   (let [w (StringWriter.)]
     (.printStackTrace t (PrintWriter. w true))
@@ -249,12 +277,29 @@
             {:now t :actor nil :op-id ((:ids command))})
            (query command tx :job-unlock {:job-id job-id :owner owner})))))))
 
+(defn- record-batch-failure!
+  [{:keys [command owner]} {:keys [job-id batch-id] :as j} message details]
+  (in-tx
+   command
+   (fn [tx]
+     (let [cur (job command tx job-id :job-for-update)
+           b (batch/info tx batch-id)]
+       (when (and b (= owner (:lock-owner cur)))
+         (batch/append! command tx batch-id (:period b)
+                        (batch/failure command j batch-id message details
+                                       (boolean (seq (query command tx :job-incidents {:job-id job-id}))))
+                        {:now (now command) :actor nil :op-id ((:ids command))})
+         (query command tx :job-unlock {:job-id job-id :owner owner}))))))
+
 (defn- record-failure!
-  [{:keys [command owner] :as ex} {:keys [job-id run-id] :as j} ^Throwable t]
+  [{:keys [command owner] :as ex} {:keys [job-id run-id batch-id] :as j} ^Throwable t]
   (let [message (or (not-empty (ex-message t)) (.getName (class t)))
         details (stacktrace t)]
-    (if-not run-id
+    (cond
+      batch-id (record-batch-failure! ex j message details)
+      (not run-id)
       (record-start-failure! ex j message details)
+      :else
       (cmd/execute!
        command run-id
        {:type :job/fail :job-id job-id :message message :details details
@@ -275,9 +320,10 @@
   (try
     (if-let [j (job command (:ds command) job-id)]
       (try
-        (if (:run-id j)
-          (fire-run-job! ex j opts)
-          (fire-start-job! ex j opts))
+        (cond
+          (:batch-id j) (fire-batch-job! ex j opts)
+          (:run-id j) (fire-run-job! ex j opts)
+          :else (fire-start-job! ex j opts))
         :done
         (catch Throwable t
           (cond
@@ -312,7 +358,7 @@
              (let [j (or (job command tx job-id :job-for-update)
                          (throw (failure :job/not-found "no such job" {:job-id job-id})))
                    t (now command)]
-               (when-not (#{"async" "timer"} (:kind j))
+               (when-not (#{"async" "timer" "batch"} (:kind j))
                  (throw (failure :job/not-executable "not an engine job" {:job-id job-id})))
                (when (some-> ^Instant (:lock-until j) (.isAfter t))
                  (throw (failure :job/locked "job is being executed" {:job-id job-id})))

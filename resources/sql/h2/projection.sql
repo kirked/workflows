@@ -15,3 +15,9 @@ WHERE filter_id = :filter-id
 -- :name insert-filter :! :n
 INSERT INTO wf.filters (filter_id, resource_type, name, owner, query, properties)
 VALUES (:filter-id, :resource-type, :name, :owner, :query, :properties)
+
+-- :name insert-batch :! :n
+INSERT INTO wf.batches (batch_id, period, type, suspended, total_jobs, created_jobs, jobs_per_seed,
+                        items_per_job, config, started_by, started_at)
+VALUES (:batch-id, :period, :type, false, :total-jobs, 0, :jobs-per-seed, :items-per-job, :config,
+        :started-by, :started-at)

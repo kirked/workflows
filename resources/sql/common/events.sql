@@ -12,3 +12,7 @@ SELECT run_id, period
 FROM wf.runs
 WHERE run_id = :run-id AND open
 FOR UPDATE
+
+-- :name batch-streams :? :*
+-- Id and period of every batch stream, by creation.
+SELECT stream_id, period FROM wf.events WHERE stream_kind = 'batch' AND seq = 1 ORDER BY at, stream_id

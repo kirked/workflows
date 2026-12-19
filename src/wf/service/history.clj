@@ -12,6 +12,8 @@
     :history/mode-unsupported  :mode"
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
+            [wf.history.ttl :as ttl]
+            [wf.query.coerce :as coerce]
             [wf.schema.event :as ev]
             [wf.service.definition :as definition]
             [wf.store.events :as events]
@@ -49,9 +51,18 @@
                                         :mode (removal/event-mode history-mode seqs)}
                                  reason (assoc :reason reason))))
 
-(defn- delete-in!
-  "Appends the deletions [[stream decided] ...] in one transaction and applies the mode."
-  [svc actor streams]
+(defn- project-by-run!
+  "Projects events as the run commands do, a run's events together, so that `runs.seq` follows."
+  [svc tx stored]
+  (let [runs (group-by #(when (= :run (:stream/kind %)) (:stream/id %)) stored)]
+    (doseq [[run-id evs] runs]
+      ((:project! svc) tx (cond-> {:events evs}
+                            run-id (assoc :run-id run-id :root-id (:root-id (first evs))))))))
+
+(defn- append-in!
+  "Appends the events [[stream decided] ...] in one transaction; `after` gets the stored events.
+  Without `by-run?` they are projected as one batch."
+  [svc actor streams after & [by-run?]]
   (let [r (definition/run-tx
            svc
            (fn [tx]
@@ -61,10 +72,33 @@
                    stored (into [] (mapcat (fn [[stream decided]]
                                              (definition/append! svc tx stream [decided] ctx)))
                                 streams)]
-               ((:project! svc) tx {:events stored})
-               (apply-mode! svc tx (:history-mode svc) stored)
+               (if by-run?
+                 (project-by-run! svc tx stored)
+                 ((:project! svc) tx {:events stored}))
+               (after tx stored)
                {:op-id op-id :events stored})))]
     (count (:events r))))
+
+(defn- delete-in!
+  "Appends the deletions [[stream decided] ...] in one transaction and applies the mode."
+  [svc actor streams]
+  (append-in! svc actor streams #(apply-mode! svc %1 (:history-mode svc) %2)))
+
+;;; Annotations
+
+(defn annotate-operation!
+  "Sets (or with a nil `annotation` clears) the annotation of every entry of the user operation
+  `op-id`. Not found when no run holds the operation."
+  [svc op-id annotation {:keys [actor]}]
+  (authz/check! :operation-log/update {:any "*"})
+  (let [rows (q svc (:ds svc) :operation-runs {:op-id op-id})]
+    (when (empty? rows) (throw (not-found :operation op-id)))
+    (append-in! svc actor
+                (for [r rows]
+                  [{:kind :run :id (:stream_id r) :period (events/->date (:period r)) :root-id (:root_id r)}
+                   (ev/decided :operation/annotated {:target-op-id op-id :annotation annotation})])
+                (fn [_ _]))
+    nil))
 
 ;;; Runs
 
@@ -132,6 +166,58 @@
                               (:root_id row) (assoc :root-id (:root_id row)))
                             (deleted-event svc (:stream_id row) [(:seq row)] nil)]])
     nil))
+
+;;; Removal times
+
+(defn- removal-event
+  [at decision-id]
+  (ev/decided :history/removal-time-set (cond-> {:removal-time at :strategy :absolute}
+                                          decision-id (assoc :decision-id decision-id))))
+
+(defn set-removal-time!
+  "Sets the removal time of the ended runs, decisions or batches `items` ([kind id] pairs, kind
+  :run, :decision or :batch); `how` is :cleared, :calculated (from the time to live of the
+  definition) or an instant. A run with `hierarchical?` sets that of its root. Items that are gone,
+  or runs and batches that have not ended, are skipped; returns how many were set."
+  [svc items {:keys [actor how hierarchical?]}]
+  (let [targets
+        (into []
+              (keep
+               (fn [[kind id]]
+                 (case kind
+                   :run
+                   (let [row (q svc (:ds svc) :get-run {:run-id id})
+                         row (if (and row hierarchical? (not= id (:root_id row)))
+                               (q svc (:ds svc) :get-run {:run-id (:root_id row)})
+                               row)]
+                     (when (and row (not (:open row)))
+                       [{:kind :run :id (:run_id row) :period (events/->date (:period row))
+                         :root-id (:root_id row)}
+                        (removal-event (case how
+                                         :cleared nil
+                                         :calculated (ttl/removal-time (coerce/->instant (:ended_at row))
+                                                                       (:time_to_live row))
+                                         how)
+                                       nil)]))
+                   :decision
+                   (when-let [row (q svc (:ds svc) :get-decision {:decision-id id})]
+                     [(cond-> {:kind (if (:run_id row) :run :decision) :id (:stream_id row)
+                               :period (events/->date (:period row))}
+                        (:root_id row) (assoc :root-id (:root_id row)))
+                      (removal-event (case how
+                                       :cleared nil
+                                       :calculated (ttl/removal-time (coerce/->instant (:evaluated_at row))
+                                                                     (:time_to_live row))
+                                       how)
+                                     id)])
+                   :batch
+                   (when-let [row (q svc (:ds svc) :get-batch {:batch-id id})]
+                     (when (:ended_at row)
+                       [{:kind :batch :id id :period (events/->date (:period row))}
+                        (removal-event (when (instance? java.time.Instant how) how) nil)])))))
+              items)]
+    (when (seq targets) (append-in! svc actor targets (fn [_ _]) true))
+    (count targets)))
 
 ;;; Redaction (operator)
 

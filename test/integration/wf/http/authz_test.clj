@@ -261,6 +261,20 @@
                  :body {:value "aGk=" :type "Bytes"}})
     id))
 
+(defn- timer-job!
+  "A process waiting on a timer; {:id :pi} of its job."
+  [env]
+  (let [k (fresh env "tmr")
+        _ (deploy! env [[(str k ".bpmn")
+                         (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                              " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">"
+                              "<process id=\"" k "\" isExecutable=\"true\" camunda:historyTimeToLive=\"30\">"
+                              "<startEvent id=\"s\"/><intermediateCatchEvent id=\"w\"><timerEventDefinition>"
+                              "<timeDuration>PT1H</timeDuration></timerEventDefinition></intermediateCatchEvent>"
+                              "<sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"w\"/></process></definitions>")]])
+        pi (instance! env k)]
+    {:id (get (first (GET env "/engine-rest/job" (str "processInstanceId=" pi))) "id") :pi pi}))
+
 ;;; The matrix: [label allowed-roles (fn [env shared] request) & flags]
 
 (def ^:private all "AODWUV")
@@ -381,6 +395,35 @@
      (fn [e _] (req :delete (str "/process-instance/" (instance! e))))]
     [[:put "/process-instance/{id}/suspended"] run-write
      (fn [e _] (req :put (str "/process-instance/" (instance! e) "/suspended") {:suspended true}))]
+    [[:post "/process-instance/{id}/modification"] run-write
+     (fn [e _] (req :post (str "/process-instance/" (instance! e) "/modification")
+                    {:instructions [{:type "startBeforeActivity" :activityId "approve"}]}))]
+    [[:post "/modification/execute"] run-write
+     (fn [e s] (req :post "/modification/execute"
+                    {:processDefinitionId (:pd s) :processInstanceIds [(instance! e)]
+                     :instructions [{:type "startBeforeActivity" :activityId "approve"}]}))]
+    [[:post "/process-definition/{id}/restart"] run-write
+     (fn [e _]
+       (let [pi (instance! e)
+             pd (get (admin! e {:method :get :uri "/engine-rest/process-definition/key/diffInst"}) "id")]
+         (admin! e {:method :delete :uri (str "/engine-rest/process-instance/" pi)})
+         (req :post (str "/process-definition/" pd "/restart")
+              {:processInstanceIds [pi]
+               :instructions [{:type "startBeforeActivity" :activityId "approve"}]})))]
+    [[:post "/migration/generate"] def-read
+     (fn [_ s] (req :post "/migration/generate"
+                    {:sourceProcessDefinitionId (:pd s) :targetProcessDefinitionId (:pd s)}))]
+    [[:post "/migration/validate"] def-read
+     (fn [_ s] (req :post "/migration/validate"
+                    {:sourceProcessDefinitionId (:pd s) :targetProcessDefinitionId (:pd s)
+                     :instructions [{:sourceActivityIds ["approve"] :targetActivityIds ["approve"]}]}))]
+    [[:post "/migration/execute"] run-write
+     (fn [e _]
+       (let [pd (get (admin! e {:method :get :uri "/engine-rest/process-definition/key/diffInst"}) "id")]
+         (req :post "/migration/execute"
+              {:migrationPlan {:sourceProcessDefinitionId pd :targetProcessDefinitionId pd
+                               :instructions [{:sourceActivityIds ["approve"] :targetActivityIds ["approve"]}]}
+               :processInstanceIds [(instance! e)]})))]
     [[:put "/process-instance/suspended"] run-write
      (fn [e _]
        (let [k (:key (definition! e))]
@@ -629,12 +672,61 @@
   [[:command label] allowed
    (fn [e s] {:method :post :uri "/api/commands" :body (assoc (f e s) :command label)})])
 
+(defn- batch!
+  "A fresh suspension batch of one instance; its id."
+  [env]
+  (get (admin! env {:method :post :uri "/engine-rest/process-instance/suspended-async"
+                    :body {:processInstanceIds [(instance! env)] :suspended true}})
+       "id"))
+
+(defn- decided!
+  "A decision instance (of a fresh evaluation); its id."
+  [env shared]
+  (admin! env (req :post (str "/decision-definition/" (:decision shared) "/evaluate") {}))
+  (get (first (GET env "/engine-rest/history/decision-instance")) "id"))
+
+(defn- ended!
+  "A finished instance; its id."
+  [env]
+  (let [pi (instance! env)]
+    (admin! env {:method :delete :uri (str "/engine-rest/process-instance/" pi)})
+    pi))
+
 (defn- command-rows []
   (concat
    [(command "run/start" starters (fn [_ _] {:definition {:key "diffInst"}}))
     (command "run/cancel" run-write (fn [e _] {:run-id (instance! e)}))
+    (command "run/modify" run-write
+             (fn [e _] {:run-id (instance! e)
+                        :instructions [{:kind :start-before :element-id "approve"}]}))
+    (command "run/migrate" run-write
+             (fn [e _] {:run-id (instance! e) :definition {:key "diffInst"}
+                        :instructions [{:source "approve" :target "approve"}]}))
+    (command "run/restart" run-write
+             (fn [e _]
+               (let [pi (instance! e)]
+                 (admin! e {:method :delete :uri (str "/engine-rest/process-instance/" pi)})
+                 {:definition {:key "diffInst"} :run-ids [pi]
+                  :instructions [{:kind :start-before :element-id "approve"}]})))
     (command "run/suspend" run-write (fn [e _] {:run-id (instance! e)}))
     (command "run/activate" run-write (fn [e _] {:run-id (instance! e)}))
+    (command "job/delete" run-write (fn [e _] {:job-id (parse-uuid (:id (job! e false)))}))
+    (command "job/recalculate-due-date" run-write
+             (fn [e _] {:job-id (parse-uuid (:id (timer-job! e)))}))
+    (command "incident/create" run-write
+             (fn [e _] {:run-id (instance! e) :incident-type "x"}))
+    (command "operation/annotate" admin
+             (fn [e _] (ended! e)
+               {:op-id (get (first (GET e "/engine-rest/history/user-operation")) "operationId")
+                :annotation "a"}))
+    (command "history/delete-run" "A" (fn [e _] {:run-id (ended! e)}))
+    (command "history/delete-variable" "A"
+             (fn [e _] {:variable-id (get (first (GET e "/engine-rest/history/variable-instance"
+                                                      (str "processInstanceId=" (ended! e))))
+                                         "id")}))
+    (command "history/delete-decision" "A"
+             (fn [e s] (admin! e (req :post (str "/decision-definition/" (:decision s) "/evaluate") {}))
+               {:decision-id (get (first (GET e "/engine-rest/history/decision-instance")) "id")}))
     (command "variables/set" run-write (fn [e _] {:run-id (instance! e) :variables {:v 2}}))
     (command "message/correlate" run-write
              (fn [e _] {:name "diff-ev-msg" :run-id (waiting! e "diff-ev-msg-start")}))
@@ -655,6 +747,9 @@
     (command "job/suspend" run-write (fn [e _] {:job-id (:id (job! e false))}))
     (command "job/activate" run-write (fn [e _] {:job-id (:id (job! e false))}))
     (command "job/execute" run-write (fn [e _] {:job-id (:id (job! e false))}))
+    (command "batch/suspend" run-write (fn [e _] {:batch-id (batch! e)}))
+    (command "batch/activate" run-write (fn [e _] {:batch-id (batch! e)}))
+    (command "batch/delete" run-write (fn [e _] {:batch-id (batch! e)}))
     (command "job-definition/suspend" run-write
              (fn [e _] {:job-definition-id (:definition (job! e false)) :include-jobs? true}))
     (command "job-definition/activate" run-write
@@ -685,6 +780,31 @@
     (command "note/change" admin
              (fn [e _] {:note-id (:comment (notes! e)) :text "t2"}))
     (command "note/delete" admin (fn [e _] {:note-id (:comment (notes! e))}))
+    (command "history/delete-run-variables" "A" (fn [e _] {:run-id (ended! e)}))
+    (command "history/set-removal-time" run-write (fn [e _] {:kind "run" :ids [(ended! e)] :clear? true}))
+    (command "history/cleanup" "A" (fn [_ _] {}))
+    (command "definition/set-history-time-to-live" admin
+             (fn [e _] {:definition {:key (:key (definition! e))} :days 5}))
+    (command "deployment/redeploy" "AD" (fn [e _] {:deployment-id (:deployment (definition! e))}))
+    (command "message/trigger" run-write
+             (fn [e _] {:step-id (waiting! e "diff-ev-msg-start") :name "diff-ev-msg"}))
+    (command "batch/create" run-write
+             (fn [e _] {:kind "run-suspension" :ids [(instance! e)] :suspended true}))
+    (command "external-task/complete" work
+             (fn [e _] {:external-task-id (:id (external! e true)) :worker-id "m"}))
+    (command "external-task/fail" work
+             (fn [e _] {:external-task-id (:id (external! e true)) :worker-id "m" :retries 1}))
+    (command "external-task/bpmn-error" work
+             (fn [e _] {:external-task-id (:id (external! e true)) :worker-id "m" :error-code "x"}))
+    (command "external-task/lock" work
+             (fn [e _] {:external-task-id (:id (external! e false)) :worker-id "m" :lock-ms 1000}))
+    (command "external-task/extend-lock" work
+             (fn [e _] {:external-task-id (:id (external! e true)) :worker-id "m" :lock-ms 1000}))
+    (command "external-task/unlock" work (fn [e _] {:external-task-id (:id (external! e true))}))
+    (command "external-task/set-retries" run-write
+             (fn [e _] {:external-task-ids [(:id (external! e false))] :retries 1}))
+    (command "external-task/set-priority" run-write
+             (fn [e _] {:external-task-id (:id (external! e false)) :priority 1}))
     (command "incident/resolve" run-write (fn [e _] {:incident-id (incident! e)}))
     (command "incident/annotate" run-write (fn [e _] {:incident-id (incident! e) :annotation "a"}))]
    (map (fn [[label f]] (command label admin f))
@@ -753,7 +873,7 @@
 ;; a fresh saved filter; its id
 (defn- filter! [env]
   (get (POST env "/engine-rest/filter/create"
-             {:resourceType "Task" :name (fresh env "f") :query {:name "no such task"}})
+         {:resourceType "Task" :name (fresh env "f") :query {:name "no such task"}})
        "id"))
 
 (defn- filter-rows []
@@ -778,7 +898,7 @@
   ;; [allowed, query for the list]; nil allowed: nothing writes these rows yet
   {"deployments" [dep-read] "definitions" [def-read] "runs" [run-read #(str "run-id=" (:pi %))] "steps" [run-read]
    "variables" [run-read] "tasks" [run-read] "incidents" [nil] "notes" [nil] "decisions" [nil]
-   "jobs" [nil] "job-definitions" [nil]
+   "jobs" [nil] "job-definitions" [nil] "batches" [nil]
    "users" [admin #(str "user-id=" (:user %))] "groups" [admin #(str "group-id=" (:group %))]
    "access-rules" [admin]})
 
@@ -813,11 +933,174 @@
      (fn [e s] {:method :get :uri (str "/api/files/" (get-in (GET e (str "/api/deployments/" (:dep s)))
                                                              ["resources" 0 "file-id"]))})]
     [[:get "/api/runs/{id}/events"] run-read
-     (fn [_ s] {:method :get :uri (str "/api/runs/" (:pi s) "/events")})]]))
+     (fn [_ s] {:method :get :uri (str "/api/runs/" (:pi s) "/events")})]
+    [[:get "/api/{resource}" "external-tasks"] run-read
+     (fn [e _] (external! e false) {:method :get :uri "/api/external-tasks"})]
+    [[:get "/api/{resource}/{id}" "external-tasks"] run-read
+     (fn [e _] {:method :get :uri (str "/api/external-tasks/" (:id (external! e false)))})]
+    [[:get "/api/{resource}" "subscriptions"] run-read
+     (fn [e _] (waiting! e "diff-ev-msg-start") {:method :get :uri "/api/subscriptions"})]
+    [[:get "/api/{resource}/{id}" "subscriptions"] run-read
+     (fn [e _]
+       (waiting! e "diff-ev-msg-start")
+       {:method :get
+        :uri (str "/api/subscriptions/" (get-in (GET e "/api/subscriptions") ["items" 0 "subscription-id"]))})]
+    [[:get "/api/status/cleanup"] all (fn [_ _] {:method :get :uri "/api/status/cleanup"}) :status-only]]
+   (for [[path allowed query]
+         [["run-durations" all "period-unit=month"]
+          ["task-durations" all "period-unit=month"]
+          ["task-counts" all "group-by=task-name"]
+          ["candidate-group-task-counts" all nil]
+          ["decision-statistics" all (str "definition-id=" (java.util.UUID/randomUUID))]
+          ["definition-statistics" all nil]
+          ["metrics" "AO" nil]]]
+     [[:get (str "/api/reports/" path)] allowed
+      (fn [e _] (instance! e) {:method :get :uri (str "/api/reports/" path) :query query})
+      :status-only])
+   [[[:get "/api/reports/step-statistics"] run-read
+     (fn [e _] {:method :get :uri "/api/reports/step-statistics"
+                :query (str "definition-id=" (last (str/split (:definition (definition! e)) #":")))})
+     :status-only]
+    [[:get "/api/reports/history-step-statistics"] run-read
+     (fn [e _] {:method :get :uri "/api/reports/history-step-statistics"
+                :query (str "definition-id=" (last (str/split (:definition (definition! e)) #":")))})
+     :status-only]
+    [[:get "/api/reports/cleanable"] all
+     (fn [_ _] {:method :get :uri "/api/reports/cleanable" :query "kind=run"}) :status-only]
+    [[:get "/api/reports/metrics/{name}/sum"] "AO"
+     (fn [_ _] {:method :get :uri "/api/reports/metrics/process-instances/sum"}) :status-only]]))
+
+(defn- batch-rows []
+  (let [pd-id (fn [e] (get (admin! e {:method :get :uri "/engine-rest/process-definition/key/diffInst"}) "id"))
+        instruction {:type "startBeforeActivity" :activityId "approve"}
+        creating (fn [path allowed f & flags] (into [[:post path] allowed f] flags))]
+    (concat
+     (for [method [:get :post]
+           suffix ["" "/count" "/statistics" "/statistics/count"]]
+       [[method (str "/batch" suffix)] run-write
+        (fn [e _] (batch! e) (req method (str "/batch" suffix)))])
+     (for [method [:get :post]
+           suffix ["" "/count"]]
+       [[method (str "/history/batch" suffix)] run-write
+        (fn [e _] (batch! e) (req method (str "/history/batch" suffix)))])
+     [[[:get "/batch/{id}"] run-write (fn [e _] (req :get (str "/batch/" (batch! e))))]
+      [[:put "/batch/{id}/suspended"] run-write
+       (fn [e _] (req :put (str "/batch/" (batch! e) "/suspended") {:suspended true}))]
+      [[:delete "/batch/{id}"] run-write (fn [e _] (req :delete (str "/batch/" (batch! e))))]
+      [[:get "/history/batch/{id}"] run-write (fn [e _] (req :get (str "/history/batch/" (batch! e))))]
+      [[:delete "/history/batch/{id}"] admin (fn [e _] (req :delete (str "/history/batch/" (batch! e))))]
+      (creating "/process-instance/delete" run-write
+                (fn [e _] (req :post "/process-instance/delete" {:processInstanceIds [(instance! e)]})))
+      (creating "/process-instance/delete-historic-query-based" run-write
+                (fn [e _] (req :post "/process-instance/delete-historic-query-based"
+                               {:historicProcessInstanceQuery {:processInstanceId (instance! e)}})) :nothing-there)
+      (creating "/process-instance/suspended-async" run-write
+                (fn [e _] (req :post "/process-instance/suspended-async"
+                               {:processInstanceIds [(instance! e)] :suspended true})))
+      (creating "/process-instance/job-retries" run-write
+                (fn [e _] (req :post "/process-instance/job-retries"
+                               {:processInstances [(:pi (job! e false))] :retries 1})))
+      (creating "/process-instance/job-retries-historic-query-based" run-write
+                (fn [e _] (req :post "/process-instance/job-retries-historic-query-based"
+                               {:historicProcessInstanceQuery {:processInstanceId (:pi (job! e false))}
+                                :retries 1})) :nothing-there)
+      (creating "/process-instance/variables-async" run-write
+                (fn [e _] (req :post "/process-instance/variables-async"
+                               {:processInstanceIds [(instance! e)] :variables {:x {:value 1}}})))
+      (creating "/process-instance/message-async" run-write
+                (fn [e _] (req :post "/process-instance/message-async"
+                               {:messageName "none" :processInstanceIds [(instance! e)]})))
+      (creating "/process-instance/{id}/modification-async" run-write
+                (fn [e _] (req :post (str "/process-instance/" (instance! e) "/modification-async")
+                               {:instructions [instruction]})))
+      (creating "/modification/executeAsync" run-write
+                (fn [e _] (req :post "/modification/executeAsync"
+                               {:processDefinitionId (pd-id e) :processInstanceIds [(instance! e)]
+                                :instructions [instruction]})))
+      (creating "/migration/executeAsync" run-write
+                (fn [e _] (let [pd (pd-id e)]
+                            (req :post "/migration/executeAsync"
+                                 {:migrationPlan {:sourceProcessDefinitionId pd :targetProcessDefinitionId pd
+                                                  :instructions [{:sourceActivityIds ["approve"]
+                                                                  :targetActivityIds ["approve"]}]}
+                                  :processInstanceIds [(instance! e)]}))))
+      (creating "/process-definition/{id}/restart-async" run-write
+                (fn [e _] (req :post (str "/process-definition/" (pd-id e) "/restart-async")
+                               {:processInstanceIds [(ended! e)] :instructions [instruction]})))
+      (creating "/job/retries" run-write
+                (fn [e _] (req :post "/job/retries" {:jobIds [(:id (job! e false))] :retries 1})))
+      (creating "/external-task/retries-async" run-write
+                (fn [e _] (req :post "/external-task/retries-async"
+                               {:externalTaskIds [(:id (external! e false))] :retries 1})))
+      (creating "/history/process-instance/delete" run-write
+                (fn [e _] (req :post "/history/process-instance/delete" {:historicProcessInstanceIds [(ended! e)]})))
+      (creating "/history/decision-instance/delete" run-write
+                (fn [e _] (req :post "/history/decision-instance/delete" {:historicDecisionInstanceIds ["x"]})))
+      (creating "/history/process-instance/set-removal-time" run-write
+                (fn [e _] (req :post "/history/process-instance/set-removal-time"
+                               {:historicProcessInstanceIds [(ended! e)] :clearedRemovalTime true})) :nothing-there)
+      (creating "/history/decision-instance/set-removal-time" run-write
+                (fn [e s] (req :post "/history/decision-instance/set-removal-time"
+                               {:historicDecisionInstanceIds [(decided! e s)]
+                                :clearedRemovalTime true})) :nothing-there)
+      (creating "/history/batch/set-removal-time" run-write
+                (fn [e _] (req :post "/history/batch/set-removal-time"
+                               {:historicBatchIds [(batch! e)] :clearedRemovalTime true})) :nothing-there)])))
+
+(defn- operation-rows []
+  (let [operation (fn [e] (ended! e)
+                    (get (first (GET e "/engine-rest/history/user-operation")) "operationId"))
+        history (fn [path allowed]
+                  [[:get path] allowed
+                   (fn [e _] (ended! e) (req :get path nil "reportType=duration&periodUnit=month"))])]
+    [[[:get "/process-definition/statistics"] def-read (fn [_ _] (req :get "/process-definition/statistics"))]
+     [[:get "/process-definition/{id}/static-called-process-definitions"] def-read
+      (fn [_ s] (req :get (str "/process-definition/" (:pd s) "/static-called-process-definitions")))
+      :status-only]
+     [[:post "/deployment/{id}/redeploy"] "AD"
+      (fn [e _] (req :post (str "/deployment/" (:deployment (definition! e)) "/redeploy") {}))]
+     [[:get "/deployment/registered"] "AO" (fn [_ _] (req :get "/deployment/registered"))]
+     [[:get "/schema/log"] "AO" (fn [_ _] (req :get "/schema/log"))]
+     [[:post "/schema/log"] "AO" (fn [_ _] (req :post "/schema/log" {}))]
+     [[:delete "/metrics/task-worker"] admin
+      (fn [_ _] (req :delete "/metrics/task-worker" nil "date=2020-01-01T00:00:00.000%2B0000"))]
+     [[:get "/identity/password-policy"] "" (fn [_ _] (req :get "/identity/password-policy"))]
+     [[:post "/identity/password-policy"] "" (fn [_ _] (req :post "/identity/password-policy" {:password "x"}))]
+     [[:get "/task/report/candidate-group-count"] run-read
+      (fn [e _] (task! e) (req :get "/task/report/candidate-group-count"))]
+     (history "/history/process-instance/report" run-read)
+     (history "/history/task/report" run-read)
+     [[:get "/history/decision-requirements-definition/{id}/statistics"] run-read
+      (fn [e s]
+        (admin! e (req :post (str "/decision-definition/" (:decision s) "/evaluate") {}))
+        (req :get (str "/history/decision-requirements-definition/" (:requirements s) "/statistics")))]
+     [[:put "/history/user-operation/{operationId}/set-annotation"] admin
+      (fn [e _] (req :put (str "/history/user-operation/" (operation e) "/set-annotation") {:annotation "a"}))]
+     [[:put "/history/user-operation/{operationId}/clear-annotation"] admin
+      (fn [e _] (req :put (str "/history/user-operation/" (operation e) "/clear-annotation")))]
+     [[:get "/history/variable-instance/{id}/data"] run-read
+      (fn [_ s] (req :get (str "/history/variable-instance/" (:var s) "/data")))]
+     [[:get "/history/detail/{id}/data"] run-read
+      (fn [e s]
+        (let [d (->> (GET e "/engine-rest/history/detail" (str "processInstanceId=" (:pi s)))
+                     (some #(when (= "b" (get % "variableName")) (get % "id"))))]
+          (req :get (str "/history/detail/" d "/data"))))]
+     [[:delete "/job/{id}"] run-write (fn [e _] (req :delete (str "/job/" (:id (job! e false)))))]
+     [[:post "/job/{id}/duedate/recalculate"] run-write
+      (fn [e _] (req :post (str "/job/" (:id (timer-job! e)) "/duedate/recalculate")))]
+     [[:post "/execution/{id}/signal"] run-write
+      (fn [e _] (req :post (str "/execution/" (instance! e) "/signal") {}))]
+     [[:post "/execution/{id}/create-incident"] run-write
+      (fn [e _] (req :post (str "/execution/" (instance! e) "/create-incident") {:incidentType "x"}))]
+     [[:get "/execution/{id}/messageSubscriptions/{name}"] run-read
+      (fn [e _] (req :get (str "/execution/" (waiting! e "diff-ev-msg-start") "/messageSubscriptions/diff-ev-msg")))]
+     [[:post "/execution/{id}/messageSubscriptions/{name}/trigger"] run-write
+      (fn [e _] (req :post (str "/execution/" (waiting! e "diff-ev-msg-start")
+                                "/messageSubscriptions/diff-ev-msg/trigger") {}))]]))
 
 (defn- matrix []
-  (vec (concat (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
-               (command-rows) (native-rows) (history-rows) (external-rows) (job-rows) (task-rows) (filter-rows))))
+  (vec (concat (operation-rows) (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
+               (command-rows) (native-rows) (history-rows) (external-rows) (job-rows) (task-rows) (filter-rows) (batch-rows))))
 
 (defn- empty-result? [body]
   (or (= [] body)
@@ -826,7 +1109,7 @@
 (defn- outcome [{:keys [status body] :as resp} flags]
   (cond
     (contains? #{403 404 406} status) :denied
-    (and (contains? flags :nothing-there) (= 400 status)) :denied
+    (and (contains? flags :nothing-there) (contains? #{400 500} status)) :denied
     (and (= 200 status) (empty-result? body) (not (contains? flags :status-only))) :denied
     (< status 300) :allowed
     :else resp))

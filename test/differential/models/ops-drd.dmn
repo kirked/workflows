@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:camunda="http://camunda.org/schema/1.0/dmn" id="opsDrd" name="Ops DRD" namespace="urn:diff">
+  <decision id="opsA" name="A" camunda:historyTimeToLive="P30D"><variable name="o" typeRef="integer"/><literalExpression><text>1</text></literalExpression></decision>
+  <decision id="opsB" name="B" camunda:historyTimeToLive="P30D"><variable name="o" typeRef="integer"/><literalExpression><text>2</text></literalExpression></decision>
+</definitions>

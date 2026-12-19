@@ -121,8 +121,8 @@
 
 (defn- decide-loop
   [{:keys [invoke-handler beans ids languages store]} tx model st vs command now next-seq overrides
-   invoked caught-by-caller?]
-  (let [ctx {:now now :new-id ids :scoped-vars vs :next-seq next-seq :languages languages
+   invoked caught-by-caller? target-model]
+  (let [ctx {:target-model target-model :now now :new-id ids :scoped-vars vs :next-seq next-seq :languages languages
              :job-overrides overrides :caught-by-caller? caught-by-caller?
              :beans (update-vals beans #(zipmap (keys %) (keys %)))}]
     (decide/decide-invoking model st command ctx
@@ -190,6 +190,8 @@
     (when (ended? (:run/status st))
       (throw (failure :command/run-ended "run has ended" {:run-id run-id})))
     (let [model (load-model tx (:definition/id st))
+          target (when (= :run/migrate (:type command))
+                   (load-model tx (:target-definition-id command)))
           _ (authz/check! (if (and (= :variables/set (:type command)) (:task-id command))
                             :task-variables/set
                             (:type command))
@@ -197,13 +199,15 @@
                                              run-id)
                                            id/uuid->text)
                            :definition-key (:model/key model)
+                           :target-definition-key (:model/key target)
                            :task-id (some-> (:task-id command) id/uuid->text)})
-          op-id (ids)
+          op-id (or (:op-id command) (ids))
           [command files] (files/extract svc command)
           parent (if new? (:parent command) (:run/parent st))
           decided (decide-loop svc tx model st vs command now (inc (count prior))
                                (jobdef/overrides tx (:definition/id st)) invoked
-                               (when parent #(caught-by-caller? svc tx parent %1 %2)))
+                               (when parent #(caught-by-caller? svc tx parent %1 %2))
+                               target)
           decided (with-removal-time svc tx run-id root-id (:definition/id st) now decided)
           stored (append! svc tx t prior decided
                           {:now now :actor (:actor command) :op-id op-id})

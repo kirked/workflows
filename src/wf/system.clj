@@ -98,6 +98,9 @@
       :load-model ((resolve-fn 'wf.service.deploy/model-loader "model loader") kind)
       :project! @(resolve-fn 'wf.projection/project! "projection")
       :handlers registries
+      :batch-runner ((resolve-fn 'wf.http.batch/runner "batch runner")
+                     {:kind kind :history-mode (get-in cfg [:history/deletion :mode] :hide)
+                      :history-ttl (:history/ttl cfg)})
       :connectors connectors
       :languages (:languages cfg)
       :max-binary-bytes (get-in cfg [:variables :max-binary-bytes] 10485760)})))

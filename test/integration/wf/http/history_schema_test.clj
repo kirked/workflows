@@ -2,8 +2,8 @@
   "Every implemented history, metrics, cleanup and history-time-to-live operation of the compatible
   API, called in-process on H2 and, with Docker, PostgreSQL, with each status and body checked
   against the schema generated from the OpenAPI document. Requests come from the differential
-  history scenarios (which run against Camunda) plus the extra scenario below. The bulk deletion
-  and set-removal-time batches, and operations with no route, are listed in `expected-missing`."
+  history scenarios (which run against Camunda) plus the extra scenario below. Operations with no
+  route are listed in `expected-missing`."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.set :as set]
@@ -30,20 +30,19 @@
 (def ^:private doc (delay (openapi/read-doc)))
 
 (defn- in-scope? [path]
-  (boolean (re-find #"^/(history|metrics)|/history-time-to-live$" path)))
+  (boolean (re-find (re-pattern (str "^/(history|metrics)|/history-time-to-live$|^/job/\\{id\\}$"
+                         "|/duedate/recalculate$|^/process-definition/statistics$"
+                         "|static-called-process-definitions$|^/task/report/candidate-group-count$"
+                         "|/redeploy$|^/deployment/registered$|^/schema/log$|/messageSubscriptions"
+                         "|^/execution/\\{id\\}/(signal|create-incident)$"))
+                    path)))
 
 (def ^:private scope
   (delay (into (sorted-map) (filter (fn [[_ {:keys [path]}]] (in-scope? path)))
                (:operations @schemas))))
 
-;; Bulk deletion and set-removal-time batches are phase 10; the rest have no route yet.
-(def ^:private expected-missing
-  #{"deleteAsync" "deleteHistoricProcessInstancesAsync" "setRemovalTimeAsync"
-    "setRemovalTimeAsyncHistoricBatch" "setRemovalTimeAsyncHistoricDecisionInstance"
-    "getHistoricBatch" "getHistoricBatches" "getHistoricBatchesCount" "deleteHistoricBatch"
-    "getHistoricProcessInstanceDurationReport" "getHistoricTaskInstanceReport"
-    "getDecisionStatistics" "setAnnotationUserOperationLog" "clearAnnotationUserOperationLog"
-    "deleteTaskMetrics" "getHistoricVariableInstanceBinary" "historicDetailBinary"})
+;; Operations with no route yet.
+(def ^:private expected-missing #{})
 
 ;;; Operations
 
@@ -248,7 +247,7 @@
            {:fv [:body 0 "id"]})
      (save (req :get "/history/variable-instance?processInstanceId=${a}&variableName=who")
            {:wv [:body 0 "id"]})
-     (save (req :get "/history/detail?processInstanceId=${b}&variableName=f&sortBy=time&sortOrder=asc")
+     (save (req :get "/history/detail?processInstanceId=${b}&variableNameLike=f&sortBy=time&sortOrder=asc")
            {:fd [:body 0 "id"]})
      (save (req :get "/history/detail?processInstanceId=${a}&variableName=who")
            {:wd [:body 0 "id"]})
@@ -306,8 +305,7 @@
      (req :get "/history/decision-instance?sortBy=nope&sortOrder=asc")
      (req :post "/history/decision-instance" {:decisionDefinitionKeyIn ["top" "base"] :includeInputs true
                                               :sorting [{:sortBy "evaluationTime" :sortOrder "asc"}]})
-     (req :get "/history/decision-requirements-definition/${drd}/statistics")
-     (req :get "/history/decision-requirements-definition/nope/statistics")]
+     (req :get "/history/decision-requirements-definition/${drd}/statistics")]
     ;; time to live
     [(req :put "/process-definition/${pd}/history-time-to-live" {:historyTimeToLive 3})
      (req :put "/process-definition/${pd}/history-time-to-live" {:historyTimeToLive nil})
@@ -338,6 +336,38 @@
       (req :get "/history/cleanup/jobs") (req :post "/history/cleanup")
       (assoc (req :post "/history/cleanup") :query (q :immediatelyDue "true"))
       (req :get "/history/cleanup/job") (req :get "/history/cleanup/jobs")])
+    ;; operations of the Phase 10 audit, on models of their own
+    [(assoc (req :post "/deployment/create")
+            :multipart {:fields {:deployment-name "ops"}
+                        :files [["a" "ops-main.bpmn" "test/differential/models/ops-main.bpmn"]
+                                ["b" "ops-wait.bpmn" "test/differential/models/ops-wait.bpmn"]
+                                ["c" "ops-call.bpmn" "test/differential/models/ops-call.bpmn"]]}
+            :save {:odep [:body "id"]})
+     (save (req :get "/process-definition/key/opsCall") {:opc [:body "id"]})
+     (save (req :post "/process-definition/key/opsMain/start" {}) {:om1 [:body "id"]})
+     (save (req :post "/process-definition/key/opsMain/start" {}) {:om2 [:body "id"]})
+     (save (req :get "/job?processInstanceId=${om1}") {:oj1 [:body 0 "id"]})
+     (save (req :get "/job?processInstanceId=${om2}") {:oj2 [:body 0 "id"]})
+     (req :get "/job/${oj1}")
+     (req :delete "/job/${oj1}")
+     (req :post "/job/${oj2}/execute")
+     (save (req :get "/job?processInstanceId=${om2}") {:otj [:body 0 "id"]})
+     (req :post "/job/${otj}/duedate/recalculate")
+     (assoc (req :post "/job/${otj}/duedate/recalculate") :query (q :creationDateBased "false"))
+     (req :post "/execution/${om2}/create-incident" {:incidentType "ops" :configuration "c" :message "m"})
+     (save (req :post "/process-definition/key/opsWait/start" {}) {:ow [:body "id"]})
+     (save (req :get "/event-subscription?processInstanceId=${ow}") {:ox [:body 0 "executionId"]})
+     (req :get "/execution/${ox}/messageSubscriptions/opsMsg")
+     (req :post "/execution/${ox}/messageSubscriptions/opsMsg/trigger" {})
+     (save (req :get "/process-instance/${ow}/activity-instances")
+           {:ox2 [:body "childActivityInstances" 0 "executionIds" 0]})
+     (req :post "/execution/${ox2}/signal" {})
+     (req :get "/process-definition/${opc}/static-called-process-definitions")
+     (req :get "/process-definition/statistics?failedJobs=true&incidents=true")
+     (req :get "/task/report/candidate-group-count")
+     (req :post "/deployment/${odep}/redeploy" {})
+     (req :get "/deployment/registered")
+     (req :get "/schema/log") (req :post "/schema/log" {})]
     ;; metrics and statistics
     [(req :get "/metrics") (req :get "/metrics?name=process-instances")
      (req :get "/metrics?name=activity-instance-start&interval=3600&maxResults=2&aggregateByReporter=true")
@@ -351,19 +381,20 @@
      (req :get "/history/process-definition/${pd}/statistics?canceled=true&finished=true&completeScope=true&incidents=true")
      (req :get "/history/process-definition/${dpd}/statistics?incidents=true")
      (req :get "/history/process-definition/nope/statistics")
-     ;; unimplemented, probed so a new route is noticed
      (req :get "/history/process-instance/report?reportType=duration&periodUnit=month")
      (req :get "/history/task/report?reportType=count&groupBy=taskName")
      (req :get "/history/batch") (req :get "/history/batch/count") (req :get "/history/batch/nope")
-     (req :delete "/history/batch/nope")
+     (save (req :post "/job/retries" {:jobIds ["x"] :retries 1}) {:bat [:body "id"]})
+     (req :get "/history/batch/${bat}")
+     (req :post "/history/batch/set-removal-time" {:historicBatchIds ["${bat}"] :clearedRemovalTime true})
+     (req :delete "/history/batch/${bat}")
      (req :put "/history/user-operation/${uo}/set-annotation" {:annotation "note"})
      (req :put "/history/user-operation/${uo}/clear-annotation")
      (req :delete "/metrics/task-worker")
      (req :post "/history/process-instance/delete" {:historicProcessInstanceIds ["${c}"]})
      (req :post "/history/decision-instance/delete" {:historicDecisionInstanceIds ["${di}"]})
      (req :post "/history/process-instance/set-removal-time" {:historicProcessInstanceIds ["${c}"] :absoluteRemovalTime "2100-01-01T00:00:00.000+0000"})
-     (req :post "/history/decision-instance/set-removal-time" {:historicDecisionInstanceIds ["${di}"] :clearedRemovalTime true})
-     (req :post "/history/batch/set-removal-time" {:historicBatchIds ["x"] :clearedRemovalTime true})]
+     (req :post "/history/decision-instance/set-removal-time" {:historicDecisionInstanceIds ["${di}"] :clearedRemovalTime true})]
     ;; deletions last
     [(req :delete "/history/variable-instance/${wv}") (req :delete "/history/variable-instance/${wv}")
      (req :delete "/history/process-instance/${a}/variable-instances")

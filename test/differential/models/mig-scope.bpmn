@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:diff">
+  <bpmn:message id="M1" name="msgOld"/>
+  <bpmn:message id="M2" name="msgBoundaryOld"/>
+  <bpmn:message id="M3" name="msgES"/>
+  <bpmn:signal id="S1" name="sigOld"/>
+  <bpmn:process id="migU" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="s"/>
+    <bpmn:parallelGateway id="fork"/>
+    <bpmn:userTask id="U" camunda:assignee="kermit"/>
+    <bpmn:boundaryEvent id="Ubt" attachedToRef="U"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="Unew" attachedToRef="U"><bpmn:timerEventDefinition><bpmn:timeDuration>PT7H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:subProcess id="WRAP"><bpmn:startEvent id="Ws"/><bpmn:serviceTask id="X" camunda:type="external" camunda:topic="t1"/><bpmn:endEvent id="We"/><bpmn:sequenceFlow id="wf1" sourceRef="Ws" targetRef="X"/><bpmn:sequenceFlow id="wf2" sourceRef="X" targetRef="We"/></bpmn:subProcess><bpmn:boundaryEvent id="WRAPbt" attachedToRef="WRAP"><bpmn:timerEventDefinition><bpmn:timeDuration>PT9H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent><bpmn:sequenceFlow id="hb9" sourceRef="WRAPbt" targetRef="e2"/>
+    <bpmn:serviceTask id="AS" camunda:type="external" camunda:topic="t2" camunda:asyncBefore="true"/>
+    <bpmn:intermediateCatchEvent id="MC"><bpmn:messageEventDefinition messageRef="M1"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="TC"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="SC"><bpmn:signalEventDefinition signalRef="S1"/></bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="SPU"/>
+    <bpmn:boundaryEvent id="SPbt" attachedToRef="SPU"><bpmn:timerEventDefinition><bpmn:timeDuration>PT2H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:userTask id="MI"><bpmn:multiInstanceLoopCharacteristics isSequential="false"><bpmn:loopCardinality>3</bpmn:loopCardinality></bpmn:multiInstanceLoopCharacteristics></bpmn:userTask>
+    <bpmn:callActivity id="CA" calledElement="migChild"/>
+    <bpmn:subProcess id="ES" triggeredByEvent="true">
+      <bpmn:startEvent id="ESs" isInterrupting="false"><bpmn:messageEventDefinition messageRef="M3"/></bpmn:startEvent>
+      <bpmn:userTask id="ESU"/>
+      <bpmn:endEvent id="ESe"/>
+      <bpmn:sequenceFlow id="esf1" sourceRef="ESs" targetRef="ESU"/>
+      <bpmn:sequenceFlow id="esf2" sourceRef="ESU" targetRef="ESe"/>
+    </bpmn:subProcess>
+    <bpmn:endEvent id="e"/>
+    <bpmn:endEvent id="e2"/>
+    <bpmn:sequenceFlow id="f0" sourceRef="s" targetRef="fork"/>
+    <bpmn:sequenceFlow id="g1" sourceRef="fork" targetRef="U"/>
+    <bpmn:sequenceFlow id="g2" sourceRef="fork" targetRef="WRAP"/>
+    <bpmn:sequenceFlow id="g3" sourceRef="fork" targetRef="AS"/>
+    <bpmn:sequenceFlow id="g4" sourceRef="fork" targetRef="MC"/>
+    <bpmn:sequenceFlow id="g5" sourceRef="fork" targetRef="TC"/>
+    <bpmn:sequenceFlow id="g6" sourceRef="fork" targetRef="SC"/>
+    <bpmn:sequenceFlow id="g7" sourceRef="fork" targetRef="SPU"/>
+    <bpmn:sequenceFlow id="g8" sourceRef="fork" targetRef="MI"/>
+    <bpmn:sequenceFlow id="g9" sourceRef="fork" targetRef="CA"/>
+    <bpmn:sequenceFlow id="h1" sourceRef="U" targetRef="e"/>
+    <bpmn:sequenceFlow id="h2" sourceRef="WRAP" targetRef="e"/>
+    <bpmn:sequenceFlow id="h3" sourceRef="AS" targetRef="e"/>
+    <bpmn:sequenceFlow id="h4" sourceRef="MC" targetRef="e"/>
+    <bpmn:sequenceFlow id="h5" sourceRef="TC" targetRef="e"/>
+    <bpmn:sequenceFlow id="h6" sourceRef="SC" targetRef="e"/>
+    <bpmn:sequenceFlow id="h7" sourceRef="SPU" targetRef="e"/>
+    <bpmn:sequenceFlow id="h8" sourceRef="MI" targetRef="e"/>
+    <bpmn:sequenceFlow id="h9" sourceRef="CA" targetRef="e"/>
+    <bpmn:sequenceFlow id="hb1" sourceRef="Ubt" targetRef="e2"/>
+    <bpmn:sequenceFlow id="hb2" sourceRef="Unew" targetRef="e2"/>
+    <bpmn:sequenceFlow id="hb3" sourceRef="SPbt" targetRef="e2"/>
+  </bpmn:process>
+</bpmn:definitions>

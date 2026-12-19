@@ -8,6 +8,14 @@ WHERE run_id = :run-id AND open
 SELECT step_id, run_id, process_step_id, parent_id FROM wf.steps
 WHERE step_id = :step-id AND open
 
+-- :name candidate-group-counts :? :*
+-- Candidate links of unassigned tasks per group (a task without a group link counts under null).
+SELECT p.group_id, COUNT(*) AS n
+FROM wf.tasks t
+LEFT JOIN wf.participants p ON p.task_id = t.task_id AND p.open AND p.role = 'candidate'
+WHERE t.open AND t.assignee IS NULL AND t.task_id IN (:v*:task-ids)
+GROUP BY p.group_id ORDER BY p.group_id
+
 -- :name run-state :? :1
 SELECT CAST(state AS VARCHAR) AS state FROM wf.runs WHERE run_id = :run-id AND open
 
@@ -35,3 +43,10 @@ WHERE v.variable_id = :variable-id AND v.open AND v.status = 'created'
 
 -- :name get-stored-file :? :1
 SELECT file_id, name, media_type, content FROM wf.files WHERE file_id = :file-id
+
+-- :name get-any-run :? :1
+-- The run's row, open or finished (the open one first).
+SELECT run_id, root_id, definition_id, business_key, open FROM wf.runs
+WHERE run_id = :run-id
+ORDER BY open DESC
+LIMIT 1

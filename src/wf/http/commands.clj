@@ -1,20 +1,31 @@
 (ns wf.http.commands
   "POST /api/commands (DESIGN 8.4). `requests` are the request schemas; engine commands are built
   from them and checked against wf.schema.command. Later phases add their commands here."
-  (:require [malli.core :as m]
+  (:require [charred.api :as c]
+            [clojure.string :as str]
+            [malli.core :as m]
             [malli.error :as me]
             [wf.authz.context :as authz]
             [wf.http.format :as fmt]
+            [wf.http.nativebatch :as nbatch]
             [wf.id :as id]
+            [wf.query :as q]
+            [wf.query.build :as build]
             [wf.query.coerce :as coerce]
             [wf.schema.command :as schema]
+            [wf.schema.event :as ev]
             [wf.schema.value :as v]
             [wf.service.access :as access]
+            [wf.service.batch :as batch]
+            [wf.service.cleanup :as cleanup]
             [wf.service.command :as cmd]
             [wf.service.correlate :as correlate]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
+            [wf.service.external :as external]
+            [wf.service.history :as history]
             [wf.service.identity :as identity]
+            [wf.service.instance :as instance]
             [wf.service.job :as job]
             [wf.service.note :as note]
             [wf.service.signal :as signal]
@@ -39,6 +50,13 @@
 (defn- request [t & fields]
   [t (into [:map {:closed true} [:command [:= t]]] fields)])
 
+(defn- one-of
+  "A request that must name exactly one of the optional fields `ks`."
+  [[t schema] & ks]
+  [t [:and schema
+      [:fn {:error/message (str "exactly one of " (str/join ", " (map #(str ":" (name %)) ks)))}
+       #(= 1 (count (filter (partial contains? %) ks)))]]])
+
 (def ^:private rule-fields
   [[:effect [:enum :global :grant :revoke]]
    [:user-id {:optional true} :string]
@@ -56,8 +74,41 @@
              [:start-element {:optional true} :string]
              [:variables {:optional true} Vars])
     (request :run/cancel [:run-id :uuid] [:reason {:optional true} :string])
-    (request :run/suspend [:run-id :uuid])
-    (request :run/activate [:run-id :uuid])
+    (request :run/modify
+             [:run-id :uuid]
+             [:instructions [:vector {:min 1} ev/ModifyInstruction]]
+             [:skip-custom-listeners? {:optional true} :boolean]
+             [:skip-io-mappings? {:optional true} :boolean]
+             [:annotation {:optional true} [:maybe :string]])
+    (request :run/restart
+             [:definition Definition]
+             [:run-ids [:vector {:min 1} :uuid]]
+             [:instructions [:vector {:min 1} ev/ModifyInstruction]]
+             [:initial-variables? {:optional true} :boolean]
+             [:without-business-key? {:optional true} :boolean]
+             [:skip-custom-listeners? {:optional true} :boolean]
+             [:skip-io-mappings? {:optional true} :boolean])
+    (request :run/migrate
+             [:run-id :uuid]
+             [:definition Definition]
+             [:instructions [:vector {:min 1}
+                             [:map {:closed true}
+                              [:source :string] [:target :string]
+                              [:update-event-trigger? {:optional true} :boolean]]]]
+             [:variables {:optional true} Vars]
+             [:skip-custom-listeners? {:optional true} :boolean]
+             [:skip-io-mappings? {:optional true} :boolean]
+             [:annotation {:optional true} [:maybe :string]])
+    (one-of (request :run/suspend
+                     [:run-id {:optional true} :uuid]
+                     [:run-ids {:optional true} [:vector {:min 1} :uuid]]
+                     [:definition {:optional true} Definition])
+            :run-id :run-ids :definition)
+    (one-of (request :run/activate
+                     [:run-id {:optional true} :uuid]
+                     [:run-ids {:optional true} [:vector {:min 1} :uuid]]
+                     [:definition {:optional true} Definition])
+            :run-id :run-ids :definition)
     (request :variables/set
              [:run-id {:optional true} :uuid]
              [:scope {:optional true} :uuid]
@@ -147,16 +198,86 @@
     (request :job/set-retries [:job-id :uuid] [:retries [:int {:min 0 :max 100}]])
     (request :job/set-due-date [:job-id :uuid] [:due inst?])
     (request :job/set-priority [:job-id :uuid] [:priority :int])
-    (request :job/suspend [:job-id :uuid])
-    (request :job/activate [:job-id :uuid])
+    (one-of (request :job/suspend
+                     [:job-id {:optional true} :uuid]
+                     [:run-id {:optional true} :uuid]
+                     [:job-definition-id {:optional true} :uuid]
+                     [:definition {:optional true} Definition])
+            :job-id :run-id :job-definition-id :definition)
+    (one-of (request :job/activate
+                     [:job-id {:optional true} :uuid]
+                     [:run-id {:optional true} :uuid]
+                     [:job-definition-id {:optional true} :uuid]
+                     [:definition {:optional true} Definition])
+            :job-id :run-id :job-definition-id :definition)
     (request :job/execute [:job-id :uuid])
-    (request :job-definition/suspend [:job-definition-id :uuid] [:include-jobs? {:optional true} :boolean])
-    (request :job-definition/activate [:job-definition-id :uuid] [:include-jobs? {:optional true} :boolean])
+    (request :batch/suspend [:batch-id :uuid])
+    (request :batch/activate [:batch-id :uuid])
+    (request :batch/delete [:batch-id :uuid] [:cascade? {:optional true} :boolean])
+    (one-of (request :job-definition/suspend
+                     [:job-definition-id {:optional true} :uuid]
+                     [:definition {:optional true} Definition]
+                     [:include-jobs? {:optional true} :boolean])
+            :job-definition-id :definition)
+    (one-of (request :job-definition/activate
+                     [:job-definition-id {:optional true} :uuid]
+                     [:definition {:optional true} Definition]
+                     [:include-jobs? {:optional true} :boolean])
+            :job-definition-id :definition)
     (request :job-definition/set-priority
              [:job-definition-id :uuid]
              [:priority [:maybe :int]]
              [:include-jobs? {:optional true} :boolean])
     (request :job-definition/set-retries [:job-definition-id :uuid] [:retries [:int {:min 0 :max 100}]])
+    (request :job/delete [:job-id :uuid])
+    (request :job/recalculate-due-date [:job-id :uuid] [:creation-based? {:optional true} :boolean])
+    (request :incident/create
+             [:run-id :uuid]
+             [:step-id {:optional true} :uuid]
+             [:incident-type [:string {:min 1}]]
+             [:configuration {:optional true} [:maybe :string]]
+             [:message {:optional true} [:maybe :string]])
+    (request :operation/annotate [:op-id :uuid] [:annotation [:maybe :string]])
+    (request :history/delete-run [:run-id :uuid])
+    (request :history/delete-variable [:variable-id :uuid])
+    (request :history/delete-decision [:decision-id :uuid])
+    (request :history/delete-run-variables [:run-id :uuid])
+    (request :history/set-removal-time
+             [:kind [:enum :run :decision :batch]]
+             [:ids [:vector {:min 1} :uuid]]
+             [:removal-time {:optional true} inst?]
+             [:clear? {:optional true} :boolean]
+             [:hierarchical? {:optional true} :boolean])
+    (request :history/cleanup)
+    (request :definition/set-history-time-to-live [:definition Definition] [:days [:int {:min 0}]])
+    (request :deployment/redeploy
+             [:deployment-id :uuid]
+             [:file-ids {:optional true} [:vector :uuid]]
+             [:names {:optional true} [:vector :string]]
+             [:source {:optional true} :string])
+    (request :message/trigger [:step-id :uuid] [:name :string] [:variables {:optional true} Vars])
+    (request :external-task/complete
+             [:external-task-id :uuid] [:worker-id :string]
+             [:variables {:optional true} Vars] [:local-variables {:optional true} Vars])
+    (request :external-task/fail
+             [:external-task-id :uuid] [:worker-id :string]
+             [:message {:optional true} [:maybe :string]]
+             [:details {:optional true} [:maybe :string]]
+             [:retries {:optional true} [:int {:min 0}]]
+             [:retry-timeout-ms {:optional true} [:int {:min 0}]]
+             [:variables {:optional true} Vars] [:local-variables {:optional true} Vars])
+    (request :external-task/bpmn-error
+             [:external-task-id :uuid] [:worker-id :string]
+             [:error-code [:string {:min 1}]]
+             [:error-message {:optional true} [:maybe :string]]
+             [:variables {:optional true} Vars])
+    (request :external-task/lock [:external-task-id :uuid] [:worker-id :string] [:lock-ms [:int {:min 1}]])
+    (request :external-task/extend-lock
+             [:external-task-id :uuid] [:worker-id :string] [:lock-ms [:int {:min 1}]])
+    (request :external-task/unlock [:external-task-id :uuid])
+    (request :external-task/set-retries [:external-task-ids [:vector {:min 1} :uuid]] [:retries [:int {:min 0}]])
+    (request :external-task/set-priority [:external-task-id :uuid] [:priority :int])
+    [:batch/create nbatch/Create]
     (request :incident/resolve [:incident-id :uuid])
     (request :incident/annotate [:incident-id :uuid] [:annotation [:maybe :string]])
     (request :user/create [:user-id :string] [:first-name {:optional true} :string]
@@ -242,8 +363,17 @@
     (into {} (map (fn [[k x]] [(if (keyword? k) (subs (str k) 1) k) (value-in x)])) m)
     m))
 
+(defn- instruction-in [i]
+  (if (map? i)
+    (let [i (keywords i)]
+      (reduce (fn [i [k f]] (if (contains? i k) (update i k f) i))
+              i {:kind kw-in :step-id uuid-in :ancestor uuid-in
+                 :variables vars-in :local-variables vars-in}))
+    i))
+
 (def ^:private coercions
   {:command kw-in
+   :run-ids #(if (sequential? %) (mapv uuid-in %) %)
    :task-id uuid-in :parent-id uuid-in :note-id uuid-in :kind kw-in :content decode64
    :follow-up #(if (string? %) (or (coerce/->instant %) %) %)
    :run-id uuid-in :step-id uuid-in :scope uuid-in :deployment-id uuid-in
@@ -251,10 +381,19 @@
                   (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in)))
                   %)
    :variables vars-in :correlation-keys vars-in :local-keys vars-in
-   :job-id uuid-in :job-definition-id uuid-in :incident-id uuid-in
+   :op-id uuid-in :variable-id uuid-in :decision-id uuid-in
+   :ids #(if (sequential? %) (mapv uuid-in %) %)
+   :external-task-id uuid-in
+   :external-task-ids #(if (sequential? %) (mapv uuid-in %) %)
+   :file-ids #(if (sequential? %) (mapv uuid-in %) %)
+   :source-definition #(if (map? %) (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in))) %)
+   :target-definition #(if (map? %) (let [d (keywords %)] (cond-> d (:id d) (update :id uuid-in))) %)
+   :local-variables vars-in :removal-time #(if (string? %) (or (coerce/->instant %) %) %)
+   :job-id uuid-in :batch-id uuid-in :job-definition-id uuid-in :incident-id uuid-in
    :due #(if (string? %) (or (coerce/->instant %) %) (if (inst? %) (coerce/->instant %) %))
    :access-rule-id uuid-in :effect kw-in :resource-type kw-in
-   :permissions #(if (sequential? %) (set (map kw-in %)) %)})
+   :permissions #(if (sequential? %) (set (map kw-in %)) %)
+   :instructions #(if (sequential? %) (mapv instruction-in %) %)})
 
 (defn parse
   "Validated request from decoded EDN or JSON."
@@ -320,11 +459,65 @@
 (defmethod perform :run/cancel [svc {:keys [run-id reason]} actor]
   (engine! svc run-id (cond-> {:type :run/cancel} reason (assoc :reason reason)) actor))
 
-(defmethod perform :run/suspend [svc {:keys [run-id]} actor]
-  (engine! svc run-id {:type :run/suspend} actor))
+(defmethod perform :run/modify [{:keys [instances]} {:keys [run-id] :as c} actor]
+  (let [c (-> c (dissoc :command :run-id) (assoc :actor actor))]
+    (when-not (schema/valid? (assoc c :type :run/modify))
+      (fmt/fail 400 :command/invalid "Invalid command" (schema/explain (assoc c :type :run/modify))))
+    (when-not (instance/modify! instances run-id c)
+      (fmt/fail 404 :run/not-found (str "No open run " run-id)))
+    {:run {:run-id run-id}}))
 
-(defmethod perform :run/activate [svc {:keys [run-id]} actor]
-  (engine! svc run-id {:type :run/activate} actor))
+(defmethod perform :run/restart [{:keys [instances] :as svc} {:keys [definition run-ids] :as c} actor]
+  (let [d (first (definitions-of svc definition))]
+    (try
+      {:runs (instance/restart! instances d (distinct run-ids)
+                                (assoc (select-keys c [:instructions :initial-variables? :without-business-key?
+                                                       :skip-custom-listeners? :skip-io-mappings?])
+                                       :actor actor))}
+      (catch clojure.lang.ExceptionInfo e
+        (let [{:keys [type id status]} (ex-data e)]
+          (case type
+            :instance/restart-missing (fmt/fail 404 :run/not-found (str "No such run " id))
+            :instance/restart-active (fmt/fail 409 :run/open (str "Run " id " is not finished"))
+            :instance/restart-definition (fmt/fail 409 :run/other-definition
+                                                   (str "Run " id " is of another definition"))
+            :instance/definition-suspended (fmt/fail 409 :definition/suspended
+                                                     (str "Definition " (:text d) " is suspended"))
+            :engine/modification (fmt/fail status :run/instruction-failed (ex-message e))
+            (throw e)))))))
+
+(defmethod perform :run/migrate [{:keys [instances] :as svc} {:keys [run-id definition] :as c} actor]
+  (let [{:keys [definition-id]} (first (definitions-of svc definition))
+        c (-> c (dissoc :command :run-id :definition)
+              (assoc :target-definition-id definition-id :actor actor))]
+    (when-not (instance/migrate! instances run-id c)
+      (fmt/fail 404 :run/not-found (str "No open run " run-id)))
+    {:run {:run-id run-id}}))
+
+(defn- open-run-ids
+  "Ids of the open runs of the definition rows."
+  [{:keys [ds engine]} rows]
+  (into []
+        (mapcat
+         (fn [{:keys [definition-id]}]
+           (loop [after nil acc []]
+             (let [r (q/fetch! ds engine (authz/scoped {:entity :process-instance :style :native :open true
+                                                        :filter {"definition-id" definition-id}
+                                                        :limit build/max-limit :after after}))
+                   acc (into acc (map :run-id) (:items r))]
+               (if (:next r) (recur (:next r) acc) acc)))))
+        rows))
+
+(defn- suspend-runs!
+  [{:keys [instances] :as svc} {:keys [run-id run-ids definition]} suspended? actor]
+  (if run-id
+    (engine! svc run-id {:type (if suspended? :run/suspend :run/activate)} actor)
+    (let [ids (or run-ids (open-run-ids svc (definitions-of svc definition)))]
+      (doseq [u ids] (instance/suspend! instances u suspended? actor))
+      {:runs (count ids)})))
+
+(defmethod perform :run/suspend [svc c actor] (suspend-runs! svc c true actor))
+(defmethod perform :run/activate [svc c actor] (suspend-runs! svc c false actor))
 
 (defn- task! [{:keys [tasks]} task-id c actor]
   (when-not (schema/valid? (assoc c :task-id task-id))
@@ -460,16 +653,144 @@
   (done (job/set-due-date! jobs job-id (coerce/->instant due) {:actor actor})))
 (defmethod perform :job/set-priority [{:keys [jobs]} {:keys [job-id priority]} actor]
   (done (job/set-priority! jobs job-id priority {:actor actor})))
-(defmethod perform :job/suspend [{:keys [jobs]} {:keys [job-id]} actor]
-  (done (job/set-suspended! jobs job-id true {:actor actor})))
-(defmethod perform :job/activate [{:keys [jobs]} {:keys [job-id]} actor]
-  (done (job/set-suspended! jobs job-id false {:actor actor})))
+(defn- suspend-jobs!
+  [{:keys [jobs] :as svc} {:keys [job-id run-id job-definition-id definition]} suspended? actor]
+  (let [o {:actor actor}]
+    (done (cond
+            job-id (job/set-suspended! jobs job-id suspended? o)
+            run-id (job/set-jobs-suspended! jobs {:run-id run-id} suspended? o)
+            job-definition-id (job/set-jobs-suspended! jobs {:job-definition-id job-definition-id}
+                                                       suspended? o)
+            :else (job/set-jobs-suspended! jobs {:definition-ids (mapv :definition-id (definitions-of svc definition))}
+                                           suspended? o)))))
+
+(defmethod perform :job/suspend [svc c actor] (suspend-jobs! svc c true actor))
+(defmethod perform :job/activate [svc c actor] (suspend-jobs! svc c false actor))
 (defmethod perform :job/execute [{:keys [jobs]} {:keys [job-id]} _]
   (done (job/execute-now! jobs job-id)))
 
-(defn- suspend-job-definition! [{:keys [jobs]} {:keys [job-definition-id include-jobs?]} suspended? actor]
-  (done (job/set-job-definition-suspended! jobs job-definition-id suspended?
-                                           {:include-jobs? include-jobs? :actor actor})))
+(defmethod perform :job/delete [{:keys [jobs]} {:keys [job-id]} actor]
+  (done (job/delete-job! jobs job-id {:actor actor})))
+(defmethod perform :job/recalculate-due-date [{:keys [jobs]} {:keys [job-id creation-based?]} actor]
+  (done (job/recalculate-due-date! jobs job-id {:actor actor :creation-based? (not (false? creation-based?))})))
+(defmethod perform :incident/create [{:keys [instances]} {:keys [run-id step-id] :as c} actor]
+  (if-let [incident-id (instance/create-incident! instances (or step-id run-id)
+                                                   (select-keys c [:incident-type :configuration :message]) actor)]
+    {:incident-id incident-id}
+    (fmt/fail 404 :command/not-found "No such run or step")))
+(defmethod perform :operation/annotate [{:keys [history]} {:keys [op-id annotation]} actor]
+  (done (history/annotate-operation! history op-id annotation {:actor actor})))
+(defmethod perform :history/delete-run [{:keys [history]} {:keys [run-id]} actor]
+  (done (history/delete-run! history run-id {:actor actor})))
+(defmethod perform :history/delete-variable [{:keys [history]} {:keys [variable-id]} actor]
+  (done (history/delete-variable! history variable-id {:actor actor})))
+(defmethod perform :history/delete-decision [{:keys [history]} {:keys [decision-id]} actor]
+  (done (history/delete-decision! history decision-id {:actor actor})))
+
+(defmethod perform :history/delete-run-variables [{:keys [history]} {:keys [run-id]} actor]
+  (done (history/delete-run-variables! history run-id {:actor actor})))
+
+(defmethod perform :history/set-removal-time
+  [{:keys [history]} {:keys [kind ids removal-time clear? hierarchical?]} actor]
+  (authz/check! :batch/set-removal-time {})
+  {:count (history/set-removal-time! history (mapv (fn [i] [kind i]) ids)
+                                     {:actor actor :hierarchical? hierarchical?
+                                      :how (cond removal-time (coerce/->instant removal-time)
+                                                 clear? :cleared
+                                                 :else :calculated)})})
+
+(defmethod perform :history/cleanup [{:keys [cleanup]} _ _]
+  (authz/require-admin!)
+  (let [j (cleanup/run-job! cleanup)]
+    {:job-id (:id j) :created-at (:created j) :due-at (:due j)}))
+
+(defmethod perform :definition/set-history-time-to-live [{:keys [definitions] :as svc} {:keys [days] d :definition} actor]
+  (let [row (first (definitions-of svc d))]
+    (definition/set-process-time-to-live! definitions row days {:actor actor})
+    {}))
+
+(defmethod perform :deployment/redeploy
+  [{:keys [deploy]} {:keys [deployment-id file-ids names source]} actor]
+  (let [d (or (deploy/get-deployment deploy deployment-id)
+              (fmt/fail 404 :deployment/not-found (str "No such deployment: " deployment-id)))
+        all (deploy/resources deploy deployment-id)
+        by-id (into {} (map (juxt :file-id identity)) all)
+        by-name (into {} (map (juxt :name identity)) all)
+        missing (concat (map #(str "id " %) (remove by-id file-ids))
+                        (map #(str "name " %) (remove by-name names)))]
+    (authz/check! :deployment/read {:deployment-id (id/uuid->text deployment-id)})
+    (when (seq missing)
+      (fmt/fail 404 :deployment/resource-not-found
+                (str "The deployment does not contain the resources: " (str/join ", " missing))))
+    (let [chosen (if (or (seq file-ids) (seq names))
+                   (distinct (concat (map by-id file-ids) (map by-name names)))
+                   all)
+          r (deploy/deploy! deploy
+                            {:name (:name d) :source source :actor actor
+                             :resources (mapv (fn [f]
+                                                (let [x (deploy/resource deploy deployment-id (:file-id f))]
+                                                  {:name (:name f) :bytes (:content x)
+                                                   :media-type (:media-type f)}))
+                                              chosen)})]
+      (cond-> {:deployment (:deployment r) :definitions (:definitions r)}
+        (:op-id r) (assoc :op-id (:op-id r))))))
+
+(defmethod perform :message/trigger [{:keys [instances]} {:keys [step-id name variables]} actor]
+  (when-not (instance/trigger-message! instances step-id name variables actor)
+    (fmt/fail 404 :subscription/not-found
+              (str "Step " step-id " has no subscription to message " name)))
+  {})
+
+(defn- worker-vars [c]
+  (select-keys c [:worker-id :variables :local-variables]))
+
+(defmethod perform :external-task/complete [{:keys [external]} {:keys [external-task-id] :as c} actor]
+  (done (external/complete! external external-task-id (worker-vars c) {:actor actor})))
+(defmethod perform :external-task/fail [{:keys [external]} {:keys [external-task-id] :as c} actor]
+  (done (external/fail! external external-task-id
+                        (-> (worker-vars c)
+                            (assoc :error-message (:message c) :error-details (:details c)
+                                   :retries (:retries c) :retry-timeout-ms (:retry-timeout-ms c)))
+                        {:actor actor})))
+(defmethod perform :external-task/bpmn-error [{:keys [external]} {:keys [external-task-id] :as c} actor]
+  (done (external/bpmn-error! external external-task-id
+                              (select-keys c [:worker-id :error-code :error-message :variables])
+                              {:actor actor})))
+(defmethod perform :external-task/lock [{:keys [external]} {:keys [external-task-id worker-id lock-ms]} _]
+  (done (external/lock! external external-task-id {:worker-id worker-id :lock-ms lock-ms})))
+(defmethod perform :external-task/extend-lock [{:keys [external]} {:keys [external-task-id worker-id lock-ms]} _]
+  (done (external/extend-lock! external external-task-id {:worker-id worker-id :lock-ms lock-ms})))
+(defmethod perform :external-task/unlock [{:keys [external]} {:keys [external-task-id]} _]
+  (done (external/unlock! external external-task-id)))
+(defmethod perform :external-task/set-retries [{:keys [external]} {:keys [external-task-ids retries]} actor]
+  (done (external/set-retries! external external-task-ids retries {:actor actor})))
+(defmethod perform :external-task/set-priority [{:keys [external]} {:keys [external-task-id priority]} actor]
+  (done (external/set-priority! external external-task-id priority {:actor actor})))
+
+(defmethod perform :batch/create [{:keys [batches] :as svc} c actor]
+  (let [definition-text (fn [ref]
+                          (let [{:keys [definition-id model-key version]} (first (definitions-of svc ref))]
+                            (id/definition-text model-key version definition-id)))
+        {:keys [type items config]} (nbatch/spec c definition-text)
+        b (batch/create! batches {:type type :items items :config (c/write-json-str config)
+                                  :actor actor})]
+    {:batch-id (:batch-id b)}))
+
+(defmethod perform :batch/suspend [{:keys [batches]} {:keys [batch-id]} actor]
+  (done (batch/suspend! batches batch-id true {:actor actor})))
+(defmethod perform :batch/activate [{:keys [batches]} {:keys [batch-id]} actor]
+  (done (batch/suspend! batches batch-id false {:actor actor})))
+(defmethod perform :batch/delete [{:keys [batches]} {:keys [batch-id cascade?]} actor]
+  (done (batch/delete! batches batch-id (boolean cascade?) {:actor actor})))
+
+(defn- suspend-job-definition!
+  [{:keys [jobs] :as svc} {:keys [job-definition-id include-jobs? definition]} suspended? actor]
+  (let [o {:include-jobs? include-jobs? :actor actor}]
+    (done (if job-definition-id
+            (job/set-job-definition-suspended! jobs job-definition-id suspended? o)
+            (doseq [u (mapcat #(job/job-definition-ids jobs %)
+                              (mapv :definition-id (definitions-of svc definition)))]
+              (job/set-job-definition-suspended! jobs u suspended? o))))))
 
 (defmethod perform :job-definition/suspend [svc c actor] (suspend-job-definition! svc c true actor))
 (defmethod perform :job-definition/activate [svc c actor] (suspend-job-definition! svc c false actor))

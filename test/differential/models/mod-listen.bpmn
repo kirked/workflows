@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:diff">
+<process id="modlisten" isExecutable="true" camunda:historyTimeToLive="P30D">
+<startEvent id="s"/>
+<userTask id="LT"><extensionElements><camunda:executionListener event="start" expression="${execution.setVariable('trace', trace.concat(' LT.start'))}"/><camunda:executionListener event="end" expression="${execution.setVariable('trace', trace.concat(' LT.end'))}"/><camunda:taskListener event="create" expression="${execution.setVariable('trace', trace.concat(' LT.create'))}"/><camunda:taskListener event="delete" expression="${execution.setVariable('trace', trace.concat(' LT.delete'))}"/><camunda:inputOutput><camunda:inputParameter name="ai">in</camunda:inputParameter><camunda:outputParameter name="ao">out</camunda:outputParameter></camunda:inputOutput></extensionElements></userTask>
+<subProcess id="LS"><extensionElements><camunda:executionListener event="start" expression="${execution.setVariable('trace', trace.concat(' LS.start'))}"/><camunda:executionListener event="end" expression="${execution.setVariable('trace', trace.concat(' LS.end'))}"/><camunda:inputOutput><camunda:inputParameter name="si">sin</camunda:inputParameter><camunda:outputParameter name="so">sout</camunda:outputParameter></camunda:inputOutput></extensionElements>
+<startEvent id="ls"/>
+<userTask id="LTI"/>
+<endEvent id="le"/>
+<sequenceFlow id="lf1" sourceRef="ls" targetRef="LTI"/><sequenceFlow id="lf2" sourceRef="LTI" targetRef="le"/>
+</subProcess>
+<endEvent id="e"/>
+<sequenceFlow id="f1" sourceRef="s" targetRef="LT"/><sequenceFlow id="f2" sourceRef="LT" targetRef="LS"/><sequenceFlow id="f3" sourceRef="LS" targetRef="e"/>
+</process>
+</definitions>

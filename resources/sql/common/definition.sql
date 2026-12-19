@@ -36,6 +36,25 @@ FROM wf.steps s WHERE s.open AND s.definition_id IN (:v*:definition-ids)
 GROUP BY s.process_step_id
 ORDER BY s.process_step_id
 
+-- :name instance-counts :? :*
+SELECT definition_id, COUNT(*) AS n FROM wf.runs
+WHERE open AND definition_id IN (:v*:definition-ids) GROUP BY definition_id
+
+-- :name failed-job-counts :? :*
+SELECT definition_id, COUNT(*) AS n FROM wf.jobs
+WHERE retries = 0 AND kind <> 'external-task' AND definition_id IN (:v*:definition-ids)
+GROUP BY definition_id
+
+-- :name incident-counts :? :*
+SELECT definition_id, type, COUNT(*) AS n FROM wf.incidents
+WHERE open AND definition_id IN (:v*:definition-ids)
+GROUP BY definition_id, type ORDER BY type
+
+-- :name root-incident-counts :? :*
+SELECT definition_id, type, COUNT(*) AS n FROM wf.incidents
+WHERE open AND (cause_id IS NULL OR cause_id = incident_id) AND definition_id IN (:v*:definition-ids)
+GROUP BY definition_id, type ORDER BY type
+
 -- :name job-definitions-differing :? :1
 SELECT job_definition_id FROM wf.job_definitions
 WHERE definition_id = :definition-id AND suspended <> :suspended

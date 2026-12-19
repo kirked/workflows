@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:diff">
+  <bpmn:message id="Mbm" name="bmmsg"/>
+  <bpmn:message id="Mmc" name="mcmsg"/>
+  <bpmn:message id="Mes" name="esmsg"/>
+  <bpmn:process id="modmain" name="Modification" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="s"/>
+    <bpmn:userTask id="A" name="Task A"/>
+    <bpmn:parallelGateway id="fork"/>
+    <bpmn:userTask id="B"/>
+    <bpmn:userTask id="C"/>
+    <bpmn:parallelGateway id="join"/>
+    <bpmn:userTask id="D"/>
+    <bpmn:subProcess id="S" name="Sub">
+      <bpmn:startEvent id="ss"/>
+      <bpmn:userTask id="X"/>
+      <bpmn:userTask id="Y"/>
+      <bpmn:endEvent id="se"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="ss" targetRef="X"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="X" targetRef="Y"/>
+      <bpmn:sequenceFlow id="sf3" sourceRef="Y" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:endEvent id="e"/>
+    <bpmn:boundaryEvent id="bt" attachedToRef="C" cancelActivity="true">
+      <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="btEnd"/>
+    <bpmn:boundaryEvent id="bm" attachedToRef="B" cancelActivity="false">
+      <bpmn:messageEventDefinition messageRef="Mbm"/>
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="BM"/>
+    <bpmn:boundaryEvent id="bs" attachedToRef="S" cancelActivity="true">
+      <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="bsEnd"/>
+    <bpmn:userTask id="M"><bpmn:multiInstanceLoopCharacteristics isSequential="false"><bpmn:loopCardinality>3</bpmn:loopCardinality></bpmn:multiInstanceLoopCharacteristics></bpmn:userTask>
+    <bpmn:userTask id="Q"><bpmn:multiInstanceLoopCharacteristics isSequential="true"><bpmn:loopCardinality>3</bpmn:loopCardinality></bpmn:multiInstanceLoopCharacteristics></bpmn:userTask>
+    <bpmn:serviceTask id="AS" camunda:asyncBefore="true" camunda:type="external" camunda:topic="modtopic"/>
+    <bpmn:userTask id="AF" camunda:asyncAfter="true"/>
+    <bpmn:intermediateCatchEvent id="MC"><bpmn:messageEventDefinition messageRef="Mmc"/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="TC"><bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:callActivity id="CA" calledElement="modchild"/>
+    <bpmn:subProcess id="ES" triggeredByEvent="true">
+      <bpmn:startEvent id="esStart" isInterrupting="false"><bpmn:messageEventDefinition messageRef="Mes"/></bpmn:startEvent>
+      <bpmn:userTask id="ESU"/>
+      <bpmn:endEvent id="esEnd"/>
+      <bpmn:sequenceFlow id="esf1" sourceRef="esStart" targetRef="ESU"/>
+      <bpmn:sequenceFlow id="esf2" sourceRef="ESU" targetRef="esEnd"/>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="A"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="A" targetRef="fork"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="fork" targetRef="B"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="fork" targetRef="C"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="B" targetRef="join"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="C" targetRef="join"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="join" targetRef="D"/>
+    <bpmn:sequenceFlow id="f8" sourceRef="D" targetRef="S"/>
+    <bpmn:sequenceFlow id="f9" sourceRef="S" targetRef="e"/>
+    <bpmn:sequenceFlow id="fbt" sourceRef="bt" targetRef="btEnd"/>
+    <bpmn:sequenceFlow id="fbm" sourceRef="bm" targetRef="BM"/>
+    <bpmn:sequenceFlow id="fbs" sourceRef="bs" targetRef="bsEnd"/>
+    <bpmn:sequenceFlow id="fm" sourceRef="M" targetRef="e"/>
+    <bpmn:sequenceFlow id="fas" sourceRef="AS" targetRef="e"/>
+    <bpmn:sequenceFlow id="faf" sourceRef="AF" targetRef="e"/>
+    <bpmn:sequenceFlow id="fmc" sourceRef="MC" targetRef="e"/>
+    <bpmn:sequenceFlow id="ftc" sourceRef="TC" targetRef="e"/>
+    <bpmn:sequenceFlow id="fca" sourceRef="CA" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

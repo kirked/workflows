@@ -118,7 +118,7 @@ Every node runs the same build. HTTP serving and job execution can be switched o
 | `wf.el` | Expression language parser and evaluator | yes |
 | `wf.feel` | Adapter for the FEEL engine | yes |
 | `wf.engine.decide`, `wf.engine.evolve` | Execution semantics | yes |
-| `wf.engine.modify`, `wf.engine.migrate` | Run modification and version migration | yes |
+| `wf.engine.modify`, `wf.engine.migrate` | Run modification and the execution of a migration (in `wf.engine.decide` until they move); `wf.engine.migrate` holds the pure plan generation and validation | yes |
 | `wf.service.*` | Command handling, transactions | no |
 | `wf.store.*` | SQL, encoding, projections | no |
 | `wf.store.dialect` | What differs between PostgreSQL and H2 outside SQL text | no |
@@ -757,6 +757,7 @@ What operators do in Cockpit today maps to these operations, all in the MVP:
 | Retry | `PUT /job/{id}/retries`, `PUT /external-task/{id}/retries`, `POST /process-instance/job-retries` for many |
 | Fix data | `PUT /process-instance/{id}/variables/{varName}`, `PUT /task/{id}/variables/{varName}` |
 | Skip or repeat a step | `POST /process-instance/{id}/modification` |
+| Run a finished run again | `POST /process-definition/{id}/restart`; the new run points to the original (`restartedProcessInstanceId`) |
 | Change a timer | `PUT /job/{id}/duedate` |
 | Stop or cancel | `PUT /process-instance/{id}/suspended`, `DELETE /process-instance/{id}` |
 
@@ -775,12 +776,17 @@ The native API exposes the model in STORAGE.md directly. Anything that changes s
 | `POST /api/jobs/claim` | Claim external tasks, with long polling |
 | `POST /api/deployments` | Deploy files (multipart) |
 | `GET /api/files/{id}` | Download a file |
+| `GET /api/reports/{name}` | Reports: `run-durations`, `task-durations`, `task-counts`, `candidate-group-task-counts`, `decision-statistics`, `definition-statistics`, `step-statistics`, `history-step-statistics`, `cleanable` (`kind=run\|decision\|batch`), `metrics` and `metrics/{name}/sum`; kebab-case parameters, `{:items [...]}` |
 | `GET /api/schema` | OpenAPI document generated from the Malli schemas |
-| `GET /api/status/{live,ready,metrics,import,seals}` | Health, Prometheus metrics, import progress and seal status |
+| `GET /api/status/{live,ready,metrics,import,seals,cleanup}` | Health, Prometheus metrics, import progress, seal status and the history cleanup job |
 
 A command gives a file variable as `{"type": "file", "filename": ..., "mime": ..., "value": base64}`. A file read back, and in a claimed job, has `ref` in place of `value`.
 
-Resources are `deployments`, `definitions`, `runs`, `steps`, `variables`, `tasks`, `incidents`, `notes`, `decisions`, `jobs`, `batches`, `users`, `groups` and `access-rules`.
+Resources are `deployments`, `definitions`, `runs`, `steps`, `variables`, `tasks`, `incidents`, `notes`, `decisions`, `jobs`, `external-tasks`, `subscriptions`, `job-definitions`, `batches`, `users`, `groups` and `access-rules`. A task lists its identity links; a job and an external task give their stack trace and error details.
+
+Besides the commands of section 5.2, `/api/commands` runs `deployment/redeploy`, `definition/set-history-time-to-live`, `history/set-removal-time` (`kind` run, decision or batch), `history/cleanup`, `history/delete-run-variables`, `message/trigger`, the `external-task/*` commands (complete, fail, bpmn-error, lock, extend-lock, unlock, set-retries, set-priority) and `batch/create`. `batch/create` takes a `kind` (run-cancel, run-suspension, run-modify, run-migrate, run-restart, job-retries, external-task-retries, variables-set, message-correlate, history-run-delete, history-decision-delete, removal-time-runs, removal-time-decisions, removal-time-batches) with its items and settings.
+
+`wf.http.native-coverage-test` fails when an operation of the compatible API has no native counterpart, when a queryable entity has no resource, or when an engine command is neither native nor listed as internal. The deliberate exceptions, each with its reason, are forms, tenants, telemetry, Camunda discovery and login helpers, saved filters, migration dry runs and the history logs (the events of a run carry them).
 
 ```clojure
 ;; POST /api/commands

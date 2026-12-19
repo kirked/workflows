@@ -8,6 +8,7 @@
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
+            [wf.http.variables :as variables]
             [wf.id :as id]
             [wf.query :as q]
             [wf.query.coerce :as coerce]
@@ -98,6 +99,15 @@
     (if (and max-results (neg? max-results))
       []
       (dto/fetch svc (assoc sp :first-result (some-> first-result (max 0)) :max-results max-results)))))
+
+(defn process-instance-ids
+  "Run ids (UUIDs) of a HistoricProcessInstanceQueryDto map, finished or not, as the caller may read them."
+  [{:keys [engine] :as svc} query]
+  (let [names (set (q/filter-names engine :history-process-instance :compat))
+        params (update-keys query name)]
+    (->> (dto/fetch svc (authz/scoped (-> (group names params)
+                                          (assoc :entity :history-process-instance :open :any))))
+         (map (comp id/text->uuid :id)))))
 
 ;;; Rows to DTOs
 
@@ -240,8 +250,9 @@
                :createTime (:createTime r) :endTime (:endTime r)
                :incidentType (:incidentType r)
                :activityId (:activityId r)
-               :failedActivityId (when-not (and (= "failedExternalTask" (:incidentType r))
-                                                (= (:id r) (:causeIncidentId r)))
+               :failedActivityId (when-not (or (not (dto/engine-incident-types (:incidentType r)))
+                                               (and (= "failedExternalTask" (:incidentType r))
+                                                    (= (:id r) (:causeIncidentId r))))
                                    (:activityId r))
                :causeIncidentId (:causeIncidentId r)
                :rootCauseIncidentId (:rootCauseIncidentId r)
@@ -406,6 +417,11 @@
    (resource svc "/variable-instance"
              {:entity :history-variable-instance :id-filter "variableId" :what "variable instance"
               :delete delete-variable
+              :by-id [["/data" {:get {:handler
+                                      (fn [req]
+                                        (if-let [r (one svc :history-variable-instance "variableId" req)]
+                                          (variables/binary svc r (dto/path req :id))
+                                          (missing "variable instance" req)))}}]]
               :dto-fn (fn [svc rows _] (variable-instances svc rows))})
    (resource svc "/incident"
              {:entity :history-incident :what "incident"

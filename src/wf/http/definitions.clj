@@ -1,9 +1,10 @@
 (ns wf.http.definitions
   "/process-definition (Camunda 7.24). Differences: no start form (404), no scheduled suspension
-  (400), no start or modification instructions (400), a single engine without tenants."
+  (400), no start instructions on start (400), a single engine without tenants."
   (:require [wf.authz.context :as authz]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
+            [wf.http.restart :as restart]
             [wf.id :as id]
             [wf.service.definition :as definition]
             [wf.service.instance :as instance])
@@ -68,6 +69,67 @@
         (if (authz/permitted? :run/read {:run-id "*" :definition-key (:model-key d)})
           (definition/activity-statistics definitions [(:definition-id d)])
           [])))
+
+(defn- all-statistics
+  "GET /process-definition/statistics: every readable definition with its counts."
+  [{:keys [definitions] :as svc}]
+  (fn [req]
+    (let [incidents? (dto/flag req "incidents")
+          root? (dto/flag req "rootIncidents")
+          type (dto/query req "incidentsForType")
+          _ (when (and incidents? root?)
+              (dto/bad-request
+               "Only one of the query parameter includeIncidents or includeRootIncidents can be set."))
+          rows (dto/fetch svc (dto/scoped-spec svc :process-definition sorts req))
+          dtos (sort-by (juxt :key :version) (dto/definitions svc rows))
+          counts (definition/process-statistics
+                  definitions (map #(:id (id/parse-definition (:id %))) dtos)
+                  {:failed-jobs? (dto/flag req "failedJobs")
+                   :incidents (cond root? :root (or incidents? type) :all)
+                   :type type})]
+      (dto/ok (mapv (fn [d]
+                      (let [c (get counts (:id (id/parse-definition (:id d))))]
+                        {(keyword "@class") "org.camunda.bpm.engine.rest.dto.repository.ProcessDefinitionStatisticsResultDto"
+                         :id (:id d) :instances (:instances c) :failedJobs (:failed-jobs c)
+                         :incidents (mapv (fn [i] {:incidentType (:type i) :incidentCount (:count i)})
+                                          (:incidents c))
+                         :definition (assoc d :historyTimeToLive nil)}))
+                    dtos)))))
+
+(defn- called-from
+  "The definitions the call activities of `d` name literally, with the activities calling them."
+  [{:keys [definitions instances]} d]
+  (let [calls (for [[step e] (instance/model-elements instances (:definition-id d))
+                    :let [{:keys [called-element version binding]} (:call e)]
+                    :when (= :el/lit (first called-element))]
+                [(second called-element) step binding version])]
+    (->> calls
+         (keep (fn [[k step binding version]]
+                 (let [vs (definition/versions definitions k)
+                       target (if (and (= "version" binding) version)
+                                (first (filter #(= (str (:version %)) (str (second version))) vs))
+                                (first vs))]
+                   (when target [target step]))))
+         (group-by (comp :definition-id first)))))
+
+(defn- static-called [{:keys [definitions] :as svc}]
+  (fn [req]
+    (let [d (by-id svc req (fn [text]
+                             (dto/fail 404 "InvalidRequestException"
+                                       (str "no deployed process definition found with id '" text
+                                            "': processDefinition is null")
+                                       nil)))
+          from (called-from svc d)
+          visible (into {} (map (juxt :id identity))
+                        (dto/definitions svc (dto/fetch svc {:entity :process-definition :filter {}})))]
+      (dto/ok (vec (for [[_ pairs] (sort-by (comp (juxt :model-key :version) first first) from)
+                         :let [target (ffirst pairs)
+                               dt (get visible (id/definition-text (:model-key target) (:version target)
+                                                                   (:definition-id target)))]
+                         :when dt]
+                     (assoc dt
+                            :calledFromActivityIds (vec (sort (map second pairs)))
+                            :callingProcessDefinitionId (:id (definition-dto svc d)))))))))
 
 (defn- read-handler [svc kind f]
   (let [resolve-row (resolver kind)]
@@ -216,6 +278,7 @@
      ["" {:get {:handler list-handler}}]
      ["/count" {:get {:handler (fn [req] (dto/ok (dto/count-rows svc :process-definition sorts req)))}}]
      ["/suspended" {:put {:handler (suspend-many svc)}}]
+     ["/statistics" {:get {:handler (all-statistics svc)}}]
      (tenant-routes svc)
      ["/key/{key}"
       ["" {:get {:handler (read-handler svc :key definition-dto)} :delete {:handler (delete-by-key svc)}}]
@@ -232,8 +295,10 @@
       ["/xml" (getter :id xml)]
       ["/diagram" {:get {:handler (fn [req] (diagram svc req))}}]
       ["/statistics" (getter :id statistics)]
+      ["/static-called-process-definitions" {:get {:handler (static-called svc)}}]
       ["/startForm" (getter :id start-form)]
       ["/start" {:post {:handler (start-by-id svc prefix)}}]
+      (restart/routes svc)
       ["/suspended" {:put {:handler (suspend-by-id svc)}}]
       ["/history-time-to-live" {:put {:handler (fn [req]
                                                  (set-time-to-live! svc req (by-id svc req no-definition)))}}]]]))

@@ -20,7 +20,7 @@
    "decision-instances" ["wf.decisions" "evaluated_at"]
    "executed-decision-elements" ["wf.decisions" "evaluated_at"]})
 
-(def ^:private known
+(def known
   #{"activity-instance-start" "activity-instance-end" "decision-instances" "flow-node-instances"
     "job-acquisition-attempt" "job-acquired-success" "job-acquired-failure"
     "job-execution-rejected" "job-successful" "job-failed" "job-locked-exclusive"
@@ -33,7 +33,7 @@
   (when-let [v (dto/query req k)]
     (or (coerce/->instant v) (dto/bad-request (str "Cannot set query parameter '" k "' to value '" v "'")))))
 
-(defn- times
+(defn times
   "Instants of the metric `name` between `from` (inclusive) and `to` (exclusive)."
   [{:keys [ds]} name from to]
   (if-let [[table col] (sources name)]
@@ -47,7 +47,7 @@
          (mapv (comp coerce/->instant :t)))
     []))
 
-(defn- bucket [^Instant t interval]
+(defn bucket [^Instant t interval]
   (* interval (quot (.getEpochSecond t) interval)))
 
 (defn- list-handler [svc]
@@ -78,9 +78,10 @@
 
 ;;; History statistics
 
-(defn- statistics [{:keys [ds]} def-id req]
-  (let [on (fn [k] (dto/flag req k))
-        rows (jdbc/execute! ds
+(defn statistics
+  "Rows of a definition's steps over the history; `on` says which of the optional counts to give."
+  [{:keys [ds]} def-id on]
+  (let [rows (jdbc/execute! ds
                             [(str "SELECT s.process_step_id AS id,"
                                   " SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) AS instances,"
                                   " SUM(CASE WHEN s.status = 'cancelled' THEN 1 ELSE 0 END) AS canceled,"
@@ -121,13 +122,26 @@
                                              ["SELECT model_key FROM wf.definitions WHERE definition_id = ?" def-id]
                                              {:builder-fn rs/as-unqualified-lower-maps}))]
         (authz/check! :history/read {:definition-key (or k "*")}))
-      (dto/ok (statistics svc def-id req)))))
+      (dto/ok (statistics svc def-id #(dto/flag req %))))))
+
+(def ^:private metric-date (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ss.SSSZ"))
+
+;; task metrics are not stored; the date is validated as Camunda does
+(defn- delete-task-metrics [_]
+  (fn [req]
+    (authz/check! :system/delete {:any "*"})
+    (when-let [v (dto/query req "date")]
+      (try (java.time.OffsetDateTime/parse v metric-date)
+           (catch java.time.format.DateTimeParseException _
+             (dto/bad-request (str "Cannot convert value \"" v "\" to java type java.util.Date")))))
+    dto/no-content))
 
 (defn routes
   "Route data for /metrics (mounted beside /history)."
   [svc]
   [["/metrics"
     ["" {:get {:handler (list-handler svc)}}]
+    ["/task-worker" {:delete {:handler (delete-task-metrics svc)}}]
     ["/{name}/sum" {:get {:handler (sum-handler svc)}}]]])
 
 (defn history-routes

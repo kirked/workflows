@@ -17,16 +17,21 @@
             [wf.http.deployments :as deployments]
             [wf.http.download :as download]
             [wf.http.format :as fmt]
+            [wf.http.nativereports :as reports]
             [wf.http.openapi :as openapi]
             [wf.id :as id]
             [wf.query :as q]
             [wf.query.build :as build]
+            [wf.service.cleanup :as cleanup]
             [wf.service.correlate :as correlate]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
             [wf.service.external :as external]
+            [wf.service.history :as history]
             [wf.service.identity :as identity]
             [wf.service.instance :as instance]
+            [wf.service.job :as job]
+            [wf.service.task :as task]
             [wf.store.events :as events])
   (:import (java.util UUID)))
 
@@ -43,7 +48,10 @@
    "notes" {:entity :note :id "note-id"}
    "decisions" {:entity :decision :id "decision-id"}
    "jobs" {:entity :job :id "job-id"}
+   "external-tasks" {:entity :external-task :id "job-id"}
+   "subscriptions" {:entity :event-subscription :id "subscription-id"}
    "job-definitions" {:entity :job-definition :id "job-definition-id"}
+   "batches" {:entity :batch :id "batch-id"}
    "users" {:entity :user :id "user-id" :text? true}
    "groups" {:entity :group :id "group-id" :text? true}
    "access-rules" {:entity :access-rule :id "access-rule-id"}))
@@ -79,6 +87,12 @@
    :job/not-found [404 :job/not-found]
    :job/locked [409 :job/locked]
    :job/not-executable [409 :job/not-executable]
+   :job/not-deletable [409 :job/not-deletable]
+   :job/not-timer [409 :job/not-timer]
+   :instance/no-activity [409 :step/no-activity]
+   :history/not-found [404 :history/not-found]
+   :batch/not-found [404 :batch/not-found]
+   :batch/bad-request [400 :batch/bad-request]
    :job-definition/not-found [404 :job-definition/not-found]
    :job-definition/reset-with-jobs [400 :job-definition/reset-with-jobs]
    :incident/not-found [404 :incident/not-found]
@@ -206,6 +220,9 @@
       :process-instance (run-detail svc r)
       :decision (decision-detail svc r)
       :deployment (assoc r :resources (deploy/resources (:deploy svc) u))
+      :task (assoc r :identity-links (vec (task/identity-links (:tasks svc) r)))
+      :job (assoc r :stacktrace (job/stacktrace (:jobs svc) u))
+      :external-task (assoc r :error-details (external/error-details (:external svc) u))
       (first (rule-permissions svc (:entity resource) [r])))))
 
 ;;; Events
@@ -320,14 +337,19 @@
   "Reitit route data below /api; `svc` is a wf.service.deploy service with a :command."
   [{:keys [kind] :as deploy-svc} identity-svc poller]
   (let [cfg (select-keys deploy-svc [:ds :kind :command])
+        history-cfg (select-keys deploy-svc [:ds :kind :command :history-mode :history-ttl])
         svc (assoc cfg
                    :engine (q/engine kind)
                    :deploy deploy-svc
                    :definitions (definition/service cfg)
                    :instances (instance/service cfg)
+                   :history (history/service history-cfg)
+                   :cleanup (cleanup/service {:history (history/service history-cfg)
+                                             :ttl (:history-ttl deploy-svc)})
                    :correlate (correlate/service cfg)
                    :identity identity-svc
                    :jobs (select-keys cfg [:command])
+                   :batches (select-keys cfg [:command])
                    :tasks (select-keys cfg [:ds :command])
                    :external (external/service (:command cfg) poller))
         ok (fn [req body] (fmt/response req 200 body))
@@ -340,6 +362,7 @@
                                                     (get-in req [:wf/principal :user-id]))))}}]
      ["/jobs/claim" {:post {:handler (fn [req] (ok req (claim svc req)))}}]
      ["/schema" {:get {:handler (fn [req] (ok req @document))}}]
+     (reports/routes svc ok)
      ["/files/{id}" {:get {:handler (fn [req] (file svc req))}}]
      ["/runs/{id}/events" {:get {:handler (fn [req] (ok req (run-events svc req)))}}]
      ["/deployments"

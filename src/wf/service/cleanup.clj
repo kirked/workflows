@@ -99,11 +99,16 @@
 
 (defn report
   "Rows {:definition-id :key :name :version :ttl :finished :cleanable} of definitions of `kind`
-  (:process or :decision), in key and version order."
+  (:process or :decision), in key and version order; for :batch, rows {:type :ttl :finished
+  :cleanable} per batch type, in type order."
   [svc kind]
-  (mapv (fn [r]
+  (if (= kind :batch)
+    (mapv (fn [r] {:type (:type r) :ttl nil :finished (long (:finished r))
+                   :cleanable (long (or (:cleanable r) 0))})
+          (q svc :batch-report {:now (odt ((:clock svc)))}))
+    (mapv (fn [r]
           {:definition-id (id/definition-text (:model_key r) (:version r) (:definition_id r))
            :key (:model_key r) :name (:name r) :version (:version r)
            :ttl (ttl/days (:time_to_live r))
            :finished (long (:finished r)) :cleanable (long (:cleanable r))})
-        (q svc (if (= kind :process) :process-report :decision-report) {:now (odt ((:clock svc)))})))
+          (q svc (if (= kind :process) :process-report :decision-report) {:now (odt ((:clock svc)))}))))

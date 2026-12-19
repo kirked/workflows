@@ -114,7 +114,7 @@
              :next-seq (inc (count (:events @a)))
              :languages @(:languages d)
              :beans (update-vals (:beans d) #(zipmap (keys %) (keys %)))}]
-    (append! d (decide/decide-invoking (:model d) s command ctx #(invoke d %) nil))
+    (append! d (decide/decide-invoking (or (:model @a) (:model d)) s command ctx #(invoke d %) nil))
     (:state @a)))
 
 (defn start!
@@ -159,6 +159,34 @@
    (execute! d (cond-> {:type :signal/deliver :name name}
                  (seq variables) (assoc :variables (->values variables))))))
 
+(defn modify!
+  "Process instance modification; opts {:skip-custom-listeners? :skip-io-mappings? :annotation}.
+  Instruction variables are plain maps, converted with ->values."
+  ([d instructions] (modify! d instructions nil))
+  ([d instructions opts]
+   (let [typed (fn [i] (cond-> i
+                         (:variables i) (update :variables ->values)
+                         (:local-variables i) (update :local-variables ->values)))]
+     (execute! d (assoc opts :type :run/modify :instructions (mapv typed instructions))))))
+
+(defn migrate!
+  "Migrates the run to the model of `target` (a parsed process) by instructions
+  [{:source :target :update-event-trigger?}]; opts as for modify! plus :variables (plain)."
+  ([d target instructions] (migrate! d target instructions nil))
+  ([d target instructions opts]
+   (let [definition-id ((:ids d))
+         a (:a d)
+         command (cond-> (assoc (dissoc opts :variables) :type :run/migrate
+                                :target-definition-id definition-id :instructions (vec instructions))
+                   (:variables opts) (assoc :variables (->values (:variables opts))))
+         ctx {:now @(:clock d) :new-id (:ids d) :target-model target
+              :scoped-vars (:vs @a) :next-seq (inc (count (:events @a)))
+              :languages @(:languages d)
+              :beans (update-vals (:beans d) #(zipmap (keys %) (keys %)))}]
+     (append! d (decide/decide-invoking (or (:model @a) (:model d)) (:state @a) command ctx #(invoke d %) nil))
+     (swap! a assoc :model target)
+     (:state @a))))
+
 (defn fire-timer! [d job-id] (execute! d {:type :timer/fire :job-id job-id}))
 
 (defn evaluate-conditions!
@@ -180,6 +208,7 @@
                 :job/created (assoc-in m [:jobs (:job-id data)] data)
                 :job/completed (update m :jobs dissoc (:job-id data))
                 (:step/completed :step/cancelled) (end m (:step-id data))
+                :run/migrated (reduce end m (:retrigger data))
                 m)))
           {:subscriptions {} :jobs {}} (events d)))
 
@@ -241,7 +270,7 @@
   (let [by-seq (into {} (map (juxt :seq identity)) (events d))]
     (vec (for [e (events d)
                :let [r (case (:type e) :variable/set (get-in e [:data :replaces])
-                                      :variable/removed (get-in e [:data :set-seq]) nil)]
+                             :variable/removed (get-in e [:data :set-seq]) nil)]
                :when r
                :let [t (by-seq r)]
                :when (not (and t (= :variable/set (:type t)) (< (:seq t) (:seq e))

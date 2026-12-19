@@ -146,6 +146,16 @@
       (authz/check! (if (true? suspended) :run/suspend :run/activate)
                     {:run-id "*" :definition-key k}))))
 
+(defn- migration-read
+  "Planning needs read access to both definitions; a missing one is for the handler to report."
+  [{:keys [definitions]} req]
+  (let [b (:body-params req)
+        p (or (:migrationPlan b) b)]
+    (doseq [k [(:sourceProcessDefinitionId p) (:targetProcessDefinitionId p)]
+            :let [d (when (string? k) (definition/get-definition definitions k))]
+            :when d]
+      (authz/check! :process-definition/read {:definition-key (:model-key d)}))))
+
 (defn- on-task
   "Checks `command` against the task in the path; the handler reports a missing one."
   [command]
@@ -312,6 +322,7 @@
     "/process-definition/{id}/statistics" {:get definition-content}
     "/process-definition/{id}/startForm" {:get definition-content}
     "/process-definition/{id}/start" {:post start}
+    "/process-definition/{id}/restart" {:post :service}
     "/process-definition/{id}/suspended" {:put (on-definition :process-definition/suspend)}
     "/process-definition/{id}/history-time-to-live" {:put (on-definition :process-definition/update)}
 
@@ -322,10 +333,19 @@
                               :delete (on-execution :run/cancel)}
     "/process-instance/{id}/suspended" {:put (on-execution :run/suspend)}
     "/process-instance/{id}/activity-instances" {:get (on-execution :run/read)}
+    "/process-instance/{id}/modification" {:post :service}
+    "/modification/execute" {:post :service}
+    "/migration/generate" {:post migration-read}
+    "/migration/validate" {:post migration-read}
+    "/migration/execute" {:post :service}
 
     "/execution" {:get :filtered :post :filtered}
     "/execution/count" {:get :filtered :post :filtered}
     "/execution/{id}" {:get (visible-execution "Execution")}
+    "/execution/{id}/signal" {:post :service}
+    "/execution/{id}/create-incident" {:post :service}
+    "/execution/{id}/messageSubscriptions/{name}" {:get :filtered}
+    "/execution/{id}/messageSubscriptions/{name}/trigger" {:post :service}
 
     "/variable-instance" {:get :filtered :post :filtered}
     "/variable-instance/count" {:get :filtered :post :filtered}
@@ -346,6 +366,18 @@
     "/history/variable-instance/{id}" {:get :filtered :delete :service}
     "/history/process-definition/{id}/statistics" {:get :handler}
     "/metrics" {:get :handler}
+    "/history/process-instance/report" {:get :filtered}
+    "/history/task/report" {:get :filtered}
+    "/history/decision-requirements-definition/{id}/statistics" {:get :filtered}
+    "/task/report/candidate-group-count" {:get :filtered}
+    "/process-definition/statistics" {:get :filtered}
+    "/process-definition/{id}/static-called-process-definitions" {:get definition-visible}
+    "/deployment/{id}/redeploy" {:post :service}
+    "/metrics/task-worker" {:delete :handler}
+    "/history/user-operation/{operationId}/set-annotation" {:put :service}
+    "/history/user-operation/{operationId}/clear-annotation" {:put :service}
+    "/history/variable-instance/{id}/data" {:get :filtered}
+    "/history/detail/{id}/data" {:get :filtered}
     "/metrics/{name}/sum" {:get :handler}
     "/history/job-log" {:get :filtered :post :filtered}
     "/history/job-log/count" {:get :filtered :post :filtered}
@@ -375,13 +407,41 @@
     "/history/process-definition/cleanable-process-instance-report/count" {:get :service}
     "/history/decision-definition/cleanable-decision-instance-report" {:get :service}
     "/history/decision-definition/cleanable-decision-instance-report/count" {:get :service}
+    "/batch" {:get :filtered :post :filtered}
+    "/batch/count" {:get :filtered :post :filtered}
+    "/batch/statistics" {:get :filtered :post :filtered}
+    "/batch/statistics/count" {:get :filtered :post :filtered}
+    "/batch/{id}" {:get :filtered :delete :service}
+    "/batch/{id}/suspended" {:put :service}
+    "/process-instance/delete" {:post :service}
+    "/process-instance/delete-historic-query-based" {:post :service}
+    "/process-instance/suspended-async" {:post :service}
+    "/process-instance/job-retries" {:post :service}
+    "/process-instance/job-retries-historic-query-based" {:post :service}
+    "/process-instance/variables-async" {:post :service}
+    "/process-instance/message-async" {:post :service}
+    "/process-instance/{id}/modification-async" {:post :service}
+    "/modification/executeAsync" {:post :service}
+    "/migration/executeAsync" {:post :service}
+    "/process-definition/{id}/restart-async" {:post :service}
+    "/job/retries" {:post :service}
+    "/external-task/retries-async" {:post :service}
+    "/history/batch" {:get :filtered :post :filtered}
+    "/history/batch/count" {:get :filtered :post :filtered}
+    "/history/batch/{id}" {:get :filtered :delete :service}
+    "/history/process-instance/delete" {:post :service}
+    "/history/decision-instance/delete" {:post :service}
+    "/history/process-instance/set-removal-time" {:post :service}
+    "/history/decision-instance/set-removal-time" {:post :service}
+    "/history/batch/set-removal-time" {:post :service}
     "/history/batch/cleanable-batch-report" {:get :authenticated}
     "/history/batch/cleanable-batch-report/count" {:get :authenticated}
 
     "/job" {:get :filtered :post :filtered}
     "/job/count" {:get :filtered :post :filtered}
     "/job/suspended" {:put :service}
-    "/job/{id}" {:get :filtered}
+    "/job/{id}" {:get :filtered :delete :service}
+    "/job/{id}/duedate/recalculate" {:post :service}
     "/job/{id}/stacktrace" {:get :service}
     "/job/{id}/execute" {:post :service}
     "/job/{id}/retries" {:put :service}
@@ -459,6 +519,9 @@
 
     "/identity/groups" {:get :filtered}
     "/identity/verify" {:post :handler}
+    "/identity/password-policy" {:get :authenticated :post :authenticated}
+    "/deployment/registered" {:get :handler}
+    "/schema/log" {:get :handler :post :handler}
     "/tenant" {:get :authenticated}
     "/tenant/count" {:get :authenticated}
     "/tenant/{id}" {:get :authenticated}}))
@@ -475,6 +538,18 @@
    "/api/schema" {:get :authenticated}
    "/api/files/{id}" {:get file}
    "/api/runs/{id}/events" {:get run-events}
+   "/api/status/cleanup" {:get :authenticated}
+   "/api/reports/run-durations" {:get :filtered}
+   "/api/reports/task-durations" {:get :filtered}
+   "/api/reports/task-counts" {:get :filtered}
+   "/api/reports/candidate-group-task-counts" {:get :filtered}
+   "/api/reports/decision-statistics" {:get :filtered}
+   "/api/reports/definition-statistics" {:get :filtered}
+   "/api/reports/step-statistics" {:get :handler}
+   "/api/reports/history-step-statistics" {:get :handler}
+   "/api/reports/cleanable" {:get :handler}
+   "/api/reports/metrics" {:get :handler}
+   "/api/reports/metrics/{name}/sum" {:get :handler}
    "/api/deployments" {:get :filtered :post :service}
    "/api/{resource}" {:get :filtered}
    "/api/{resource}/{id}" {:get :filtered}})

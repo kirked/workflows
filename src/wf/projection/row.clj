@@ -95,6 +95,7 @@
                            :parent-id (get-in data [:parent :run-id])
                            :definition-id (:definition-id data)
                            :business-key (:business-key data)
+                           :restarted-from (:restarted-from data)
                            :started-at at :started-by actor :seq seq}]]
       (:parent data) (conj [:link-call-step {:step-id (get-in data [:parent :step-id])
                                              :called-run-id run-id}]))))
@@ -116,13 +117,35 @@
   [[:set-run-status {:run-id (:run-id ctx) :status (if (:suspended data) "suspended" "active")}]
    [:set-run-jobs-suspended {:run-id (:run-id ctx) :suspended (boolean (:suspended data))}]])
 
-(defmethod project-event :run/migrated [ctx {:keys [data]}]
-  [[:set-run-definition {:run-id (:run-id ctx) :definition-id (:to-definition-id data)}]
-   [:migrate-open-rows {:run-id (:run-id ctx) :definition-id (:to-definition-id data)
-                        :mapping (:mapping data)}]])
+(declare end-step)
 
-(defmethod project-event :history/removal-time-set [ctx {:keys [data]}]
-  [[:set-tree-removal {:run-id (:run-id ctx) :removal-at (:removal-time data)}]])
+(defmethod project-event :run/migrated [ctx {:keys [data at seq]}]
+  (let [to (:to-definition-id data)
+        run (:run-id ctx)
+        ctx' (assoc ctx :definition-id to)]
+    (-> [[:set-run-definition {:run-id run :definition-id to}]]
+        (into (for [{:keys [step-id process-step scope]} (:added data)]
+                [:insert-step (assoc (step-ctx ctx') :step-id step-id :process-step process-step
+                                     :parent-id (when (not= scope run) scope)
+                                     :step-type (or (*step-type* to process-step) "activity")
+                                     :started-at at :seq seq)]))
+        (into (for [{:keys [step-id process-step scope]} (:tokens data)]
+                [:migrate-step {:step-id step-id :definition-id to :process-step process-step
+                                :move? (some? scope)
+                                :parent-id (when (and scope (not= scope run)) scope)}]))
+        (into (mapcat (fn [id] (end-step ctx' {:data {:step-id id} :at at}
+                                         "cancelled" "deleted" nil "deleted"))
+                      (:removed data)))
+        (into (mapcat (fn [id] [[:delete-step-jobs {:step-id id}]
+                                [:delete-step-subscriptions {:step-id id}]])
+                      (:retrigger data))))))
+
+(defmethod project-event :history/removal-time-set [ctx {:keys [data] :as e}]
+  (let [at (:removal-time data)]
+    (cond
+      (:decision-id data) [[:set-decision-removal {:decision-id (:decision-id data) :removal-at at}]]
+      (= :batch (:stream-kind ctx)) [[:set-batch-removal {:batch-id (:stream/id e) :removal-at at}]]
+      :else [[:set-tree-removal {:run-id (or (:run-id ctx) (:stream/id e)) :removal-at at}]])))
 
 ;;; steps
 
@@ -150,7 +173,8 @@
   (end-step ctx e "completed" "completed" nil "resolved"))
 
 (defmethod project-event :step/cancelled [ctx {:keys [data] :as e}]
-  (end-step ctx e "cancelled" "deleted" (some-> (:reason data) name) "deleted"))
+  ;; Camunda reports a task cancelled by a modification as plain deleted
+  (end-step ctx e "cancelled" "deleted" (some-> (:reason data) (#(when-not (= :modified %) (name %)))) "deleted"))
 
 ;;; variables
 
@@ -256,8 +280,9 @@
 (defn- definition-of
   "Events of a definition stream (start timers) name no run; the stream is the definition."
   [ctx e]
-  (if (= :definition (:stream/kind e))
-    (assoc (step-ctx ctx) :run-id nil :root-id nil :definition-id (:stream/id e))
+  (case (:stream/kind e)
+    :definition (assoc (step-ctx ctx) :run-id nil :root-id nil :definition-id (:stream/id e))
+    :batch (assoc (step-ctx ctx) :run-id nil :root-id nil :definition-id nil)
     (step-ctx ctx)))
 
 (defmethod project-event :job/created [ctx {:keys [data at] :as e}]
@@ -273,8 +298,10 @@
                                  :exclusive (boolean exclusive) :due-at due :created-at at)]]
       ;; the event was received; only its async-after continuation is left
       (= :after phase) (conj [:delete-step-subscriptions {:step-id step-id}])
+      (and (= :async kind) (= :before phase)) (conj [:hold-step {:step-id step-id}])
       ;; an asyncAfter user task is done once completed, though its step is not
-      (= :after phase) (into [[:close-step-task-variables {:step-id step-id}]
+      (= :after phase) (into [[:finish-step-row {:step-id step-id :ended-at at}]
+                              [:close-step-task-variables {:step-id step-id}]
                               [:close-step-participants {:step-id step-id :ended-at at}]
                               [:close-step-task {:step-id step-id :status "completed" :ended-at at
                                                  :end-reason nil}]])
@@ -291,8 +318,9 @@
   [[:update-job {:job-id (:job-id data) :retries (:retries data) :due-at (:due data)
                  :priority (:priority data) :suspended (:suspended data)}]])
 
-(defmethod project-event :job/completed [_ {:keys [data]}]
-  [[:delete-job {:job-id (:job-id data)}]])
+(defmethod project-event :job/completed [_ {:keys [data at]}]
+  [[:release-step {:job-id (:job-id data) :started-at at}]
+   [:delete-job {:job-id (:job-id data)}]])
 
 (defmethod project-event :job-definition/updated [_ {:keys [data]}]
   (let [{:keys [job-definition-id include-jobs]} data
@@ -331,16 +359,87 @@
    :unhandled-error "unhandledError" :expression "expression"})
 
 (defmethod project-event :incident/raised [ctx {:keys [data at] :as e}]
-  (let [{:keys [incident-id step-id process-step kind message job-id]} data]
+  (let [{:keys [incident-id step-id process-step kind message job-id incident-type configuration]} data]
     [[:insert-incident (assoc (definition-of ctx e) :incident-id incident-id :step-id step-id
                               :process-step process-step
-                              :job-id job-id :type (incident-types kind)
-                              :configuration (some-> job-id str) :message message
+                              :job-id job-id :type (if (= :custom kind) incident-type (incident-types kind))
+                              :configuration (if (= :custom kind) configuration (some-> job-id str))
+                              :message message
                               :created-at at)]]))
 
 (defmethod project-event :incident/resolved [_ {:keys [data at]}]
   [[:resolve-incident {:incident-id (:incident-id data) :ended-at at
                        :status (name (or (:reason data) :resolved))}]])
+
+;;; batches (stream id is the batch id)
+
+(def ^:private batch-retries 3)
+
+(defn- batch-job-definition
+  [batch-id role]
+  (jobdef/id batch-id "batch" role))
+
+(defn- batch-job
+  "Operations adding a batch job of `role` (seed, execute, monitor)."
+  [batch-id job-id role {:keys [items due at]}]
+  [[:insert-batch-job {:job-id job-id :batch-id batch-id :retries batch-retries :due-at due
+                       :suspended false :created-at at
+                       :job-definition-id (batch-job-definition batch-id (if (= "execute" role) "batch" role))}]
+   [:set-job-payload {:job-id job-id
+                      :payload (canonical-json (cond-> {"role" role} items (assoc "items" items)))}]])
+
+(defmethod project-event :batch/created [ctx {:keys [data at actor] :as e}]
+  (let [batch-id (:stream/id e)
+        {:keys [type config total-jobs jobs-per-seed items-per-job seed-job-id]} data]
+    (into [[:insert-batch {:batch-id batch-id :period (:period ctx) :type type :total-jobs total-jobs
+                           :jobs-per-seed jobs-per-seed :items-per-job items-per-job :config config
+                           :started-by actor :started-at at}]
+           [:insert-batch-job-definition {:job-definition-id (batch-job-definition batch-id "seed")
+                                          :batch-id batch-id :type "batch-seed-job"}]
+           [:insert-batch-job-definition {:job-definition-id (batch-job-definition batch-id "monitor")
+                                          :batch-id batch-id :type "batch-monitor-job"}]
+           [:insert-batch-job-definition {:job-definition-id (batch-job-definition batch-id "batch")
+                                          :batch-id batch-id :type type}]]
+          (batch-job batch-id seed-job-id "seed" {:at at}))))
+
+(defmethod project-event :batch/seeded [_ {:keys [data at] :as e}]
+  (let [batch-id (:stream/id e)
+        {:keys [seed-job-id created-jobs jobs monitor-job-id]} data]
+    (-> [[:set-batch-created-jobs {:batch-id batch-id :created-jobs created-jobs}]]
+        (into (mapcat (fn [{:keys [job-id items]}]
+                        (batch-job batch-id job-id "execute" {:items items :at at}))
+                      jobs))
+        (into (if monitor-job-id
+                (cons [:delete-job {:job-id seed-job-id}]
+                      (batch-job batch-id monitor-job-id "monitor" {:at at}))
+                [])))))
+
+(defmethod project-event :batch/executed [_ {:keys [data at] :as e}]
+  [[:start-batch-execution {:batch-id (:stream/id e) :at at}]
+   [:delete-job {:job-id (:job-id data)}]])
+
+(defmethod project-event :batch/monitored [_ {:keys [data at] :as e}]
+  (into [[:delete-job {:job-id (:job-id data)}]]
+        (batch-job (:stream/id e) (:next-job-id data) "monitor" {:due (:due data) :at at})))
+
+(defn- batch-teardown [batch-id]
+  [[:delete-batch-incidents {:batch-id batch-id}]
+   [:delete-batch-jobs {:batch-id batch-id}]
+   [:delete-batch-job-definitions {:batch-id batch-id}]])
+
+(defmethod project-event :batch/ended [_ {:keys [at] :as e}]
+  (into [[:end-batch {:batch-id (:stream/id e) :ended-at at}]] (batch-teardown (:stream/id e))))
+
+(defmethod project-event :batch/suspension-set [_ {:keys [data] :as e}]
+  (let [p {:batch-id (:stream/id e) :suspended (:suspended data)}]
+    [[:set-batch-suspended p] [:set-batch-jobs-suspended p] [:set-batch-job-definitions-suspended p]]))
+
+(defmethod project-event :batch/deleted [_ {:keys [data at] :as e}]
+  (let [batch-id (:stream/id e)]
+    (into (batch-teardown batch-id)
+          (if (:cascade data)
+            [[:delete-batch-row {:batch-id batch-id}]]
+            [[:end-batch {:batch-id batch-id :ended-at at}]]))))
 
 ;;; decisions
 

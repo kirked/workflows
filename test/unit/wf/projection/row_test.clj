@@ -51,7 +51,7 @@
     (testing "root run"
       (let [[[n p] & more] (ops (ev :run/started {:definition-id (id 1) :root-id run :business-key "bk"}))]
         (is (= :insert-run n))
-        (is (= {:run-id run :root-id run :parent-id nil :business-key "bk" :started-by "ann" :seq 5
+        (is (= {:run-id run :root-id run :parent-id nil :business-key "bk" :restarted-from nil :started-by "ann" :seq 5
                 :period (java.time.LocalDate/of 2026 3 1) :definition-id (id 1) :started-at at}
                p))
         (is (empty? more))))
@@ -134,7 +134,7 @@
                 [:timer :async :external-task])))
     (is (= [:insert-job :set-step-type] (names (ops (ev :job/created {:job-id job :step-id step :kind :external-task :topic "t"})))))
     (is (= [:fail-job] (names (ops (ev :job/failed {:job-id job :retries 1})))))
-    (is (= [[:delete-job {:job-id job}]] (ops (ev :job/completed {:job-id job}))))
+    (is (= [:release-step :delete-job] (names (ops (ev :job/completed {:job-id job})))))
     (testing "subscription kinds"
       (is (= "condition" (get-in (ops (ev :subscription/opened {:subscription-id job :step-id step :kind :conditional})) [0 1 :kind])))
       (is (= "message" (get-in (ops (ev :subscription/opened {:subscription-id job :step-id step :kind :message :name "m"})) [0 1 :kind])))

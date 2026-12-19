@@ -14,7 +14,8 @@
 
 (defn- work? [events]
   (some #(#{:job/created :job/failed :job/updated :run/suspension-set :definition/suspension-set
-            :job-definition/updated}
+            :job-definition/updated :batch/created :batch/seeded :batch/monitored
+            :batch/suspension-set}
           (:type %))
         events))
 

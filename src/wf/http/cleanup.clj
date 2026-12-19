@@ -1,7 +1,7 @@
 (ns wf.http.cleanup
   "/history/cleanup and the cleanable reports of Camunda 7.24 (under /history). Cleanup is
   admin only. Differences: the cleanup job is only a record of the last run (it ran at once), and
-  the batch report is always empty (batches come later); tenants are not supported."
+  the batch report lists the types of ended batches, with no time to live; tenants are not supported."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
@@ -41,7 +41,7 @@
 (defn- csv [req k]
   (some->> (dto/query req k) (#(str/split % #",")) (map str/trim) (remove str/blank?) set))
 
-(defn- visible?
+(defn visible?
   "Camunda lists a definition to a caller who may read it and its history."
   [kind row]
   (let [ids {:definition-key (:key row)}
@@ -88,6 +88,19 @@
      (if p? :cleanableProcessInstanceCount :cleanableDecisionInstanceCount) (:cleanable r)
      :tenantId nil}))
 
+(defn- batch-rows
+  [{:keys [cleanup]} req]
+  (let [types (csv req "batchTypeIn")]
+    (cond->> (if (dto/query req "tenantIdIn") [] (cleanup/report cleanup :batch))
+      types (filter #(types (:type %)))
+      (= "true" (dto/query req "compact")) (filter #(pos? (:finished %)))
+      (and (= "finished" (dto/query req "sortBy")) (dto/query req "sortOrder"))
+      (sort-by :finished (if (= "desc" (dto/query req "sortOrder")) #(compare %2 %1) compare)))))
+
+(defn- batch-dto [r]
+  {:batchType (:type r) :historyTimeToLive (:ttl r) :finishedBatchesCount (:finished r)
+   :cleanableBatchesCount (:cleanable r) :tenantId nil})
+
 (defn- report-routes [svc path kind]
   [path
    ["" {:get {:handler (fn [req] (dto/ok (mapv #(dto-of kind %) (paged req (rows svc kind req)))))}}]
@@ -102,5 +115,7 @@
    ["/cleanup/configuration" {:get {:handler (partial configuration-handler svc)}}]
    (report-routes svc "/process-definition/cleanable-process-instance-report" :process)
    (report-routes svc "/decision-definition/cleanable-decision-instance-report" :decision)
-   ["/batch/cleanable-batch-report" {:get {:handler (fn [_] (dto/ok []))}}]
-   ["/batch/cleanable-batch-report/count" {:get {:handler (fn [_] (dto/ok {:count 0}))}}]])
+   ["/batch/cleanable-batch-report"
+    {:get {:handler (fn [req] (dto/ok (mapv batch-dto (paged req (batch-rows svc req)))))}}]
+   ["/batch/cleanable-batch-report/count"
+    {:get {:handler (fn [req] (dto/ok {:count (count (batch-rows svc req))}))}}]])

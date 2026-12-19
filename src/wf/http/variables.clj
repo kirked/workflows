@@ -15,12 +15,16 @@
 
 ;;; Binary values
 
-(defn- binary [{:keys [instances]} row owner-id]
-  (let [t (dto/typed row)]
-    (case (:type t)
-      :bytes (download/response {} (:value t))
-      :file (download/response t (:content (instance/file instances (id/text->uuid (str (:ref t))))))
-      (dto/bad-request (str "Value of variable with id " owner-id " is not a binary value.")))))
+(defn binary-value
+  "The download of a typed value, or Camunda's 400 when it is not binary."
+  [{:keys [instances]} t owner-id]
+  (case (:type t)
+    :bytes (download/response {} (:value t))
+    :file (download/response t (:content (instance/file instances (id/text->uuid (str (:ref t))))))
+    (dto/bad-request (str "Value of variable with id " owner-id " is not a binary value."))))
+
+(defn binary [svc row owner-id]
+  (binary-value svc (dto/typed row) owner-id))
 
 ;;; Variables of a process instance, execution or task
 

@@ -1,6 +1,6 @@
 (ns wf.http.external
   "/external-task (Camunda 7.24) over wf.service.external. Mounted under an engine prefix with
-  `routes`. Not provided: retries-async (needs batches), historicProcessInstanceQuery, tenants."
+  `routes`. retries-async is in wf.http.batch. Not provided: historicProcessInstanceQuery, tenants."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]

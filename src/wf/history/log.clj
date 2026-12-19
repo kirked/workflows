@@ -5,7 +5,9 @@
 
   Entries use Camunda's field names. :definition-id is added for the caller to turn into
   processDefinitionId and processDefinitionKey. Each entry has :at (java.time.Instant) for sorting."
-  (:require [wf.id :as id]
+  (:require [charred.api :as c]
+            [wf.id :as id]
+            [wf.query.coerce :as coerce]
             [wf.projection.row :as row]))
 
 (def ^:private default-retries 3)
@@ -150,14 +152,15 @@
          (when job
            [(job-entry ctx e (cond-> job (:worker-id data) (assoc :worker-id (:worker-id data)))
                        0 {:kind :failure :message (:message data) :details (:details data)
-                                  :retries (:retries job)})])])
+                          :retries (:retries job)})])])
 
       :job/completed
       (let [job (get-in state [:jobs (:job-id data)])]
         [(cond-> (assoc-in state [:jobs (:job-id data) :done] true)
            (and job (not= :external-task (:kind job))) (update :internal-ops (fnil conj #{}) (:op-id e)))
          (when (and job (not= :timer (:kind job)))
-           [(job-entry ctx e job 0 {:kind :success :retries (:retries job)})])])
+           [(job-entry ctx e job 0 {:kind (if (:deleted data) :deletion :success)
+                                    :retries (:retries job)})])])
 
       :job/updated
       (let [job (get-in state [:jobs (:job-id data)])]
@@ -267,12 +270,27 @@
 
       :run/started
       [state
-       (when-not (:parent data)
-         [(operation ctx e 0 {:type "Create" :entity "ProcessInstance" :category "Operator"})])]
+       (concat
+        ;; the call as a whole, as Camunda: no instance, before the creations
+        (when-let [n (:restart-count data)]
+          (for [[slot property value] [[-2 "nrOfInstances" (str n)] [-1 "async" "false"]]]
+            (-> (operation ctx e slot {:type "RestartProcessInstance" :entity "ProcessInstance"
+                                       :category "Operator" :property property :new value})
+                (dissoc :processInstanceId :executionId :rootProcessInstanceId))))
+        (when-not (:parent data)
+          [(operation ctx e 0 {:type "Create" :entity "ProcessInstance" :category "Operator"})]))]
+
+      :run/modified
+      [state
+       (when-not (:silent? data)
+         [(cond-> (operation ctx e 0 {:type "ModifyProcessInstance" :entity "ProcessInstance"
+                                      :category "Operator"})
+            (:annotation data) (assoc :annotation (:annotation data)))])]
 
       :run/ended
       [state
-       (when (= :canceled (:status data))
+       ;; a modification that leaves nothing live is logged as that, not as a deletion
+       (when (and (= :canceled (:status data)) (not (contains? group :run/modified)))
          [(operation ctx e 0 {:type "Delete" :entity "ProcessInstance" :category "Operator"})])]
 
       :run/suspension-set
@@ -283,6 +301,84 @@
 
       [state []])))
 
+;;; Batch operations
+
+(def ^:private creation-ops
+  "Batch type to [operation type, entity type, property names] of its creation entries."
+  {"instance-deletion" ["Delete" "ProcessInstance" [:nrOfInstances :async :deleteReason]]
+   "instance-update-suspension-state" [nil "ProcessInstance" [:nrOfInstances :async]]
+   "set-variables" ["SetVariables" "ProcessInstance" [:nrOfInstances :nrOfVariables :async]]
+   "correlate-message" ["CorrelateMessage" "ProcessInstance"
+                        [:messageName :nrOfInstances :nrOfVariables :async]]
+   "instance-modification" ["ModifyProcessInstance" "ProcessInstance" [:nrOfInstances :async]]
+   "set-job-retries" ["SetJobRetries" "Job" [:nrOfInstances :async :retries]]
+   "set-external-task-retries" ["SetExternalTaskRetries" "ExternalTask" [:nrOfInstances :async :retries]]
+   "historic-instance-deletion" ["DeleteHistory" "ProcessInstance" [:nrOfInstances :async :deleteReason]]
+   "historic-decision-instance-deletion" ["DeleteHistory" "DecisionInstance"
+                                          [:nrOfInstances :async :deleteReason]]
+   "process-set-removal-time" ["SetRemovalTime" "ProcessInstance"
+                               [:mode :removalTime :hierarchical :nrOfInstances :async :updateInChunks
+                                :chunkSize]]
+   "instance-migration" ["Migrate" "ProcessInstance" [:processDefinitionId :nrOfInstances :async]]})
+
+(defn- creation-values
+  [cfg n]
+  {:nrOfInstances n :async true :deleteReason (:deleteReason cfg) :retries (:retries cfg)
+   :nrOfVariables (count (:variables cfg)) :messageName (:messageName cfg)
+   :mode (cond (:absoluteRemovalTime cfg) "ABSOLUTE_REMOVAL_TIME"
+               (:clearedRemovalTime cfg) "CLEARED_REMOVAL_TIME"
+               :else "CALCULATED_REMOVAL_TIME")
+   :removalTime (some-> (:absoluteRemovalTime cfg) coerce/->instant .toEpochMilli) :hierarchical (boolean (:hierarchical cfg))
+   :updateInChunks false :chunkSize nil})
+
+(defn- batch-created [e]
+  (let [{:keys [type config items]} (:data e)
+        cfg (some-> config (c/read-json :key-fn keyword))
+        [op entity props] (get creation-ops type)
+        op (or op (if (:suspended cfg) "SuspendJob" "ActivateJob"))
+        vals (creation-values cfg (count items))]
+    (cond
+      ;; the single-instance form logs one entry, with no property
+      (and (= "instance-modification" type) (not (:processDefinitionId cfg)))
+      [(operation {} e 0 {:type op :entity entity :category "Operator"})]
+
+      (contains? creation-ops type)
+      (into []
+            (comp (map-indexed (fn [i k]
+                                 (let [v (if (= :processDefinitionId k)
+                                           (get-in cfg [:migrationPlan :targetProcessDefinitionId])
+                                           (get vals k))]
+                                   (when (or (some? v) (contains? #{:removalTime :chunkSize :deleteReason} k))
+                                     (operation {} e i (cond-> {:type op :entity entity :category "Operator"
+                                                                :property (name k)
+                                                                :new (some-> v str)}
+                                                         (= :processDefinitionId k)
+                                                         (assoc :org (get-in cfg [:migrationPlan :sourceProcessDefinitionId]))))))))
+                  (remove nil?))
+            props))))
+
+(defn batch-entries
+  "User operation entries of a batch stream's decoded `events` (creation, suspension, deletion);
+  each also has :batchId, except those of creation as in Camunda."
+  [batch-id events]
+  (let [e-op (fn [e] (assoc e :op-id (or (:op-id e) (:event-id e))))
+        on (fn [e type property new]
+             (-> (operation {} (e-op e) 0 {:type type :entity "Batch" :category "Operator"
+                                           :property property :new new})
+                 (assoc :batchId (text batch-id))))]
+    (into []
+          (mapcat (fn [e]
+                    (case (:type e)
+                      :batch/created (batch-created (e-op e))
+                      :batch/suspension-set [(on e (if (get-in e [:data :suspended]) "SuspendBatch" "ActivateBatch")
+                                                 "suspensionState"
+                                                 (if (get-in e [:data :suspended]) "suspended" "active"))]
+                      :batch/deleted [(if (get-in e [:data :history-only])
+                                        (on e "DeleteHistory" nil nil)
+                                        (on e "Delete" "cascadeToHistory" (str (boolean (get-in e [:data :cascade])))))]
+                      nil)))
+          events)))
+
 (defn- annotate [entries events]
   (let [notes (into {} (comp (filter (comp #{:operation/annotated} :type))
                              (map (fn [e] [(id/uuid->text (get-in e [:data :target-op-id]))
@@ -292,7 +388,7 @@
       entries
       (mapv (fn [x]
               (if (= :user-operation (:log x))
-                (assoc x :annotation (get notes (:operationId x)))
+                (cond-> x (contains? notes (:operationId x)) (assoc :annotation (get notes (:operationId x))))
                 x))
             entries))))
 

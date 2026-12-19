@@ -140,6 +140,9 @@
 
     :job/read read-instance
     :job/execute update-instance
+    :job/delete update-instance
+    :job/recalculate update-instance
+    :incident/create update-instance
     :job/set-retries retry-job
     :job/suspend suspend-instance
     :incident/resolve update-instance
@@ -171,6 +174,7 @@
     :task-variables/set (task-op :update :update-task :update-variable :update-task-variable)
 
     :batch/read (one :batch :read :batch-id)
+    :batch/read-history (one :batch :read-history :batch-id)
     :batch/suspend (one :batch :update :batch-id)
     :batch/delete (one :batch :delete :batch-id)
     :batch/delete-history (one :batch :delete-history :batch-id)
@@ -189,7 +193,9 @@
 
     :membership/create (one :group-membership :create :group-id)
     :membership/delete (one :group-membership :delete :group-id)
-    :system/read (one :system :read :any)}
+    :system/read (one :system :read :any)
+    :system/delete (one :system :delete :any)
+    :operation-log/update (one :operation-log-category :update :any)}
    (map (fn [[[resource op] check]]
           [(keyword (name resource) (name op)) check]))
    (merge (crud-ops :user :user-id)
@@ -268,6 +274,8 @@
    {:open "i.open"
     :read (instance-rows "i.run_id" "i.definition_id" :definition :read-instance)
     :history (history "i.definition_id" :definition)}
+   :batch {:read [(on :batch :read "b.batch_id")]}
+   :history-batch {:read [(on :batch :read-history "b.batch_id")]}
    :job {:read (instance-rows "j.run_id" "j.definition_id" :definition :read-instance)}
    :job-definition {:read [(on :process-definition :read "d.model_key" :type :text)]}
    :external-task {:read (instance-rows "j.run_id" "j.definition_id" :definition :read-instance)}

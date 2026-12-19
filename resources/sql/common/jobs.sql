@@ -2,7 +2,7 @@
 -- Due, unlocked engine jobs, best first. Rows another node is claiming or running are skipped.
 SELECT j.job_id, j.run_id, j.root_id, j.exclusive
 FROM wf.jobs j
-WHERE j.kind IN ('async', 'timer') AND NOT j.suspended AND NOT j.held AND j.retries > 0
+WHERE j.kind IN ('async', 'timer', 'batch') AND NOT j.suspended AND NOT j.held AND j.retries > 0
   AND (j.due_at IS NULL OR j.due_at <= :now)
   AND (j.lock_until IS NULL OR j.lock_until <= :now)
   AND NOT EXISTS (SELECT 1 FROM wf.runs r
@@ -38,13 +38,13 @@ WHERE job_id IN (SELECT job_id FROM wf.jobs WHERE lock_owner = :owner FOR UPDATE
 -- :name job-by-id :? :1
 SELECT job_id, kind, definition_id, run_id, root_id, step_id, process_step_id, topic, priority,
        retries, due_at, exclusive, suspended, lock_owner, lock_until, error_message, created_at,
-       CAST(payload AS varchar) AS payload
+       batch_id, CAST(payload AS varchar) AS payload
 FROM wf.jobs WHERE job_id = :job-id
 
 -- :name job-for-update :? :1
 SELECT job_id, kind, definition_id, run_id, root_id, step_id, process_step_id, topic, priority,
        retries, due_at, exclusive, suspended, lock_owner, lock_until, error_message, created_at,
-       CAST(payload AS varchar) AS payload
+       batch_id, CAST(payload AS varchar) AS payload
 FROM wf.jobs WHERE job_id = :job-id FOR UPDATE
 
 -- :name job-definition :? :1

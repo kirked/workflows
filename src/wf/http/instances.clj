@@ -2,6 +2,7 @@
   "/process-instance (Camunda 7.24), without the variable resources (wf.http.variables)."
   (:require [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
+            [wf.http.modification :as modification]
             [wf.id :as id]
             [wf.service.instance :as instance]))
 
@@ -74,5 +75,6 @@
      (into ["/{id}"
             ["" {:get {:handler (get-handler svc)} :delete {:handler (delete-handler svc)}}]
             ["/suspended" {:put {:handler (suspend-one svc)}}]
-            ["/activity-instances" {:get {:handler (activity-handler svc)}}]]
+            ["/activity-instances" {:get {:handler (activity-handler svc)}}]
+            (modification/instance-routes svc)]
            variables)]))

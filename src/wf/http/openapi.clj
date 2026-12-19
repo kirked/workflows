@@ -1,8 +1,10 @@
 (ns wf.http.openapi
   "GET /api/schema: an OpenAPI 3.0 document from the Malli request schemas and the query registry."
-  (:require [clojure.walk :as walk]
+  (:require [clojure.string :as str]
+            [clojure.walk :as walk]
             [malli.json-schema :as js]
             [wf.http.commands :as commands]
+            [wf.http.nativereports :as reports]
             [wf.query :as q]))
 
 (def ^:private column-schema
@@ -72,9 +74,23 @@
                                      [{:name "id" :in "path" :required true :schema (column-schema :text)}]
                                      id-param))}]]))
 
+(defn- report-path [[path summary params]]
+  [path
+   {:get (operation summary {:type "object"}
+                    :parameters
+                    (into (if (str/includes? path "{name}")
+                            [{:name "name" :in "path" :required true :schema {:type "string"}}]
+                            [])
+                          (for [[n t] params
+                                :let [required? (str/ends-with? n "*")]]
+                            (assoc (query-param (str/replace n "*" "") (column-schema t))
+                                   :required required?))))}])
+
 (defn document [engine resources]
   (let [[command components] (hoist (js/transform commands/requests))
-        paths (into (sorted-map) (mapcat #(resource-paths engine %)) resources)]
+        paths (-> (sorted-map)
+                  (into (mapcat #(resource-paths engine %)) resources)
+                  (into (map report-path) reports/catalog))]
     {:openapi "3.0.3"
      :info {:title "wf native API" :version "1"}
      :paths
@@ -88,6 +104,10 @@
                 "/api/files/{id}"
                 {:get {:summary "Download a file" :parameters id-param
                        :responses {"200" {:description "Content"}}}}
+                "/api/jobs/claim"
+                {:post (operation "Lock external tasks of topics for a worker" {:type "object"}
+                                  :requestBody {:required true
+                                                :content (content {:type "object"})})}
                 "/api/schema" {:get (operation "This document" {:type "object"})})
          (assoc-in ["/api/deployments" :post]
                    (operation "Deploy files" {:type "object"}

@@ -6,9 +6,9 @@ SELECT run_id, root_id, definition_id, period FROM wf.runs WHERE run_id = :run-i
 
 -- :name insert-run :! :n
 INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, business_key, status,
-                     held, started_at, started_by, seq, removal_at)
+                     held, started_at, started_by, seq, restarted_from, removal_at)
 VALUES (:run-id, true, :period, :root-id, :parent-id, :definition-id, :business-key, 'active',
-        false, :started-at, :started-by, :seq,
+        false, :started-at, :started-by, :seq, :restarted-from,
         (SELECT x.removal_at FROM wf.runs x WHERE x.run_id = :root-id AND x.run_id <> :run-id))
 
 -- :name close-run :! :n
@@ -30,7 +30,13 @@ WHERE run_id = :run-id AND start_process_step_id IS NULL
 
 -- :name set-tree-removal :! :n
 -- The root's removal time covers every run of its tree.
-UPDATE wf.runs SET removal_at = :removal-at WHERE root_id = :run-id
+UPDATE wf.runs SET removal_at = :removal-at WHERE root_id = :run-id OR run_id = :run-id
+
+-- :name set-decision-removal :! :n
+UPDATE wf.decisions SET removal_at = :removal-at WHERE decision_id = :decision-id
+
+-- :name set-batch-removal :! :n
+UPDATE wf.batches SET removal_at = :removal-at WHERE batch_id = :batch-id
 
 -- :name insert-step :! :n
 INSERT INTO wf.steps (step_id, open, period, run_id, root_id, definition_id, parent_id,
@@ -39,11 +45,31 @@ VALUES (:step-id, true, :period, :run-id, :root-id, :definition-id, :parent-id,
         :process-step, :step-type, 'active', false, :started-at, :seq)
 
 -- :name close-step :! :n
-UPDATE wf.steps SET open = false, status = :status, ended_at = :ended-at
+UPDATE wf.steps SET open = false,
+                    status = CASE WHEN status = 'pending' THEN 'void'
+                                  WHEN status = 'completed' THEN status
+                                  ELSE :status END,
+                    ended_at = COALESCE(ended_at, :ended-at)
 WHERE step_id = :step-id AND open
 
+-- :name finish-step-row :! :n
+-- An async-after step has ended for history; its token is still waiting for the job.
+UPDATE wf.steps SET status = 'completed', ended_at = :ended-at WHERE step_id = :step-id AND open
+
+-- :name hold-step :! :n
+-- An async-before step has not started: its row stays out of history until the job runs.
+UPDATE wf.steps SET status = 'pending' WHERE step_id = :step-id AND open AND status = 'active'
+
+-- :name release-step :! :n
+UPDATE wf.steps SET status = 'active', started_at = :started-at
+WHERE status = 'pending' AND step_id = (SELECT step_id FROM wf.jobs WHERE job_id = :job-id)
+
 -- :name close-run-steps :! :n
-UPDATE wf.steps SET open = false, status = 'cancelled', ended_at = :ended-at
+UPDATE wf.steps SET open = false,
+                    status = CASE WHEN status = 'pending' THEN 'void'
+                                  WHEN status = 'completed' THEN status
+                                  ELSE 'cancelled' END,
+                    ended_at = COALESCE(ended_at, :ended-at)
 WHERE run_id = :run-id AND open
 
 -- :name set-step-type :! :n
@@ -299,6 +325,53 @@ WHERE definition_id = :definition-id AND run_id IS NULL AND open
 
 -- :name delete-start-incidents :! :n
 DELETE FROM wf.incidents WHERE definition_id = :definition-id AND run_id IS NULL
+
+-- :name set-batch-created-jobs :! :n
+UPDATE wf.batches SET created_jobs = :created-jobs WHERE batch_id = :batch-id
+
+-- :name start-batch-execution :! :n
+UPDATE wf.batches SET execution_started_at = COALESCE(execution_started_at, :at)
+WHERE batch_id = :batch-id
+
+-- :name end-batch :! :n
+UPDATE wf.batches SET ended_at = :ended-at WHERE batch_id = :batch-id AND ended_at IS NULL
+
+-- :name set-batch-suspended :! :n
+UPDATE wf.batches SET suspended = :suspended WHERE batch_id = :batch-id
+
+-- :name set-batch-jobs-suspended :! :n
+UPDATE wf.jobs SET suspended = :suspended WHERE batch_id = :batch-id
+
+-- :name set-batch-job-definitions-suspended :! :n
+UPDATE wf.job_definitions SET suspended = :suspended WHERE batch_id = :batch-id
+
+-- :name insert-batch-job-definition :! :n
+INSERT INTO wf.job_definitions (job_definition_id, batch_id, type, configuration, suspended)
+VALUES (:job-definition-id, :batch-id, :type, CAST(:batch-id AS varchar), false)
+
+-- :name insert-batch-job :! :n
+INSERT INTO wf.jobs (job_id, kind, batch_id, topic, priority, retries, due_at, exclusive, suspended,
+                     held, created_at, job_definition_id)
+VALUES (:job-id, 'batch', :batch-id, NULL, 0, :retries, :due-at, false, :suspended, false,
+        :created-at, :job-definition-id)
+
+-- :name delete-batch-incidents :! :n
+DELETE FROM wf.incidents WHERE job_id IN (SELECT job_id FROM wf.jobs WHERE batch_id = :batch-id)
+
+-- :name delete-batch-jobs :! :n
+DELETE FROM wf.jobs WHERE batch_id = :batch-id
+
+-- :name delete-batch-job-definitions :! :n
+DELETE FROM wf.job_definitions WHERE batch_id = :batch-id
+
+-- :name delete-batch-row :! :n
+DELETE FROM wf.batches WHERE batch_id = :batch-id
+
+-- :name clear-batches :! :n
+DELETE FROM wf.batches
+
+-- :name clear-batch-job-definitions :! :n
+DELETE FROM wf.job_definitions WHERE batch_id IS NOT NULL
 
 -- :name delete-job :! :n
 DELETE FROM wf.jobs WHERE job_id = :job-id

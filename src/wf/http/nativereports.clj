@@ -1,0 +1,269 @@
+(ns wf.http.nativereports
+  "Native reports below /api/reports and GET /api/status/cleanup (DESIGN 8.4): the history reports,
+  statistics, cleanable reports and metrics of the compatible API, in kebab-case with plain UUIDs.
+  Each answers {:items [...]}; a report is a query, so it is read only."
+  (:require [clojure.string :as str]
+            [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
+            [wf.authz.context :as authz]
+            [wf.http.cleanup :as cleanup-http]
+            [wf.http.dto :as dto]
+            [wf.http.format :as fmt]
+            [wf.http.metrics :as metrics]
+            [wf.http.reports :as reports]
+            [wf.id :as id]
+            [wf.query.coerce :as coerce]
+            [wf.service.cleanup :as cleanup]
+            [wf.service.definition :as definition]
+            [wf.service.instance :as instance])
+  (:import (java.time Instant)))
+
+(defn- invalid [message] (fmt/fail 400 :query/invalid message))
+
+(defn- param [req k] (get (:query-params req) k))
+
+(defn- csv [req k]
+  (some->> (param req k) (#(str/split % #",")) (map str/trim) (remove str/blank?) vec not-empty))
+
+(defn- flag [req k]
+  (case (param req k)
+    nil false
+    "true" true
+    "false" false
+    (invalid (str k " must be true or false"))))
+
+(defn- instant [req k]
+  (when-let [v (param req k)]
+    (or (some-> (coerce/->instant v) str) (invalid (str k " must be a time")))))
+
+(defn- uuid [req k]
+  (or (some-> (param req k) parse-uuid) (invalid (str k " must be a UUID"))))
+
+(defn- uuids [req k]
+  (some->> (csv req k) (mapv #(or (parse-uuid %) (invalid (str k " must be UUIDs"))))))
+
+(defn- unit [req]
+  (case (param req "period-unit")
+    "month" :month
+    "quarter" :quarter
+    (invalid "period-unit must be month or quarter")))
+
+(defn- durations [u rows]
+  (mapv (fn [r] (-> r (dissoc :periodUnit) (assoc :period-unit (name u))))
+        (reports/durations u rows)))
+
+(defn- items [xs] {:items (vec xs)})
+
+;;; Durations and counts
+
+(defn- run-durations [svc req]
+  (let [after (instant req "started-after")
+        before (instant req "started-before")
+        ks (csv req "definition-keys")
+        ids (uuids req "definition-ids")
+        rows (dto/fetch svc (authz/scoped
+                             {:entity :history-process-instance :open :any
+                              :filter (cond-> {"finished" true}
+                                        after (assoc "startedAfter" after)
+                                        before (assoc "startedBefore" before)
+                                        ks (assoc "processDefinitionKeyIn" ks)
+                                        ids (assoc "processDefinitionIdIn" ids))}))]
+    (items (durations (unit req) (map (juxt :startTime :endTime :startTime) rows)))))
+
+(defn- completed-tasks [svc req extra]
+  (let [after (instant req "completed-after")
+        before (instant req "completed-before")]
+    (dto/fetch svc (authz/scoped
+                    {:entity :history-task :open :any
+                     :filter (cond-> (merge {"finished" true} extra)
+                               after (assoc "finishedAfter" after)
+                               before (assoc "finishedBefore" before))}))))
+
+(defn- task-durations [svc req]
+  (let [u (unit req)]
+    (items (durations u (map (juxt :startTime :endTime :endTime) (completed-tasks svc req nil))))))
+
+(defn- task-counts [svc req]
+  (let [group (param req "group-by")]
+    (when-not (#{"task-name" "definition"} group)
+      (invalid "group-by must be task-name or definition"))
+    (items (map (fn [r]
+                  {:count (:count r)
+                   :definition-id (:id (id/parse-definition (:processDefinitionId r)))
+                   :definition-key (:processDefinitionKey r)
+                   :definition-name (:processDefinitionName r)
+                   :task-name (:taskName r)})
+                (reports/task-counts svc (completed-tasks svc req {"taskDeleteReason" "completed"})
+                                     (= "task-name" group))))))
+
+(defn- candidate-group-task-counts [{:keys [instances] :as svc} _]
+  (let [ids (keep (comp id/text->uuid :id)
+                  (dto/fetch svc (authz/scoped {:entity :task :filter {"unassigned" true}})))]
+    (items (map (fn [{:keys [group-name task-count]}] {:group-id group-name :count task-count})
+                (instance/candidate-group-counts instances ids)))))
+
+(defn- decision-statistics
+  "Evaluations of each decision of a decision requirements definition."
+  [svc req]
+  (let [drd (uuid req "definition-id")
+        one (some-> (param req "decision-instance-id") parse-uuid)
+        rows (dto/fetch svc (authz/scoped
+                             {:entity :history-decision-instance :open :any
+                              :filter (cond-> {"decisionRequirementsDefinitionId" drd}
+                                        one (assoc "decisionInstanceId" one))}))]
+    (items (->> rows
+                (group-by :decisionDefinitionKey)
+                (sort-by key)
+                (map (fn [[k xs]] {:decision-key k :evaluations (count xs)}))))))
+
+;;; Definition statistics
+
+(defn- definition-statistics [{:keys [definitions] :as svc} req]
+  (let [incidents (case (param req "incidents")
+                    nil nil
+                    "all" :all
+                    "root" :root
+                    (invalid "incidents must be all or root"))
+        t (param req "incident-type")
+        rows (->> (dto/fetch svc (authz/scoped {:entity :definition :style :native
+                                                :filter {"kind" "process"}}))
+                  (sort-by (juxt :model-key :version)))
+        counts (definition/process-statistics definitions (map :definition-id rows)
+                 {:failed-jobs? (flag req "failed-jobs") :incidents (or incidents (when t :all)) :type t})]
+    (items (map (fn [d]
+                  (let [c (get counts (:definition-id d))]
+                    {:definition-id (:definition-id d) :key (:model-key d) :version (:version d)
+                     :name (:name d) :instances (:instances c) :failed-jobs (:failed-jobs c)
+                     :incidents (:incidents c)}))
+                rows))))
+
+(defn- definition-row [{:keys [ds]} u]
+  (jdbc/execute-one! ds ["SELECT model_key FROM wf.definitions WHERE definition_id = ?" u]
+                     {:builder-fn rs/as-unqualified-lower-maps}))
+
+(defn- step-statistics [{:keys [definitions] :as svc} req]
+  (let [u (uuid req "definition-id")
+        k (:model_key (definition-row svc u))]
+    (authz/check! :run/read {:run-id "*" :definition-key (or k "*")})
+    (items (map (fn [s] {:process-step-id (:id s) :instances (:instances s)})
+                (when k (definition/activity-statistics definitions [u]))))))
+
+(def ^:private history-step-keys
+  {:id :process-step-id :completeScope :complete-scope :openIncidents :open-incidents
+   :resolvedIncidents :resolved-incidents :deletedIncidents :deleted-incidents})
+
+(defn- history-step-statistics [svc req]
+  (let [u (uuid req "definition-id")
+        k (:model_key (definition-row svc u))
+        on (fn [name] (flag req name))]
+    (authz/check! :history/read {:definition-key (or k "*")})
+    (items (map #(update-keys % (fn [x] (history-step-keys x x)))
+                (metrics/statistics svc u #(on (str/replace % "completeScope" "complete-scope")))))))
+
+;;; Cleanup
+
+(defn- kind-of [req]
+  (case (param req "kind")
+    "run" :process
+    "decision" :decision
+    "batch" :batch
+    (invalid "kind must be run, decision or batch")))
+
+(defn- cleanable [{:keys [cleanup]} req]
+  (let [kind (kind-of req)
+        by-id (some-> (uuids req "definition-ids") set)
+        by-key (some-> (csv req "definition-keys") set)
+        types (some-> (csv req "batch-types") set)
+        compact? (flag req "compact")]
+    (items
+     (if (= :batch kind)
+       (cond->> (cleanup/report cleanup :batch)
+         types (filter #(types (:type %)))
+         compact? (filter #(pos? (:finished %)))
+         true (map (fn [r] (select-keys r [:type :ttl :finished :cleanable]))))
+       (cond->> (cleanup/report cleanup kind)
+         by-id (filter #(by-id (:id (id/parse-definition (:definition-id %)))))
+         by-key (filter #(by-key (:key %)))
+         compact? (filter #(pos? (:finished %)))
+         true (filter #(cleanup-http/visible? kind %))
+         true (map (fn [r] (-> (select-keys r [:key :name :version :ttl :finished :cleanable])
+                               (assoc :definition-id (:id (id/parse-definition (:definition-id r))))))))))))
+
+(defn status
+  "GET /api/status/cleanup: whether cleanup is on, its window and the last run."
+  [{:keys [cleanup]}]
+  (let [{:keys [enabled? window]} (cleanup/configuration cleanup)
+        j (cleanup/job cleanup)
+        t (fn [^Instant x] (some-> x str))]
+    (cond-> {:enabled? enabled?
+             :window (when window {:start (t (:start window)) :end (t (:end window))})}
+      j (assoc :last-run {:job-id (:id j) :created-at (t (:created j)) :due-at (t (:due j))}))))
+
+;;; Metrics
+
+(defn- metric-date [req k]
+  (when-let [v (param req k)]
+    (or (coerce/->instant v) (invalid (str k " must be a time")))))
+
+(defn- metric-rows [svc req]
+  (authz/check! :system/read {:any "*"})
+  (let [name (param req "name")
+        interval (or (some-> (param req "interval") parse-long) 900)
+        from (metric-date req "from")
+        to (metric-date req "to")]
+    (->> (for [n (if name [name] (sort metrics/known))
+               [sec c] (->> (metrics/times svc n from to)
+                            (map #(metrics/bucket % interval))
+                            frequencies)]
+           {:at (str (Instant/ofEpochSecond sec)) :name n :value c})
+         (sort-by :at #(compare %2 %1))
+         items)))
+
+(defn- metric-sum [svc req]
+  (authz/check! :system/read {:any "*"})
+  (let [n (get-in req [:path-params :name])]
+    {:name n :value (count (metrics/times svc n (metric-date req "from") (metric-date req "to")))}))
+
+(def catalog
+  "[path summary {param type}] of each report, for the schema document; types are :text :int
+  :bool :uuid and :instant, and a param ending in * is required."
+  [["/api/reports/run-durations" "Duration of finished runs by month or quarter of their start"
+    {"period-unit*" :text "started-after" :instant "started-before" :instant
+     "definition-keys" :text "definition-ids" :text}]
+   ["/api/reports/task-durations" "Duration of completed tasks by month or quarter of completion"
+    {"period-unit*" :text "completed-after" :instant "completed-before" :instant}]
+   ["/api/reports/task-counts" "Completed tasks by task name or definition"
+    {"group-by*" :text "completed-after" :instant "completed-before" :instant}]
+   ["/api/reports/candidate-group-task-counts" "Unassigned tasks by candidate group" {}]
+   ["/api/reports/decision-statistics" "Evaluations of each decision of a requirements definition"
+    {"definition-id*" :uuid "decision-instance-id" :uuid}]
+   ["/api/reports/definition-statistics" "Open runs, failed jobs and incidents of each process definition"
+    {"failed-jobs" :bool "incidents" :text "incident-type" :text}]
+   ["/api/reports/step-statistics" "Open runs at each step of a process definition"
+    {"definition-id*" :uuid}]
+   ["/api/reports/history-step-statistics" "Historic counts of each step of a process definition"
+    {"definition-id*" :uuid "incidents" :bool "canceled" :bool "finished" :bool "complete-scope" :bool}]
+   ["/api/reports/cleanable" "Finished items and those whose time to live has passed"
+    {"kind*" :text "definition-ids" :text "definition-keys" :text "batch-types" :text "compact" :bool}]
+   ["/api/reports/metrics" "Counts of engine activity per interval"
+    {"name" :text "interval" :int "from" :instant "to" :instant}]
+   ["/api/reports/metrics/{name}/sum" "Total of one metric" {"from" :instant "to" :instant}]
+   ["/api/status/cleanup" "Whether history cleanup is on, its window and its last run" {}]])
+
+(defn routes
+  "Route data below /api; `ok` is (fn [req body]) answering 200."
+  [svc ok]
+  (let [get* (fn [f] {:get {:handler (fn [req] (ok req (f svc req)))}})]
+    [["/status/cleanup" {:get {:handler (fn [req] (ok req (status svc)))}}]
+     ["/reports"
+      ["/run-durations" (get* run-durations)]
+      ["/task-durations" (get* task-durations)]
+      ["/task-counts" (get* task-counts)]
+      ["/candidate-group-task-counts" (get* candidate-group-task-counts)]
+      ["/decision-statistics" (get* decision-statistics)]
+      ["/definition-statistics" (get* definition-statistics)]
+      ["/step-statistics" (get* step-statistics)]
+      ["/history-step-statistics" (get* history-step-statistics)]
+      ["/cleanable" (get* cleanable)]
+      ["/metrics" (get* metric-rows)]
+      ["/metrics/{name}/sum" (get* metric-sum)]]]))

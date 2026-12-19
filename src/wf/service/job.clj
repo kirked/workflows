@@ -4,9 +4,10 @@
   and job definitions.
   Failures are ex-info with :type :job/not-found, :job-definition/not-found,
   :job-definition/reset-with-jobs, :incident/not-found, :incident/not-resolvable (:incident-type)
-  and those of wf.jobs/execute-now!."
+  :job/not-deletable, :job/not-timer and those of wf.jobs/execute-now!."
   (:require [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
+            [wf.batch :as batch]
             [wf.codec :as codec]
             [wf.jobs :as jobs]
             [wf.schema.event :as ev]
@@ -27,8 +28,10 @@
     (authz/check! permission
                   (if-let [run-id (:run-id j)]
                     (authz/run-ids (:ds command) run-id)
-                    {:definition-key (:model_key (query command :job-definition
-                                                        {:definition-id (:definition-id j)}))}))
+                    (if (:batch-id j)
+                      {:batch-id (str (:batch-id j))}
+                      {:definition-key (:model_key (query command :job-definition
+                                                        {:definition-id (:definition-id j)}))})))
     j))
 
 (defn get-job
@@ -64,6 +67,28 @@
                            job-id))
          (and retries (pos? retries)) (into open))))))
 
+(defn- update-batch-job!
+  "Changes of a batch job are events of its batch stream."
+  [{:keys [ds kind store clock ids] :as command} {:keys [job-id batch-id]} changes actor]
+  (let [stored (events/call-with-commit-lock
+                store
+                (fn []
+                  (jdbc/with-transaction [tx ds]
+                    (events/txid! store tx)
+                    (let [b (batch/info tx batch-id)
+                          retries (:retries changes)
+                          open (jobs/resolutions command tx job-id)]
+                      (batch/append!
+                       command tx batch-id (:period b)
+                       (cond-> [(ev/decided :job/updated (assoc changes :job-id job-id) job-id)]
+                         (and retries (zero? retries) (empty? open))
+                         (conj (ev/decided :incident/raised
+                                           {:incident-id (ids) :kind :failed-job :job-id job-id}
+                                           job-id))
+                         (and retries (pos? retries)) (into open))
+                       {:now (clock) :actor actor :op-id (ids)})))))]
+    (notify/committed! kind stored)))
+
 (defn- change!
   [{:keys [command]
   :as svc} permission job-id changes {:keys [actor]}]
@@ -72,7 +97,9 @@
      (if-let [run-id (:run-id j)]
        (cmd/execute! command run-id (cond-> (assoc changes :type :job/update :job-id job-id)
                                       actor (assoc :actor actor)))
-       (update-start-job! command j changes actor)))
+       (if (:batch-id j)
+         (update-batch-job! command j changes actor)
+         (update-start-job! command j changes actor))))
     nil))
 
 (defn set-retries!
@@ -91,6 +118,37 @@
 (defn set-suspended!
   [svc job-id suspended? opts]
   (change! svc :job/suspend job-id {:suspended (boolean suspended?)} opts))
+
+(defn delete-job!
+  "Removes a job of a run or start timer; the token that waited for it stays. Batch jobs are
+  not deletable (:job/not-deletable)."
+  [{:keys [command] :as svc} job-id {:keys [actor]}]
+  (let [j (checked svc :job/delete job-id)]
+    (when (:batch-id j) (throw (ex-info "batch jobs are deleted with their batch" {:type :job/not-deletable})))
+    (authz/internal
+     (if-let [run-id (:run-id j)]
+       (cmd/execute! command run-id (cond-> {:type :job/delete :job-id job-id} actor (assoc :actor actor)))
+       (definition-tx! command (:definition-id j) actor
+                       (fn [tx]
+                         (into [(ev/decided :job/completed {:job-id job-id :deleted true} job-id)]
+                               (jobs/resolutions command tx job-id))))))
+    nil))
+
+(defn recalculate-due-date!
+  "A new due date of a timer job, from its creation or, unless `creation-based?`, from now.
+  Failure: :job/not-timer (:kind), also for a start timer, which has no run."
+  [{:keys [command] :as svc} job-id {:keys [actor creation-based?]}]
+  (let [j (checked svc :job/execute job-id)]
+    (when-not (= "timer" (:kind j))
+      (throw (ex-info "not a timer job" {:type :job/not-timer :kind (:kind j)})))
+    (when-not (:run-id j)
+      (throw (ex-info "start timers are not recalculated" {:type :job/not-timer :kind (:kind j)})))
+    (authz/internal
+     (cmd/execute! command (:run-id j)
+                   (cond-> {:type :job/recalculate :job-id job-id
+                            :base (if creation-based? (:created-at j) ((:clock command)))}
+                     actor (assoc :actor actor))))
+    nil))
 
 (defn execute-now!
   [{:keys [command]

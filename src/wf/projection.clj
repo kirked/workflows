@@ -30,11 +30,10 @@
 (def unprojected
   "Tables with no events in the schema yet, or no derived content, mapped to why. Add a
   `wf.projection.row/project-event` method for the new event types to project one."
-  {:batches "no batch events"
-   :import_items "not derived (STORAGE 2)"
+  {:import_items "not derived (STORAGE 2)"
    :files "not derived (STORAGE 2)"
    :seals "not derived (STORAGE 2)"
-   :partial {:runs "held, restarted_from, step_name, steps.completes_scope: no event carries them"
+   :partial {:runs "held, step_name, steps.completes_scope: no event carries them"
              :jobs "lock_owner and lock_until are never logged; exclusive, held and payload changes have no events"
              :tasks "only what :task/created and :task/assigned carry; no complete, resolve, edit or standalone task events"
              :participants "candidates and replaced assignees only"
@@ -193,8 +192,9 @@
 
 (def ^:private clear-order
   [:clear-notes :clear-participants :clear-tasks :clear-steps :clear-variables :clear-incidents
-   :clear-decisions :clear-job-definitions :clear-jobs :clear-subscriptions :clear-runs :clear-definitions
-   :clear-deployments :clear-memberships :clear-access-rules :clear-filters])
+   :clear-decisions :clear-job-definitions :clear-batch-job-definitions :clear-jobs
+   :clear-subscriptions :clear-runs :clear-batches :clear-definitions :clear-deployments :clear-memberships
+   :clear-access-rules :clear-filters])
 
 (defn rebuild!
   "Recreates the projected tables from the events table in one transaction. `ds` is a DataSource

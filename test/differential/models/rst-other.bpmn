@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:test">
+  <bpmn:process id="rstother" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="s"/>
+    <bpmn:userTask id="A"/>
+    <bpmn:userTask id="B"/>
+    <bpmn:subProcess id="S">
+      <bpmn:startEvent id="ss"/>
+      <bpmn:userTask id="X"/>
+      <bpmn:userTask id="Y"/>
+      <bpmn:endEvent id="se"/>
+      <bpmn:sequenceFlow id="sf1" sourceRef="ss" targetRef="X"/>
+      <bpmn:sequenceFlow id="sf2" sourceRef="X" targetRef="Y"/>
+      <bpmn:sequenceFlow id="sf3" sourceRef="Y" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="A"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="A" targetRef="B"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="B" targetRef="S"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="S" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

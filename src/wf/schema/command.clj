@@ -1,11 +1,12 @@
 (ns wf.schema.command
   "Commands, :invoke requests, decide results and ctx (DESIGN 5.2, 4.4).
   Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
-  :signal/deliver :timer/fire :job/execute :job/fail :job/update
+  :signal/deliver :timer/fire :job/execute :job/fail :job/update :job/delete :job/recalculate :incident/create
   :incident/resolve :incident/annotate
   :variables/set :conditions/evaluate :task/claim :task/assign :task/delegate :task/resolve
   :task/complete :task/update :task/link :task/bpmn-error :task/escalate
   :run/suspend :run/activate :run/modify :run/migrate :run/cancel,
+  :batch/suspend :batch/activate :batch/delete,
   and, sent by the command service to a calling run, :call/return :call/error
   :call/escalation :call/cancel.
   Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
@@ -25,12 +26,19 @@
 
 (def Command
   [:multi {:dispatch :type}
-   (cmd :run/start
-        [:definition-id Id]
-        [:business-key {:optional true} [:maybe :string]]
-        [:start-element {:optional true} :string]
-        [:parent {:optional true} [:maybe [:map [:run-id Id] [:step-id Id]]]]
-        OptVars)
+   (apply cmd :run/start
+          [:definition-id Id]
+          [:business-key {:optional true} [:maybe :string]]
+          [:start-element {:optional true} :string]
+          [:parent {:optional true} [:maybe [:map [:run-id Id] [:step-id Id]]]]
+          OptVars
+          ;; a restart: start by instructions instead of at the start event; one operation id
+          ;; for the runs of a call
+          [:instructions {:optional true} [:vector {:min 1 :gen/max 3} ev/ModifyInstruction]]
+          [:restarted-from {:optional true} Id]
+          [:restart-count {:optional true} [:int {:min 1}]]
+          [:op-id {:optional true} Id]
+          ev/ModifyOptions)
    (cmd :step/complete
         [:step-id Id]
         OptVars
@@ -70,6 +78,13 @@
         [:due {:optional true} v/Instant*]
         [:priority {:optional true} :int]
         [:suspended {:optional true} :boolean])
+   (cmd :job/delete [:job-id Id])
+   (cmd :job/recalculate [:job-id Id] [:base v/Instant*])
+   (cmd :incident/create
+        [:execution-id Id]
+        [:incident-type :string]
+        [:configuration {:optional true} [:maybe :string]]
+        [:message {:optional true} [:maybe :string]])
    (cmd :incident/resolve
         [:incident-id Id])
    (cmd :incident/annotate
@@ -112,10 +127,17 @@
    (cmd :task/escalate [:task-id Id] [:escalation-code :string] OptVars)
    (cmd :run/suspend)
    (cmd :run/activate)
-   (cmd :run/modify [:instructions [:vector {:gen/max 3} ev/ModifyInstruction]])
-   (cmd :run/migrate
-        [:target-definition-id Id]
-        [:mapping [:map-of {:gen/max 3} :string :string]])
+   (apply cmd :run/modify [:instructions [:vector {:gen/max 3} ev/ModifyInstruction]]
+          ev/ModifyOptions)
+   (apply cmd :run/migrate
+          [:target-definition-id Id]
+          [:mapping {:optional true} [:map-of {:gen/max 3} :string :string]]
+          [:instructions {:optional true}
+           [:vector {:gen/max 3} [:map {:closed true}
+                                  [:source :string] [:target :string]
+                                  [:update-event-trigger? {:optional true} :boolean]]]]
+          [:variables {:optional true} [:map-of {:gen/max 3} :string v/Input]]
+          ev/ModifyOptions)
    (cmd :run/cancel [:reason {:optional true} :string])
    (cmd :call/return [:step-id Id] [:called-run-id Id] [:variables [:map-of {:gen/max 3} :string v/Value]])
    (cmd :call/error

@@ -47,7 +47,19 @@ The `:runtime` scenario covers definitions, instances and variables. By design t
 
 - A collection named by variable may be a Json array; Camunda needs a Java list.
 - A parallel instance's `loopCounter` and element variable belong to its own activity instance, not the body's, and are removed when it ends.
-- Tokens waiting at async-before or async-after appear as activity instances, not transition instances.
+- Camunda lists the finished instances of a multi-instance body, and asyncs waiting in one, as transition instances; only waiting async continuations are here.
+
+`modification_test.clj` compares process instance modification scenarios (instructions, errors, variables, listeners, multi-instance, async, events, call activities, compensation, the user operation log, `/modification/execute`). Camunda needs a login (`CAMUNDA_USER` and `CAMUNDA_PASSWORD`, default demo) for the log; set `MOD_ONLY=basic,errors` to run some scenarios. By design these differ from Camunda:
+
+- Gateway arrivals added by `startTransition` are one historic entry here, one per arrival in Camunda; armed boundary and event subprocess start events have rows here before they fire.
+- A local variable given for a start of a plain activity lands in the nearest enclosing scope.
+- `/modification/execute` writes no user operation log entry, as in Camunda; `processInstanceQuery` filters are those of `GET /process-instance`.
+
+`migration_test.clj` compares process instance migration (`/migration/generate`, `validate` and `execute`) against Camunda: generated plans (sorted), validation failure texts, execution errors and reports, and the instance after a migration (tree, kept ids, tasks, external tasks, jobs and their definitions, subscriptions, variables, history, user operation log, call activities, suspended instances, queries). `MIG_ONLY=generate,validate` runs some scenarios. By design these differ from Camunda: the order of generated instructions (sorted), and a null plan or an instruction without activity ids (400 here, 500 in Camunda).
+
+`restart_test.clj` compares restart of finished runs (`/process-definition/{id}/restart`): the new instances (business key, start activity, variables, tasks, history), the validation errors in Camunda's order, restart by query, initial variables, canceled runs, a suspended definition and the user operation log. `RST_ONLY=basic,errors` runs some scenarios. By design these differ from Camunda: the runs of one call are started in the order given (Camunda uses a hash set), so Camunda's quirk of the variables of a previous run leaking into the next one in the same call is not reproduced; an unknown instruction type is a 400 whose body is Jackson's text in Camunda (only the status is compared); a first instruction's `ancestorActivityInstanceId` is not checked.
+
+`batch_test.clj` compares batches (`/batch`, `/history/batch` and the asynchronous endpoints): batch DTOs, job definitions and jobs of a batch, statistics, suspension, failure and incident handling, deletion with and without history, every batch type, error messages, removal times, the cleanable batch report and the user operation log. `BAT_ONLY=lifecycle,types` runs some scenarios. User ids of batches are not compared.
 
 `call_activity_test.clj` compares call activity scenarios. By design these differ from Camunda:
 
@@ -58,12 +70,11 @@ The `:runtime` scenario covers definitions, instances and variables. By design t
 
 External tasks (`/external-task`) are compared by hand, not by a scenario. By design these differ from Camunda:
 
-- `retries-async`, `historicProcessInstanceQuery` and tenants are not provided.
+- `historicProcessInstanceQuery` and tenants are not provided.
 - Message throw and end events with `camunda:type="external"` create no external task.
 
 Jobs, job definitions and incidents (`/job`, `/job-definition`, `/incident`) were also compared by hand. By design these differ from Camunda:
 
-- Batch retries (`POST /job/retries`, `/process-instance/job-retries`), `DELETE /job/{id}` and due date recalculation are not provided.
 - Delayed suspension (`executionDate`) is refused (400).
 
 ## OpenAPI schemas
@@ -160,3 +171,10 @@ Not compared: connectors (Camunda Run lacks them), Java delegate field injection
 - `taskState` and `lastUpdated` are not compared: Camunda stamps a task on more edits (a local variable) than the event log does.
 - `PUT /filter/{id}` without a `query` is 400; Camunda answers a 500 NullPointerException.
 - Case and tenant filters match nothing; tenants are not supported.
+
+`operations_test.clj` (`ops-main`, `ops-wait`, `ops-call` and `ops-drd`) compares the Phase 10 audit operations: `DELETE /job/{id}`, due date recalculation, execution `signal`, `create-incident`, message subscriptions and `trigger`, process definition statistics and static called definitions, redeploy, the history reports (process instance duration, task count and duration, decision requirements statistics), annotation set and clear, the candidate group count, task worker metrics, `/schema/log` and the password policy. It needs `CAMUNDA_URL` with Run authorization (`demo`/`demo`), the job executor off, `--rest` and no deployments. Left different:
+- Ids in messages: the id numbering differs from Camunda's, so messages that name an id are not compared. The list of executions has one entry per run here, two (root and child) in Camunda; the scenario takes the execution from the event subscription or the task.
+- User operation log entries are not compared (the target runs without a user); annotation is checked by status only, and by `wf.http.history-schema-test`.
+- `GET /identity/password-policy` is 404 with a RestException body; Camunda Run answers a Spring 404 page. The schema log has one entry (version `7.24.0`, service start time).
+- `DELETE /job/{id}` is 409 for a batch job (delete the batch), and due date recalculation is 409 for a start timer job.
+- `create-incident` needs `UPDATE_INSTANCE`, and `signal` on a run id uses the run's only innermost step.

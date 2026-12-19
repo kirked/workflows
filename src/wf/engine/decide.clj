@@ -112,6 +112,7 @@
             [wf.engine.evolve :as evo]
             [wf.engine.expr :as expr]
             [wf.engine.timer :as timer]
+            [wf.id :as id]
             [wf.job-definition :as jobdef]
             [wf.schema.event :as ev])
   (:import (java.time Instant)))
@@ -306,7 +307,8 @@
         params))
 
 (defn- write-outputs! [env tok e]
-  (doseq [[n t l] (eval-outputs env (:outputs e))] (put! env (:scope tok) n t l)))
+  (when-not (:skip-io? @(:v env))
+    (doseq [[n t l] (eval-outputs env (:outputs e))] (put! env (:scope tok) n t l))))
 
 (defn- unmapped?
   "A step with locals was mapped already; a loop instance starts with its counter and element."
@@ -317,7 +319,7 @@
     (not (contains? (:scopes (st env)) tid))))
 
 (defn- start-mappings! [env tid e]
-  (when (and (seq (:inputs e)) (unmapped? env tid e))
+  (when (and (seq (:inputs e)) (not (:skip-io? @(:v env))) (unmapped? env tid e))
     (let [inputs (eval-inputs env (:inputs e))]
       (quietly env #(doseq [[n t l] inputs] (put-local! env tid n t l))))))
 
@@ -417,9 +419,10 @@
 (defn- listen!
   "Runs the listeners for `event`; `at` is [token-or-nil scope-or-nil], `place` keys the site."
   [env listeners event [tid scope] place]
-  (doseq [[i l] (map-indexed vector listeners)
-          :when (= event (:event l))]
-    (at-site env tid [place event i] event scope #(run-listener! env l))))
+  (when-not (:skip-listeners? @(:v env))
+    (doseq [[i l] (map-indexed vector listeners)
+            :when (= event (:event l))]
+      (at-site env tid [place event i] event scope #(run-listener! env l)))))
 
 (defn- element-listen! [env tid event]
   (when-let [e (elem env (:process-step (token env tid)))]
@@ -680,8 +683,8 @@
 
 (defn- interrupt-listeners!
   "Runs the listeners of the activity of token root, and of all inside it, ahead of its
-  cancellation."
-  [env root]
+  cancellation; with outputs?, a modification, also their output mappings."
+  [env root & [outputs?]]
   (let [s (st env)]
     (doseq [id (concat (->> (:tokens s)
                             (filter (fn [[_ t]] (within? s (:scope t) root)))
@@ -689,7 +692,10 @@
                             (map key))
                        [root])
             :when (token env id)]
-      (cancelling! env id)
+      (let [tok (token env id)]
+        (cancelling! env id)
+        (when (and outputs? (not (armed? env tok)) (not (:records tok)) (not (async-wait? tok)))
+          (write-outputs! env tok (elem env (:process-step tok)))))
       (vswap! (:v env) update :ended conj id))))
 
 (declare throw-from! throw-compensation! throw-signal! cancel-end!)
@@ -1902,6 +1908,49 @@
                                            :kind :failed-job :job-id job-id}
                                     message (assoc :message message))))))
 
+(defn- delete-job!
+  "As Camunda: the job goes, the token that waited for it stays where it is."
+  [env {:keys [job-id]}]
+  (let [tid (job-token env job-id)]
+    (resolve-incident! env (job-wait env tid job-id))
+    (emit! env :job/completed {:job-id job-id :deleted true})))
+
+(defn- recalculate-job!
+  "A new due date of a timer job, from its definition and `base`."
+  [env {:keys [job-id base]}]
+  (let [tid (job-token env job-id)
+        w (job-wait env tid job-id)
+        e (elem env (:process-step (token env tid)))
+        ev (if-let [l (:listener w)]
+             (:timer (first (filter #(= l (:id %)) (:task-listeners e))))
+             (:event e))
+        [k x] (some (fn [k] (when-let [x (get ev k)] [k x])) [:duration :date :cycle])]
+    (when-not (and (= :timer (:kind w)) k)
+      (fail! :engine/not-a-timer "job is not a timer" :job-id job-id))
+    (vswap! (:v env) assoc :current tid)
+    (emit! env :job/updated
+           {:job-id job-id
+            :due (:due (try (timer/arm k (eval-expr env x) base)
+                            (catch clojure.lang.ExceptionInfo ex
+                              (if-let [m (::timer/error (ex-data ex))]
+                                (throw (ex-info m {::expr/error m}))
+                                (throw ex)))))})))
+
+(defn- create-incident!
+  "A custom incident on the activity of an execution; a run id names its only activity."
+  [env {:keys [execution-id incident-type configuration message]}]
+  (let [tokens (:tokens (st env))
+        tid (if (contains? tokens execution-id)
+              execution-id
+              (when (= 1 (count tokens)) (key (first tokens))))]
+    (when-not tid
+      (fail! :engine/no-activity "Execution must be related to an activity" :execution-id execution-id))
+    (emit! env :incident/raised
+           (cond-> {:incident-id (new-id env) :step-id tid :kind :custom
+                    :process-step (:process-step (token env tid)) :incident-type incident-type}
+             configuration (assoc :configuration configuration)
+             message (assoc :message message)))))
+
 (defn- update-job! [env {:keys [job-id retries] :as c}]
   (let [tid (job-token env job-id)
         w (job-wait env tid job-id)]
@@ -2102,6 +2151,429 @@
     (dispatch-conditions! env)
     (run-loop! env)))
 
+;;; modification (Camunda process instance modification)
+
+(defn- modify-fail
+  ([msg] (modify-fail 400 "NotValidException" msg))
+  ([status type msg]
+   (throw (ex-info msg {:type :engine/modification :status status :error-type type}))))
+
+(defn- cannot
+  "Camunda's failure of one instruction. {definition} in the message stands for the definition
+  id text, which the service fills in."
+  [what detail]
+  (modify-fail (str "Cannot perform instruction: " what "; " detail)))
+
+(defn- step-text [env id]
+  (if (= id (run-id env))
+    (str id)
+    (id/activity-text (:process-step (token env id)) id)))
+
+(defn- label
+  "Camunda's name of an instruction, for its messages."
+  [env {:keys [kind element-id flow-id ancestor ancestor-text]}]
+  (str (case kind
+         :start-before (str "Start before activity '" element-id "'")
+         :start-after (str "Start after activity '" element-id "'")
+         :start-transition (str "Start transition '" flow-id "'"))
+       (when ancestor
+         (str " with ancestor activity instance '" (or ancestor-text (step-text env ancestor)) "'"))))
+
+(defn- scope-chain
+  "The scope elements around e, outermost first, without the process."
+  [env e]
+  (let [k (get-in env [:model :model/key])]
+    (loop [sc (:scope e) acc ()]
+      (if (or (nil? sc) (= sc k) (nil? (elem env sc)))
+        (vec acc)
+        (recur (:scope (elem env sc)) (conj acc (elem env sc)))))))
+
+(defn- instances-of
+  "Ids of the live activity instances of an element, sorted."
+  [env element-id]
+  (->> (:tokens (st env))
+       (filter (fn [[_ t]] (and (= element-id (:process-step t)) (not (:records t))
+                                (not (armed? env t)) (not (gateway-child? env t)))))
+       (map key) (sort-by str)))
+
+(defn- anchor
+  "[token-or-run-id missing-scope-elements] under which a start with this scope chain happens."
+  [env ins e chain]
+  (let [ancestor (:ancestor ins)
+        ids (mapv :id chain)]
+    (cond
+      (= ancestor (run-id env)) [ancestor chain]
+
+      ancestor
+      (let [tok (token env ancestor)]
+        (when-not (and tok (not (armed? env tok)))
+          (cannot (label env ins) (str "Ancestor activity instance '" (or (:ancestor-text ins) ancestor)
+                                       "' does not exist: ancestorInstance is null")))
+        ;; a plain activity shares the execution of its enclosing scope
+        (loop [a ancestor]
+          (let [tk (token env a)
+                i (.indexOf ^java.util.List ids (:process-step tk))]
+            (cond
+              (not (neg? i)) [a (subvec chain (inc i))]
+              (and (not (scope-types (:type (elem env (:process-step tk)))))
+                   (or (= (run-id env) (:scope tk)) (token env (:scope tk))))
+              (if (= (run-id env) (:scope tk))
+                [(run-id env) chain]
+                (recur (:scope tk)))
+              :else
+              (cannot (label env ins) (str "Scope execution for '" (step-text env ancestor)
+                                           "' cannot be found in parent hierarchy of flow element '"
+                                           (:id e) "'"))))))
+
+      :else
+      (loop [i (dec (count chain))]
+        (if (neg? i)
+          [(run-id env) chain]
+          (let [found (instances-of env (nth ids i))]
+            (case (count found)
+              0 (recur (dec i))
+              1 [(first found) (subvec chain (inc i))]
+              (modify-fail 500 "ProcessEngineException"
+                           (str "Ancestor activity execution is ambiguous for activity Activity("
+                                (nth ids i) ")")))))))))
+
+(defn- created! [env id] (vswap! (:v env) update :created (fnil conj #{}) id))
+
+(defn- add-instance!
+  "A new instance of a multi-instance body, counted in."
+  [env body]
+  (let [n (counter env body "nrOfInstances")]
+    (set-counter! env body "nrOfInstances" (inc n))
+    (set-counter! env body "nrOfActiveInstances" (inc (counter env body "nrOfActiveInstances")))
+    (enqueue-front! env [[:instance body n]])))
+
+(defn- instantiate!
+  "Starts the missing scopes under `parent`; returns the innermost scope."
+  [env parent missing]
+  (reduce (fn [parent e]
+            (let [id (start-token! env (:id e) parent)]
+              (created! env id)
+              (case (:type e)
+                :multi-instance-body (do (arm-boundaries! env id e)
+                                         (set-counter! env id "nrOfInstances" 0)
+                                         (set-counter! env id "nrOfCompletedInstances" 0)
+                                         (set-counter! env id "nrOfActiveInstances" 0))
+                :event-sub-process (arm-event-subprocesses! env id (:id e))
+                (do (arm-boundaries! env id e)
+                    (arm-event-subprocesses! env id (:id e))))
+              id))
+          parent missing))
+
+(defn- begin!
+  "Starts element e in scope; a join counts an arrival. flow: the sequence flow taken, if any."
+  [env e scope flow ins]
+  (let [join (join? e)
+        existing (when join (find-join-token env (:id e) scope))
+        id (or existing (if join (start-token! env (:id e) scope) (new-id env)))
+        fid (or (:id flow) (first (:in e)))]
+    (when (or join flow)
+      (emit! env :flow/taken {:flow-id fid :from-step id :to-step id}))
+    (when-not (or join existing)
+      (emit! env :step/started {:step-id id :process-step (:id e) :scope scope}))
+    (created! env id)
+    (doseq [[n v] (sort-by key (:variables ins))] (put! env scope n v))
+    (doseq [[n v] (sort-by key (:local-variables ins))]
+      (put-local! env (if (scope-types (:type e)) id scope) n v))
+    (enqueue-front! env [id])
+    id))
+
+(defn- start-at!
+  "Starts element e (a start-before, or the target of a flow) under its ancestors."
+  [env ins e flow]
+  (let [chain (scope-chain env e)
+        [parent missing] (anchor env ins e chain)
+        scope (instantiate! env parent missing)]
+    (vswap! (:v env) assoc :current scope)
+    (cond
+      ;; an instance of a multi-instance body, counted in
+      (:mi-body e)
+      (do (when (and (:sequential? (:multi-instance (last chain)))
+                     (not-any? #(= (:id %) (:id (last chain))) missing))
+            (modify-fail 500 "ProcessEngineException"
+                         (str "Concurrent instantiation not possible for activities in scope "
+                              (:id (last chain)))))
+          (doseq [[n v] (sort-by key (:variables ins))] (put! env scope n v))
+          (doseq [[n v] (sort-by key (:local-variables ins))] (put-local! env scope n v))
+          (add-instance! env scope))
+
+      (and (= :boundary-event (:type e)) (not flow)
+           (some #(and (= (:id e) (:process-step (val %))) (boundary? env (val %))) (:tokens (st env))))
+      (let [bid (->> (:tokens (st env))
+                     (filter #(and (= (:id e) (:process-step (val %))) (boundary? env (val %))))
+                     (map key) (sort-by str) first)]
+        (trigger! env bid (:variables ins)))
+
+      :else (begin! env e scope flow ins))))
+
+(defn- element-of [env ins x]
+  (or (elem env x)
+      (cond
+        (= :start-after (:kind ins))
+        (cannot (label env ins) (str "Activity '" x "' does not exist: activity is null"))
+        ;; the first instruction of a restart picks the scope to start in, before it is applied
+        (:first-start? ins)
+        (modify-fail 400 "InvalidRequestException"
+                     (str "Element '" x "' does not exist in process {definition}: targetElement is null"))
+        :else
+        (cannot (label env ins) (str "Element '" x "' does not exist in process '{definition}': element is null")))))
+
+(defn- take-flow! [env ins flow]
+  (let [to (link-target env (:to flow))
+        e (elem env to)]
+    (listen! env (:execution-listeners flow) "take" [nil (run-id env)] [(:from flow) to (:id flow)])
+    (start-at! env ins e flow)))
+
+(defn- climb
+  "The activity instance to cancel for tid: it moves up while it is the only live child."
+  [env tid]
+  (loop [id tid]
+    (let [p (:scope (token env id))]
+      (if (and (token env p)
+               (= 1 (count (filter (fn [[_ t]] (and (= p (:scope t)) (not (armed? env t))
+                                                    (not (gateway-child? env t))))
+                                   (:tokens (st env))))))
+        (recur p)
+        id))))
+
+(defn- cancel-instance! [env tid]
+  (let [root (climb env tid)
+        tok (token env root)
+        parent (:scope tok)]
+    (vswap! (:v env) assoc :current root)
+    (when (:mi-body (elem env (:process-step tok)))
+      (when-not (:sequential? (:multi-instance (elem env (:process-step (token env parent)))))
+        (set-counter! env parent "nrOfActiveInstances" (dec (counter env parent "nrOfActiveInstances")))))
+    (let [s (st env)
+          throwers (into #{} (comp (filter (fn [[id t]] (or (= id root) (within? s (:scope t) root))))
+                                   (keep (comp :thrown-by val)))
+                         (:tokens s))]
+      (interrupt-listeners! env root true)
+      (cancel-scope! env root :modified)
+      (cancel-token! env root :modified)
+      ;; a throwing event waits for its handlers; with none left it is cancelled too
+      (doseq [t (sort-by str throwers)
+              :when (and (token env t) (not-any? #(= t (:thrown-by %)) (vals (:tokens (st env)))))]
+        (cancel-instance! env t)))))
+
+(defn- cancel-one!
+  [env {:keys [step-id transition? text] :as ins}]
+  (let [tok (token env step-id)
+        what (str "Cancel " (if transition? "transition" "activity") " instance '"
+                  (or text (str step-id)) "'")]
+    (cond
+      (= step-id (run-id env))
+      (doseq [id (sort-by str (keep (fn [[id t]] (when (= (run-id env) (:scope t)) (when-not (armed? env t) id)))
+                                    (:tokens (st env))))]
+        (when (token env id) (cancel-instance! env id)))
+
+      (or (nil? tok) (armed? env tok) (gateway-child? env tok)
+          (if transition? (not (async-wait? tok)) (async-wait? tok)))
+      (cannot what (if transition?
+                     (str "Transition instance '" (or text step-id) "' does not exist: transitionInstance is null")
+                     (str "Activity instance '" (or text step-id) "' does not exist: activityInstance is null")))
+
+      :else (cancel-instance! env step-id))))
+
+(defn- cancel-all! [env {:keys [element-id]}]
+  (doseq [id (instances-of env element-id)
+          :when (token env id)]
+    (cancel-instance! env id)))
+
+(defn- modify-instruction! [env {:keys [kind] :as ins}]
+  (case kind
+    :start-before (start-at! env ins (element-of env ins (:element-id ins)) nil)
+    :start-after
+    (let [e (element-of env ins (:element-id ins))
+          out (:out (if-let [b (:mi-body e)] (elem env b) e))]
+      (cond
+        (empty? out) (modify-fail 500 "ProcessEngineException"
+                                  (str "Cannot start after activity " (:element-id ins)
+                                       "; activity has no outgoing sequence flow to take"))
+        (next out) (modify-fail 500 "ProcessEngineException"
+                                (str "Cannot start after activity " (:element-id ins)
+                                     "; activity has more than one outgoing sequence flow"))
+        :else (take-flow! env ins (get-in env [:model :flows (first out)]))))
+    :start-transition
+    (if-let [flow (get-in env [:model :flows (:flow-id ins)])]
+      (take-flow! env ins flow)
+      (if (:first-start? ins)
+        (modify-fail 400 "InvalidRequestException"
+                     (str "Element '" (:flow-id ins) "' does not exist in process {definition}: targetElement is null"))
+        (cannot (label env ins) (str "Element '" (:flow-id ins) "' does not exist in process '{definition}': element is null"))))
+    :cancel (cancel-one! env ins)
+    :cancel-all (cancel-all! env ins)))
+
+(defn- modify!
+  "Runs the instructions in order, each to its next wait state. The run ends canceled when a
+  cancellation leaves nothing live, as Camunda does."
+  [env {:keys [instructions skip-custom-listeners? skip-io-mappings? silent? annotation restart?]}]
+  (emit! env :run/modified
+         (cond-> {:instructions (mapv #(select-keys % [:kind :element-id :flow-id :step-id :ancestor :cancel-new?
+                                                       :transition? :text :ancestor-text])
+                                      instructions)}
+           skip-custom-listeners? (assoc :skip-custom-listeners? true)
+           skip-io-mappings? (assoc :skip-io-mappings? true)
+           silent? (assoc :silent? true)
+           annotation (assoc :annotation annotation)))
+  (vswap! (:v env) assoc :skip-listeners? skip-custom-listeners? :skip-io? skip-io-mappings?
+          :created #{})
+  (doseq [[n i] (map-indexed vector instructions)]
+    (modify-instruction! env (cond-> i (and restart? (zero? n)) (assoc :first-start? true)))
+    (settle! env))
+  (if (and (empty-scope? env (run-id env)) (#{:cancel :cancel-all} (:kind (last instructions))))
+    (do (cancel-boundaries! env (run-id env))
+        (process-listen! env "end")
+        (emit! env :run/ended {:status :canceled}))
+    (finish! env)))
+
+;;; migration (Camunda migration plan execution)
+
+(defn- migration-fail [msg report]
+  (throw (ex-info msg {:type :engine/modification :status 400
+                       :error-type "MigratingProcessInstanceValidationException"
+                       :report report})))
+
+(defn- migrate-plan
+  "How the live tokens move: {:map :retrigger :live :armed :dissolved :tokens :added :cancel}.
+  :tokens is [{:step-id :process-step :scope?}] for the tokens that stay; :added new scope steps."
+  [env target instructions]
+  (let [tenv (assoc env :model target)
+        mapping (into {} (map (juxt :source :target)) instructions)
+        retrigger (into #{} (comp (filter :update-event-trigger?) (map :source)) instructions)
+        toks (sort-by (comp str key) (:tokens (st env)))
+        held? (fn [[_ t]] (or (armed? env t) (gateway-child? env t)))
+        live (remove held? toks)
+        scope-el? (fn [t] (scope-types (:type (elem env (:process-step t)))))
+        unmapped (filter (fn [[_ t]] (and (not (mapping (:process-step t))) (not (scope-el? t)))) live)
+        _ (when (seq unmapped)
+            (migration-fail
+             (str "ENGINE-23004 Cannot migrate process instance '" (run-id env) "':\n"
+                  (apply str (for [[id t] unmapped]
+                               (str "\tCannot migrate " (if (async-wait? t) "transition" "activity")
+                                    " instance '" (if (async-wait? t) id (id/activity-text (:process-step t) id))
+                                    "':\n\t\tThere is no migration instruction for this instance's activity\n"))))
+             {:instances (mapv (fn [[id t]] {:step-id id :process-step (:process-step t)
+                                             :transition? (async-wait? t)})
+                               unmapped)}))
+        dissolved (into #{} (comp (filter (fn [[_ t]] (not (mapping (:process-step t))))) (map key)) live)
+        created (volatile! {})
+        added (volatile! [])
+        ancestors (fn [t]
+                    (->> (iterate #(:scope (token env %)) (:scope t))
+                         (take-while #(and % (token env %)))))
+        parent-of (fn [t]
+                    (let [te (get-in target [:elements (mapping (:process-step t))])
+                          ancs (ancestors t)]
+                      (reduce (fn [parent sc]
+                                (or (some #(when (and (not (dissolved %))
+                                                      (= (:id sc) (mapping (:process-step (token env %)))))
+                                             %)
+                                          ancs)
+                                    (get @created [parent (:id sc)])
+                                    (let [id (new-id env)]
+                                      (vswap! created assoc [parent (:id sc)] id)
+                                      (vswap! added conj {:step-id id :process-step (:id sc) :scope parent})
+                                      id)))
+                              (run-id env) (scope-chain tenv te))))
+        moved (vec (for [[id t] live
+                         :when (not (dissolved id))
+                         :let [ps (mapping (:process-step t))
+                               _ (when-not (get-in target [:elements ps])
+                                   (modify-fail 400 "NotValidException"
+                                                (str "Target activity '" ps "' does not exist")))
+                               sc (parent-of t)]]
+                     (cond-> {:step-id id :process-step ps}
+                       (not= sc (:scope t)) (assoc :scope sc))))
+        stays? (fn [[_ t]]
+                 (let [holder (token env (:scope t))
+                       hps (when holder (mapping (:process-step holder)))
+                       b (get-in target [:elements (mapping (:process-step t))])
+                       p (get-in target [:elements (:scope b)])]
+                   (and (mapping (:process-step t))
+                        (not (dissolved (:scope t)))
+                        b
+                        (cond
+                          (gateway-child? env t) (:type b)
+                          (retrigger (:process-step t)) false
+                          (= :boundary-event (:type b)) (= hps (:attached-to b))
+                          (= :event-sub-process (:type p))
+                          (= (:scope p) (or hps (get-in target [:model/key])))
+                          :else false))))
+        keep (filter (every-pred held? stays?) toks)
+        cancel (remove stays? (filter held? toks))]
+    {:map mapping :retrigger retrigger :dissolved dissolved :added @added
+     :tokens (into moved (map (fn [[id t]] {:step-id id :process-step (mapping (:process-step t))}))
+                   keep)
+     :cancel (mapv key cancel)}))
+
+(defn- arm-missing!
+  "Arms the boundary events and event subprocess starts of the target that no token holds yet."
+  [env]
+  (let [s (st env)
+        held (fn [id] (into #{} (comp (filter #(= id (:scope (val %)))) (map (comp :process-step val)))
+                            (:tokens s)))
+        elements (vals (get-in env [:model :elements]))
+        boundaries (fn [e id]
+                     (let [h (held id)]
+                       (filter #(and (= :boundary-event (:type %)) (= (:id e) (:attached-to %))
+                                     (armable-boundary (get-in % [:event :kind]))
+                                     (not (h (:id %))))
+                               elements)))
+        esps (fn [key id]
+               (let [h (held id)]
+                 (filter #(and (#{:message :signal :timer :conditional} (get-in % [:event :kind]))
+                               (not (h (:id %))))
+                         (esp-starts env key))))]
+    (arm! env (run-id env) (esps (get-in env [:model :model/key]) (run-id env)))
+    (doseq [[id t] (sort-by (comp str key) (:tokens s))
+            :let [e (elem env (:process-step t))]
+            :when (and e (not (armed? env t)) (not (gateway-child? env t)))]
+      (arm! env id (boundaries e id))
+      (when (#{:sub-process :transaction :event-sub-process} (:type e))
+        (arm! env id (esps (:id e) id))))))
+
+(defn- migrate!
+  "Moves the run to the target definition (ctx :target-model), keeping its steps."
+  [env {:keys [instructions mapping variables skip-custom-listeners? skip-io-mappings? silent?
+               annotation target-definition-id]}]
+  (let [target (mi/expand (get-in env [:ctx :target-model]))
+        instructions (or (seq instructions) (map (fn [[a b]] {:source a :target b}) mapping))
+        plan (migrate-plan env target instructions)
+        from (:definition/id (st env))]
+    (doseq [id (:cancel plan)] (cancel-token! env id :modified))
+    (doseq [id (sort-by str (:dissolved plan))] (drop-scope-vars! env id))
+    (let [s (st env)
+          retrigger (vec (for [[id t] (sort-by (comp str key) (:tokens s))
+                               :when (and (contains? (:retrigger plan) (:process-step t))
+                                          (not (armed? env t))
+                                          (#{:message :signal :timer :conditional}
+                                           (get-in t [:waiting :kind])))]
+                           id))]
+      (emit! env :run/migrated
+             (cond-> {:from-definition-id from :to-definition-id target-definition-id
+                      :mapping (:map plan) :tokens (:tokens plan)}
+               (seq (:added plan)) (assoc :added (:added plan))
+               (seq (:dissolved plan)) (assoc :removed (vec (sort-by str (:dissolved plan))))
+               (seq retrigger) (assoc :retrigger retrigger)
+               skip-custom-listeners? (assoc :skip-custom-listeners? true)
+               skip-io-mappings? (assoc :skip-io-mappings? true)
+               silent? (assoc :silent? true)
+               annotation (assoc :annotation annotation)))
+      (let [env (assoc env :model target)]
+        (vswap! (:v env) assoc :skip-listeners? skip-custom-listeners? :skip-io? skip-io-mappings?)
+        (set-vars! env (run-id env) variables)
+        (arm-missing! env)
+        (doseq [id retrigger]
+          (vswap! (:v env) assoc :current id)
+          (arm-wait! env id (elem env (:process-step (token env id)))))
+        (settle! env)
+        (finish! env)))))
+
 (defn- run-command! [env c]
   (let [s (st env)
         run-id (:run/id s)]
@@ -2110,16 +2582,24 @@
       (do (emit! env :run/started
                  (cond-> {:definition-id (:definition-id c) :root-id run-id}
                    (:business-key c) (assoc :business-key (:business-key c))
-                   (:parent c) (assoc :parent (:parent c))))
+                   (:parent c) (assoc :parent (:parent c))
+                   (:restarted-from c) (assoc :restarted-from (:restarted-from c))
+                   (:restart-count c) (assoc :restart-count (:restart-count c))
+                   (:skip-custom-listeners? c) (assoc :skip-custom-listeners? true)
+                   (:skip-io-mappings? c) (assoc :skip-io-mappings? true)))
           (set-vars! env run-id (:variables c))
           (process-listen! env "start")
-          (let [se (if (:start-element c)
-                     (elem env (:start-element c))
-                     (initial-element env))]
-            (when-not se (fail! :engine/no-start "no none start event"))
-            (enqueue-front! env [(start-token! env (:id se) run-id)])
-            (arm-event-subprocesses! env run-id (get-in env [:model :model/key])))
-          (run-loop! env))
+          (if (seq (:instructions c))
+            (do (arm-event-subprocesses! env run-id (get-in env [:model :model/key]))
+                (modify! env (assoc (select-keys c [:instructions :skip-custom-listeners? :skip-io-mappings?])
+                                    :silent? true :restart? true)))
+            (let [se (if (:start-element c)
+                       (elem env (:start-element c))
+                       (initial-element env))]
+              (when-not se (fail! :engine/no-start "no none start event"))
+              (enqueue-front! env [(start-token! env (:id se) run-id)])
+              (arm-event-subprocesses! env run-id (get-in env [:model :model/key]))
+              (run-loop! env))))
       :variables/set (do (if (:task-id c) (task-variables! env c) (variables-set! env c))
                          (run-loop! env))
       :step/complete (complete-step! env (:step-id c) (:variables c) (:local-variables c))
@@ -2134,6 +2614,9 @@
       :job/execute (execute-job! env c)
       :job/fail (fail-job! env c)
       :job/update (update-job! env c)
+      :job/delete (delete-job! env c)
+      :job/recalculate (recalculate-job! env c)
+      :incident/create (create-incident! env c)
       :incident/resolve (emit! env :incident/resolved
                                {:incident-id (:incident-id c) :reason :resolved})
       :incident/annotate (emit! env :incident/annotated
@@ -2145,6 +2628,8 @@
       :call/error (returning! env c #(raise-error! env % (:code c) (:message c)))
       :call/escalation (returning! env c #(throw-from! env % :escalation (:code c) nil))
       :call/cancel (call-cancelled! env c)
+      :run/modify (modify! env c)
+      :run/migrate (migrate! env c)
       :run/suspend (when (= :active (:run/status s)) (emit! env :run/suspension-set {:suspended true}))
       :run/activate (when (= :suspended (:run/status s)) (emit! env :run/suspension-set {:suspended false}))
       :run/cancel (do (cancel-scope! env run-id :canceled)
@@ -2154,8 +2639,8 @@
       (fail! :engine/unsupported-command (str "unsupported command " (:type c))))))
 
 (def ^:private suspended-ok
-  #{:run/suspend :run/activate :run/cancel :variables/set :task/claim :job/fail :job/update
-    :incident/resolve :incident/annotate :call/cancel})
+  #{:run/migrate :run/suspend :run/activate :run/cancel :variables/set :task/claim :job/fail :job/update
+    :job/delete :job/recalculate :incident/create :incident/resolve :incident/annotate :call/cancel})
 
 (defn decide
   "(model state command ctx) => {:events [Decided] :invoke nil-or-request}. On :invoke no events

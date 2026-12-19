@@ -341,10 +341,15 @@
       (dto/ok {:authenticatedUser username :groups nil :tenants nil
                :authenticated (boolean (identity/verify-password identity username password))}))))
 
+(defn- no-policy [_]
+  (dto/fail 404 "RestException" "Password policy is not enabled" 0))
+
 (defn- other-routes [svc]
   [["/identity"
     ["/groups" {:get {:handler (groups-of svc)}}]
-    ["/verify" {:post {:handler (verify svc)}}]]
+    ["/verify" {:post {:handler (verify svc)}}]
+    ;; no password policy is configured; Camunda answers the same without one
+    ["/password-policy" {:get {:handler no-policy} :post {:handler no-policy}}]]
    ["/tenant"
     ["" {:get {:handler (fn [_] (dto/ok []))}}]
     ["/count" {:get {:handler (fn [_] (dto/ok {:count 0}))}}]

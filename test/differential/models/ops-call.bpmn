@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="urn:diff">
+  <bpmn:process id="opsCall" name="Ops call" isExecutable="true" camunda:historyTimeToLive="P30D">
+    <bpmn:startEvent id="s"/>
+    <bpmn:callActivity id="callA" calledElement="opsWait"/>
+    <bpmn:callActivity id="callB" calledElement="${other}"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="callA"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="callA" targetRef="callB"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="callB" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>
