@@ -20,6 +20,10 @@ With colima, Testcontainers may need `DOCKER_HOST=unix://$HOME/.colima/default/d
 
 The differential test skips with a message when Docker is unavailable and `CAMUNDA_URL` is unset.
 
+## Import test
+
+`test/integration/wf/import` reuses the approach for the Camunda importer: `wf.import.camunda` starts a copy of `camunda/dist` in a JDK 21 container on a PostgreSQL container (`CAMUNDA_DIST`, `CAMUNDA_JDK_IMAGE` override), `wf.import.import-test` (`^:docker`) compares the continuation of imported runs with runs left in Camunda.
+
 ## Scenarios
 
 EDN vector; format documented at the top of `scenarios.edn`. Steps can save values from a response (`:save`) for later `${var}` use, and `:ignore` paths that legitimately differ.

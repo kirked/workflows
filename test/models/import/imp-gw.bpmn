@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <message id="m4" name="imp-m4"/>
+  <process id="impGw" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <eventBasedGateway id="eg"/>
+    <intermediateCatchEvent id="gt"><timerEventDefinition><timeDuration>PT3H</timeDuration></timerEventDefinition></intermediateCatchEvent>
+    <intermediateCatchEvent id="gm"><messageEventDefinition messageRef="m4"/></intermediateCatchEvent>
+    <serviceTask id="et" camunda:type="external" camunda:topic="imp-et"/>
+    <serviceTask id="em" camunda:type="external" camunda:topic="imp-em"/>
+    <endEvent id="e1"/>
+    <endEvent id="e2"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="eg"/>
+    <sequenceFlow id="f2" sourceRef="eg" targetRef="gt"/>
+    <sequenceFlow id="f3" sourceRef="eg" targetRef="gm"/>
+    <sequenceFlow id="f4" sourceRef="gt" targetRef="et"/>
+    <sequenceFlow id="f5" sourceRef="gm" targetRef="em"/>
+    <sequenceFlow id="f6" sourceRef="et" targetRef="e1"/>
+    <sequenceFlow id="f7" sourceRef="em" targetRef="e2"/>
+  </process>
+</definitions>

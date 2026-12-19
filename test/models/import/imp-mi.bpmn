@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impMi" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <serviceTask id="mp" camunda:type="external" camunda:topic="imp-mp">
+      <multiInstanceLoopCharacteristics isSequential="false">
+        <loopCardinality>3</loopCardinality>
+      </multiInstanceLoopCharacteristics>
+    </serviceTask>
+    <userTask id="ms" name="Seq" camunda:assignee="erin">
+      <multiInstanceLoopCharacteristics isSequential="true">
+        <loopCardinality>3</loopCardinality>
+      </multiInstanceLoopCharacteristics>
+    </userTask>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="mp"/>
+    <sequenceFlow id="f2" sourceRef="mp" targetRef="ms"/>
+    <sequenceFlow id="f3" sourceRef="ms" targetRef="e"/>
+  </process>
+</definitions>

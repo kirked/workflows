@@ -33,6 +33,7 @@ WHERE d.definition_id = :definition-id AND s.kind = 'decision'
 -- :name signal-runs :? :*
 SELECT DISTINCT run_id FROM wf.subscriptions
 WHERE run_id IS NOT NULL AND kind = 'signal' AND name = :name
+  AND NOT EXISTS (SELECT 1 FROM wf.runs hr WHERE hr.run_id = wf.subscriptions.run_id AND hr.held)
 ORDER BY run_id
 
 -- :name signal-starts :? :*

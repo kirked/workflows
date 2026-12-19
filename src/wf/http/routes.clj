@@ -21,6 +21,7 @@
             [wf.http.errors :as errors]
             [wf.http.external :as external]
             [wf.http.identity :as identity]
+            [wf.http.importstatus :as importstatus]
             [wf.http.jobs :as jobs]
             [wf.http.messages :as messages]
             [wf.http.native :as native]
@@ -82,6 +83,7 @@
                                                       {:status 200 :body {:status "UP"}}
                                                       {:status 503 :body {:status "DOWN"}}))}}]
      (seals/routes sealer)
+     (when deploy (importstatus/routes deploy))
      (when (:command deploy) (native/routes deploy identity-svc poller))
      (compat-routes "/engine-rest")
      (compat-routes "/engine-rest/engine/default")

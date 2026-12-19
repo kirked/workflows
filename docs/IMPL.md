@@ -272,6 +272,8 @@ Bulk deletion and the `set-removal-time` operations are batches, so they follow 
 
 ### Phase 11: Camunda 7 import
 
+Items 1-6 are built (`wf.import.*`, the `import` subcommand, `GET /api/status/import`); the `^:docker` test `wf.import.import-test` runs Camunda 7.24 from `camunda/dist` in a JDK 21 container on a PostgreSQL container, leaves one run at each wait state, imports into H2 and PostgreSQL, finishes the run in both engines and compares variables and started steps. Items 7 and 8 are not built.
+
 1. Source reader for PostgreSQL, read-only, converting ids with `wf.id`. Test sources with UUID, numeric and custom ids; the last keep working for lookups but are shown as UUIDs (D6.8).
 2. `definitions` scope: deployments, identity, authorizations, filters.
 3. Execution tree translation for every wait state, with the skip-and-report rule.

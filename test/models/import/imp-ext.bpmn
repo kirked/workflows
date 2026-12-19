@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impExt" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <serviceTask id="a" camunda:type="external" camunda:topic="imp-a" camunda:taskPriority="5"/>
+    <serviceTask id="b" camunda:type="external" camunda:topic="imp-b"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="a"/>
+    <sequenceFlow id="f2" sourceRef="a" targetRef="b"/>
+    <sequenceFlow id="f3" sourceRef="b" targetRef="e"/>
+  </process>
+</definitions>

@@ -394,7 +394,7 @@
  ;; Correlation lookups: who waits for this message or signal.
  :message-subscription
  {:extends [:event-subscription]
-  :where ["s.kind = 'message'"]
+  :where ["s.kind = 'message'" "NOT EXISTS (SELECT 1 FROM wf.runs hr WHERE hr.run_id = s.run_id AND hr.held)"]
   :filters {"messageName" {:column :name :op :eq}
             "businessKey" {:column :business-key :op :eq}
             "processDefinitionId" {:column :definition-id :op :eq}
@@ -403,7 +403,7 @@
 
  :signal-subscription
  {:extends [:event-subscription]
-  :where ["s.kind = 'signal'"]
+  :where ["s.kind = 'signal'" "NOT EXISTS (SELECT 1 FROM wf.runs hr WHERE hr.run_id = s.run_id AND hr.held)"]
   :filters {"signalName" {:column :name :op :eq}
             "processDefinitionId" {:column :definition-id :op :eq}
             "startEventsOnly" {:kind :raw :sql "s.run_id IS NULL"}}}

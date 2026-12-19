@@ -929,6 +929,7 @@
     [[:get "/api/status/ready"] all (fn [_ _] {:method :get :uri "/api/status/ready"}) :status-only]
     [[:get "/api/status/seals"] "AO" (fn [_ _] {:method :get :uri "/api/status/seals"}) :status-only]
     [[:get "/api/status/metrics"] "AO" (fn [_ _] {:method :get :uri "/api/status/metrics"}) :status-only]
+    [[:get "/api/status/import"] "AO" (fn [_ _] {:method :get :uri "/api/status/import"}) :status-only]
     [[:get "/api/files/{id}"] dep-read
      (fn [e s] {:method :get :uri (str "/api/files/" (get-in (GET e (str "/api/deployments/" (:dep s)))
                                                              ["resources" 0 "file-id"]))})]

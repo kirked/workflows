@@ -196,7 +196,7 @@
   (mount/stop))
 
 (def ^:private not-implemented
-  #{"import" "rebuild"})
+  #{"rebuild"})
 
 (defn- serve []
   (start {})
@@ -351,6 +351,60 @@
                         "       wf archive --list"))
           64))))
 
+(def ^:private import-usage
+  (str "usage: wf import --source-url <jdbc-url> [--source-user <u>] [--source-password-file <path>]\n"
+       "                 [--schema <s>] [--prefix <p>] [--zone <tz>]\n"
+       "                 (--scope definitions|running|full | --dry-run | --delta | --acknowledge <who>\n"
+       "                  | --activate | --verify | --status)\n"
+       "The source password defaults to WF_IMPORT_SOURCE_PASSWORD."))
+
+(defn- import-opts [args]
+  (let [valued {"--source-url" :jdbc-url "--source-user" :user "--schema" :schema "--prefix" :prefix
+                "--zone" :zone "--acknowledge" :acknowledge}
+        flags {"--dry-run" :dry-run "--delta" :delta "--activate" :activate "--verify" :verify
+               "--status" :status}]
+    (loop [[a v & more :as as] args, opts {}]
+      (cond
+        (empty? as) opts
+        (and (valued a) v) (recur more (assoc opts (valued a) v))
+        (and (= "--source-password-file" a) v) (recur more (assoc opts :password (str/trim (slurp v))))
+        (and (= "--scope" a) (#{"definitions" "running" "full"} v)) (recur more (assoc opts :scope (keyword v)))
+        (flags a) (recur (rest as) (assoc opts (flags a) true))
+        :else nil))))
+
+(defn- import-action [{:keys [scope dry-run delta acknowledge activate verify status]}]
+  (cond scope :scope dry-run :dry-run delta :delta acknowledge :acknowledge activate :activate
+        verify :verify status :status))
+
+(defn- import-cmd
+  "Import from a Camunda 7 database (DESIGN 11). The source is only read."
+  [args]
+  (let [opts (some-> (import-opts args)
+                     (as-> o (cond-> o (and (not (:password o)) (System/getenv "WF_IMPORT_SOURCE_PASSWORD"))
+                                     (assoc :password (System/getenv "WF_IMPORT_SOURCE_PASSWORD")))))
+        action (some-> opts import-action)]
+    (if-not (and action (:jdbc-url opts))
+      (do (println import-usage) 64)
+      (let [core (fn [n] (resolve-fn (symbol "wf.import.core" n) "importer"))
+            source ((resolve-fn 'wf.import.source/open "importer source")
+                    (select-keys opts [:jdbc-url :user :password :schema :prefix :zone]))]
+        (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+        (try
+          (let [c {:ds datasource :kind (:db/kind cfg) :source source}
+                pp (resolve-fn 'clojure.pprint/pprint "pprint")
+                result (case action
+                         :scope ((core "import-scope!") c (:scope opts))
+                         :dry-run ((core "dry-run") c)
+                         :delta ((core "delta!") c)
+                         :acknowledge ((core "acknowledge!") c (:acknowledge opts))
+                         :activate {:activated ((core "activate!") c)}
+                         :verify ((core "verify") c)
+                         :status ((core "status") c))]
+            (pp result)
+            (if (and (= :verify action) (not (:ok? result))) 1 0))
+          (finally ((resolve-fn 'wf.import.source/close "importer source") source)
+                   (mount/stop)))))))
+
 (defn run
   "Dispatches a subcommand (default serve); returns an exit code or blocks."
   [[cmd & args]]
@@ -363,8 +417,9 @@
       (= cmd "clean")      (clean args)
       (= cmd "redact")     (redact args)
       (= cmd "archive")    (archive args)
+      (= cmd "import")     (import-cmd args)
       (not-implemented cmd) (do (println (str cmd ": not implemented")) 2)
-      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive"} not-implemented))) ">"))
+      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive" "import"} not-implemented))) ">"))
                 64))))
 
 (defn main [args]

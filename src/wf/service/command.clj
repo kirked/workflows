@@ -25,7 +25,7 @@
     :languages           language settings (the :languages config)
     :clock :ids          fns; default Instant/now and wf.id/uuid7
   Failures are ex-info with :type :command/not-found, :command/run-ended, :command/run-exists,
-  :variable/too-large.
+  :command/run-held (imported and not yet activated, D11.3), :variable/too-large.
   A file value given with :content is stored in wf.files under the run, in the same transaction;
   the events hold its :ref, :size and :sha256 (DESIGN 5.4).
   execute! returns the given run's events; those of its callers and called runs are in
@@ -180,6 +180,15 @@
         (when-let [p (:run/parent state)]
           (recur svc tx p kind code)))))
 
+(defn- held?
+  "An imported run is held from :run/imported until :run/import-activated."
+  [prior]
+  (loop [[e & more] (rseq (vec prior))]
+    (cond (nil? e) false
+          (= :run/import-activated (:type e)) false
+          (= :run/imported (:type e)) true
+          :else (recur more))))
+
 (defn- step!
   "One command on one run, its root already locked. run: {:target :prior :state :vs}."
   [{:keys [kind ids load-model project! identity] :as svc} tx now
@@ -189,6 +198,8 @@
         st (if new? (state/initial run-id (:definition-id command)) state)]
     (when (ended? (:run/status st))
       (throw (failure :command/run-ended "run has ended" {:run-id run-id})))
+    (when (held? prior)
+      (throw (failure :command/run-held "run is imported and not yet activated" {:run-id run-id})))
     (let [model (load-model tx (:definition/id st))
           target (when (= :run/migrate (:type command))
                    (load-model tx (:target-definition-id command)))

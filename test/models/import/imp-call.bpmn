@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impCall" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <callActivity id="ca" calledElement="impCallee">
+      <extensionElements>
+        <camunda:in source="x" target="cx"/>
+        <camunda:out source="cy" target="y"/>
+      </extensionElements>
+    </callActivity>
+    <serviceTask id="w" camunda:type="external" camunda:topic="imp-after-call"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="ca"/>
+    <sequenceFlow id="f2" sourceRef="ca" targetRef="w"/>
+    <sequenceFlow id="f3" sourceRef="w" targetRef="e"/>
+  </process>
+</definitions>

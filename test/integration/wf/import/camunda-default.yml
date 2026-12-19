@@ -1,0 +1,24 @@
+camunda.bpm:
+  admin-user:
+    id: demo
+    password: demo
+  filter:
+    create: All tasks
+  job-execution:
+    enabled: false
+  run:
+    rest:
+      disable-wadl: false
+    deployment:
+      deploy-changed-only: true
+    example:
+      enabled: false
+
+spring.datasource:
+  url: jdbc:postgresql://pg:5432/camunda
+  driver-class-name: org.postgresql.Driver
+  username: camunda
+  password: camunda
+
+spring.web.resources:
+  static-locations: NULL

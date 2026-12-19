@@ -153,8 +153,14 @@
   (is (= [[:delete-history {:target-stream-id run :seqs [3 4]}]]
          (ops (ev :history/deleted {:target-stream-id run :mode :hide :seqs [3 4]})))))
 
+(deftest imported-runs-are-held-until-activated
+  (is (= [[:set-run-held {:run-id run :held true}] [:set-run-jobs-held {:run-id run :held true}]]
+         (ops (ev :run/imported {:source "camunda7" :source-id "x"}))))
+  (is (= [[:set-run-held {:run-id run :held false}] [:set-run-jobs-held {:run-id run :held false}]]
+         (ops (ev :run/import-activated {:source "camunda7"})))))
+
 (deftest events-without-a-row-are-ignored
-  (doseq [t [:flow/taken :run/modified :operation/annotated :stream/purged :run/imported]]
+  (doseq [t [:flow/taken :run/modified :operation/annotated :stream/purged]]
     (is (= [] (ops {:type t :data {} :at at})) (str t))))
 
 (deftest every-event-the-engine-emits-maps-to-known-statements

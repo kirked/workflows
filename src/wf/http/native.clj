@@ -61,6 +61,7 @@
 (def ^:private errors
   {:command/not-found [404 :run/not-found]
    :command/run-ended [409 :run/ended]
+   :command/run-held [409 :run/held]
    :command/run-exists [409 :run/exists]
    :task/not-found [404 :task/not-found]
    :engine/task-claimed [409 :task/claimed]

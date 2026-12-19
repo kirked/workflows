@@ -33,8 +33,8 @@
   {:import_items "not derived (STORAGE 2)"
    :files "not derived (STORAGE 2)"
    :seals "not derived (STORAGE 2)"
-   :partial {:runs "held, step_name, steps.completes_scope: no event carries them"
-             :jobs "lock_owner and lock_until are never logged; exclusive, held and payload changes have no events"
+   :partial {:runs "step_name, steps.completes_scope: no event carries them"
+             :jobs "lock_owner and lock_until are never logged; exclusive and payload changes have no events"
              :tasks "only what :task/created and :task/assigned carry; no complete, resolve, edit or standalone task events"
              :participants "candidates and replaced assignees only"
              :subscriptions ":timer subscriptions have no row"}})
@@ -71,7 +71,7 @@
         data (:data start)]
     (cond
       row {:run-id run-id :root-id (:root_id row) :definition-id (:definition_id row)
-           :period (local-date (:period row)) :stream-kind :run}
+           :period (local-date (:period row)) :stream-kind :run :held (boolean (:held row))}
       start (let [root (:root-id data)
                   root-row (when (not= root run-id) (one root))]
               {:run-id run-id :root-id root :definition-id (:definition-id data)

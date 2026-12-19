@@ -421,14 +421,17 @@
   (inc (or (:version (q svc tx :max-version {:kind (name kind) :model-key key})) 0)))
 
 (defn- definition-events
-  "[{:id :event}] for the planned definitions of the resources."
-  [{:keys [ids] :as svc} tx deployment-id suspended? rs plans]
+  "[{:id :event}] for the planned definitions of the resources. `preset` maps [kind key] to the id
+  an import keeps."
+  [{:keys [ids] :as svc} tx deployment-id suspended? rs plans preset]
   (let [specs (for [[r p] (map vector rs plans), d (:defs p)]
                 (assoc d :file-id (:file-id r) :sha256 (:sha256 r)))
         specs (vals (reduce (fn [m d] (assoc m [(:kind d) (:key d)] d)) (array-map) specs))
         drds (into {} (map (fn [d] [(:file-id d) (ids)])) (filter #(= :requirements (:kind %)) specs))]
     (mapv (fn [{:keys [kind key] :as d}]
-            (let [def-id (if (= :requirements kind) (get drds (:file-id d)) (ids))]
+            (let [def-id (if (= :requirements kind)
+                           (get drds (:file-id d))
+                           (or (get preset [kind key]) (ids)))]
               {:id def-id
                :event (ev/decided
                        :definition/created
@@ -441,8 +444,11 @@
                          (seq (:jobs d)) (assoc :jobs (:jobs d))))}))
           (sort-by #(if (= :requirements (:kind %)) 0 1) specs))))
 
-(defn- deploy-tx! [{:keys [clock ids project!] :as svc} tx {:keys [name source actor activation-time] :as req}]
-  (let [now (micros (clock))
+(defn- deploy-tx!
+  "An import (`import!`) also gives :created-at, :deployment-id, :definition-ids ([kind key] to id)
+  and :subscribe? false, which leaves the start events to `resubscribe!` at activation."
+  [{:keys [clock ids project!] :as svc} tx {:keys [name source actor activation-time] :as req}]
+  (let [now (micros (or (:created-at req) (clock)))
         rs (mapv with-digest (by-name (:resources req)))
         [what x] (filter-duplicates svc tx req rs)]
     (if (= :duplicate what)
@@ -451,10 +457,10 @@
             plans (mapv #(plan (:languages svc) (:handlers svc) %) rs)
             _ (check-plans! rs plans)
             op-id (ids)
-            deployment-id (ids)
+            deployment-id (or (:deployment-id req) (ids))
             rs (mapv #(assoc % :file-id (ids)) rs)
             suspended? (boolean (and activation-time (.isAfter ^Instant activation-time now)))
-            defs (definition-events svc tx deployment-id suspended? rs plans)
+            defs (definition-events svc tx deployment-id suspended? rs plans (:definition-ids req))
             ctx {:now now :actor actor :op-id op-id}]
         (doseq [r rs]
           (q svc tx :insert-file
@@ -473,10 +479,12 @@
                                defs)
               created (into dep-events def-events)
               _ (project! tx {:events created})
-              stored (into created (resubscribe! svc tx (keep #(when (= :process (get-in % [:event :data :kind]))
-                                                                 (get-in % [:event :data :key]))
-                                                              defs)
-                                                 ctx))]
+              stored (cond-> created
+                       (:subscribe? req true)
+                       (into (resubscribe! svc tx (keep #(when (= :process (get-in % [:event :data :kind]))
+                                                           (get-in % [:event :data :key]))
+                                                        defs)
+                                           ctx)))]
           {:deployment (deployment-row svc tx deployment-id)
            :definitions (mapv kebab (q svc tx :deployment-definitions
                                        {:deployment-id deployment-id :period base-period}))
@@ -506,6 +514,22 @@
                          :permissions #{:read}}]
                        {:actor (:actor req)}))
     r))
+
+(defn import!
+  "Deploys a Camunda deployment under its own ids and time (DESIGN 11.4); no permission check, as
+  the importer is not a client. req as for `deploy!` plus the keys of `deploy-tx!`."
+  [svc req]
+  (run-tx svc #(deploy-tx! svc % (assoc req :subscribe? (:subscribe? req false)))))
+
+(defn arm!
+  "Arms the start events of the latest version of each process key (activation of an import)."
+  [svc model-keys {:keys [now actor]}]
+  (let [ids (:ids svc)]
+    (run-tx svc (fn [tx]
+                  (let [stored (resubscribe! svc tx model-keys
+                                             {:now (micros (or now ((:clock svc)))) :actor actor
+                                              :op-id (ids)})]
+                    {:events stored})))))
 
 ;;; Delete
 

@@ -7,7 +7,7 @@
             [wf.store.dialect :as dialect]))
 
 ;; One entry per file name under sql/common, sql/postgres and sql/h2.
-(def files ["meta" "events" "projection" "query" "deploy" "definition" "instance" "jobs" "call" "seals" "history" "removal"])
+(def files ["meta" "events" "projection" "query" "deploy" "definition" "instance" "jobs" "call" "seals" "history" "removal" "import"])
 
 (def ^:private opts {:adapter (adapter/hugsql-adapter-next-jdbc)})
 

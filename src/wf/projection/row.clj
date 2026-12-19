@@ -85,7 +85,18 @@
   [ctx {:keys [type data]}]
   (case type
     :run/migrated (assoc ctx :definition-id (:to-definition-id data))
+    :run/imported (assoc ctx :held true)
+    :run/import-activated (assoc ctx :held false)
     ctx))
+
+;; a held run (D11.3) has held jobs; rows made after the marker inherit the flag from the context
+(defmethod project-event :run/imported [ctx _]
+  [[:set-run-held {:run-id (:run-id ctx) :held true}]
+   [:set-run-jobs-held {:run-id (:run-id ctx) :held true}]])
+
+(defmethod project-event :run/import-activated [ctx _]
+  [[:set-run-held {:run-id (:run-id ctx) :held false}]
+   [:set-run-jobs-held {:run-id (:run-id ctx) :held false}]])
 
 ;;; run
 
@@ -293,6 +304,7 @@
                                  (when-let [v (and process-step (jobdef/variant kind phase (:listener data)))]
                                    (jobdef/id (:definition-id d) process-step v))
                                  :suspended (boolean (:suspended data))
+                                 :held (boolean (:held ctx))
                                  :process-step process-step :kind (job-kinds kind) :topic topic
                                  :priority (or priority 0) :retries retries
                                  :exclusive (boolean exclusive) :due-at due :created-at at)]]
@@ -567,6 +579,6 @@
   [[:delete-history {:target-stream-id (:target-stream-id data) :seqs (:seqs data)}]])
 
 ;; Event types with no derived row of their own: :flow/taken (no column records it),
-;; :run/modified (its effects arrive as step events), :run/imported, :run/import-withdrawn
-;; (runs.held has no activation event yet), :operation/annotated (user operation log is a query on
+;; :run/modified (its effects arrive as step events), :run/import-withdrawn (the run then ends and
+;; its history is deleted), :operation/annotated (user operation log is a query on
 ;; events), :stream/purged (tombstone; rows went with the earlier :history/deleted).

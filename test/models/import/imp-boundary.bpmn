@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <message id="bm" name="imp-bm"/>
+  <process id="impBoundary" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <userTask id="ut" name="Guarded" camunda:assignee="dave"/>
+    <boundaryEvent id="bt" attachedToRef="ut"><timerEventDefinition><timeDuration>PT5H</timeDuration></timerEventDefinition></boundaryEvent>
+    <boundaryEvent id="bmsg" attachedToRef="ut" cancelActivity="false"><messageEventDefinition messageRef="bm"/></boundaryEvent>
+    <serviceTask id="esc" camunda:type="external" camunda:topic="imp-esc"/>
+    <serviceTask id="note" camunda:type="external" camunda:topic="imp-note"/>
+    <endEvent id="e"/>
+    <endEvent id="e2"/>
+    <endEvent id="e3"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="ut"/>
+    <sequenceFlow id="f2" sourceRef="ut" targetRef="e"/>
+    <sequenceFlow id="f3" sourceRef="bt" targetRef="esc"/>
+    <sequenceFlow id="f4" sourceRef="esc" targetRef="e2"/>
+    <sequenceFlow id="f5" sourceRef="bmsg" targetRef="note"/>
+    <sequenceFlow id="f6" sourceRef="note" targetRef="e3"/>
+  </process>
+</definitions>

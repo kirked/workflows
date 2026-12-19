@@ -2,7 +2,7 @@
 -- by the dialect files (set-run-state, set-variable-meta).
 
 -- :name select-run :? :1
-SELECT run_id, root_id, definition_id, period FROM wf.runs WHERE run_id = :run-id
+SELECT run_id, root_id, definition_id, period, held FROM wf.runs WHERE run_id = :run-id
 
 -- :name insert-run :! :n
 INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, business_key, status,
@@ -263,7 +263,7 @@ INSERT INTO wf.jobs (job_id, kind, definition_id, run_id, root_id, step_id, proc
 VALUES (:job-id, :kind, :definition-id, :run-id, :root-id, :step-id,
         COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
                  CAST(:process-step AS varchar)),
-        :topic, :priority, :retries, :due-at, :exclusive, :suspended, false, :created-at,
+        :topic, :priority, :retries, :due-at, :exclusive, :suspended, :held, :created-at,
         :job-definition-id)
 
 -- :name fail-job :! :n
@@ -283,6 +283,12 @@ WHERE job_id = :job-id
 
 -- :name set-run-jobs-suspended :! :n
 UPDATE wf.jobs SET suspended = :suspended WHERE run_id = :run-id
+
+-- :name set-run-held :! :n
+UPDATE wf.runs SET held = :held WHERE run_id = :run-id
+
+-- :name set-run-jobs-held :! :n
+UPDATE wf.jobs SET held = :held WHERE run_id = :run-id
 
 -- :name set-start-jobs-suspended :! :n
 UPDATE wf.jobs SET suspended = :suspended WHERE definition_id = :definition-id AND run_id IS NULL

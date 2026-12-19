@@ -611,7 +611,7 @@ Can be dropped once the import is signed off.
 
 | Column | Type | Null | Meaning |
 | --- | --- | --- | --- |
-| `kind` | text | | `import`, `selection`, `definition`, `run`, `history` and so on |
+| `kind` | text | | `import`, `selection`, `definition`, `run`, `user`, `group`, `membership`, `authorization`, `filter`, `history` and so on |
 | `source_id` | text | | Id in Camunda; a name for imports and selections |
 | `status` | text | | `pending`, `done`, `skipped`, `failed`, `withdrawn` |
 | `fingerprint` | bytea | yes | Hash of the source rows; shows what changed since the warm copy |

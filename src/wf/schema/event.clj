@@ -9,7 +9,7 @@
   -suspension-set -deleted (on :batch streams; a batch's jobs use :job/failed and :job/updated)
   :subscription/opened :incident/raised
   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
-  :run/migrated :run/imported :run/import-withdrawn :run/ended :operation/annotated
+  :run/migrated :run/imported :run/import-activated :run/import-withdrawn :run/ended :operation/annotated
   :history/removal-time-set :history/deleted :stream/purged :period/archived
   :period/export-rewritten :period/dropped :period/restored :deployment/created
   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
@@ -382,6 +382,10 @@
     :data (obj [:source :string]
                [:source-id :string]
                [:history-stream-id {:optional true} Id])}
+   ;; ends the hold of :run/imported; the run then takes commands and its jobs run
+   :run/import-activated
+   {:version 1
+    :data (obj [:source :string])}
    :run/import-withdrawn
    {:version 1
     :data (obj [:source :string] [:reason {:optional true} :string])}

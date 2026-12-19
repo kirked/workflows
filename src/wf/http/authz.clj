@@ -533,6 +533,7 @@
    "/api/status/ready" {:get :open}
    "/api/status/seals" {:get system-read}
    "/api/status/metrics" {:get system-read}
+   "/api/status/import" {:get system-read}
    "/api/commands" {:post :service}
    "/api/jobs/claim" {:post :service}
    "/api/schema" {:get :authenticated}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impCallee" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <userTask id="ut" name="Callee task" camunda:assignee="bob"/>
+    <serviceTask id="c" camunda:expression="${cx * 2}" camunda:resultVariable="cy"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="ut"/>
+    <sequenceFlow id="f2" sourceRef="ut" targetRef="c"/>
+    <sequenceFlow id="f3" sourceRef="c" targetRef="e"/>
+  </process>
+</definitions>

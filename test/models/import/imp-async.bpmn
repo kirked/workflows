@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impAsync" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <serviceTask id="a1" camunda:expression="${1}" camunda:resultVariable="r1" camunda:asyncBefore="true"/>
+    <serviceTask id="a2" camunda:expression="${r1 + 1}" camunda:resultVariable="r2" camunda:asyncAfter="true"/>
+    <serviceTask id="w" camunda:type="external" camunda:topic="imp-aw"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="a1"/>
+    <sequenceFlow id="f2" sourceRef="a1" targetRef="a2"/>
+    <sequenceFlow id="f3" sourceRef="a2" targetRef="w"/>
+    <sequenceFlow id="f4" sourceRef="w" targetRef="e"/>
+  </process>
+</definitions>
