@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impComp" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <serviceTask id="ca" camunda:type="external" camunda:topic="imp-ca"/>
+    <boundaryEvent id="ca-c" attachedToRef="ca"><compensateEventDefinition/></boundaryEvent>
+    <serviceTask id="ua" isForCompensation="true" camunda:type="external" camunda:topic="imp-ua"/>
+    <serviceTask id="cb" camunda:type="external" camunda:topic="imp-cb"/>
+    <boundaryEvent id="cb-c" attachedToRef="cb"><compensateEventDefinition/></boundaryEvent>
+    <serviceTask id="ub" isForCompensation="true" camunda:type="external" camunda:topic="imp-ub"/>
+    <subProcess id="sub">
+      <extensionElements>
+        <camunda:inputOutput><camunda:inputParameter name="lv">L</camunda:inputParameter></camunda:inputOutput>
+      </extensionElements>
+      <startEvent id="ss"/>
+      <serviceTask id="cc" camunda:type="external" camunda:topic="imp-cc"/>
+      <boundaryEvent id="cc-c" attachedToRef="cc"><compensateEventDefinition/></boundaryEvent>
+      <serviceTask id="uc" isForCompensation="true" camunda:type="external" camunda:topic="imp-uc">
+        <extensionElements>
+          <camunda:inputOutput><camunda:inputParameter name="seen">${lv}</camunda:inputParameter></camunda:inputOutput>
+        </extensionElements>
+      </serviceTask>
+      <endEvent id="se"/>
+      <sequenceFlow id="g1" sourceRef="ss" targetRef="cc"/>
+      <sequenceFlow id="g2" sourceRef="cc" targetRef="se"/>
+      <association id="as-c" associationDirection="One" sourceRef="cc-c" targetRef="uc"/>
+    </subProcess>
+    <serviceTask id="cw" camunda:type="external" camunda:topic="imp-cw"/>
+    <intermediateThrowEvent id="thr"><compensateEventDefinition/></intermediateThrowEvent>
+    <serviceTask id="cafter" camunda:type="external" camunda:topic="imp-cafter"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="ca"/>
+    <sequenceFlow id="f2" sourceRef="ca" targetRef="cb"/>
+    <sequenceFlow id="f3" sourceRef="cb" targetRef="sub"/>
+    <sequenceFlow id="f4" sourceRef="sub" targetRef="cw"/>
+    <sequenceFlow id="f5" sourceRef="cw" targetRef="thr"/>
+    <sequenceFlow id="f6" sourceRef="thr" targetRef="cafter"/>
+    <sequenceFlow id="f7" sourceRef="cafter" targetRef="e"/>
+    <association id="as-a" associationDirection="One" sourceRef="ca-c" targetRef="ua"/>
+    <association id="as-b" associationDirection="One" sourceRef="cb-c" targetRef="ub"/>
+  </process>
+</definitions>

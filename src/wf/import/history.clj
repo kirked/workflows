@@ -17,6 +17,7 @@
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
             [wf.id :as id]
+            [wf.import.files :as files]
             [wf.import.ids :as ids]
             [wf.import.items :as items]
             [wf.import.source :as source]
@@ -106,9 +107,12 @@
   `proc` is its ACT_HI_PROCINST row; mode :finished writes the whole run, :running only the
   closed steps and tasks of a run that is live here: those that ended by `before` (the import)
   and are not in `skip-steps`.
-  Returns {:events [..] :skipped [{:what :id :reason}]}."
-  [{:keys [proc run-id root-id definition-id parent mode rows skip-steps before]}]
+  Returns {:events [..] :files [..] :skipped [{:what :id :reason}]}; :files are those of file
+  variables (wf.import.tree/value), which have the history stream as owner."
+  [{:keys [proc run-id root-id definition-id parent mode rows skip-steps before max-binary-bytes]
+    :or {max-binary-bytes tree/default-max-bytes}}]
   (let [{:keys [activities tasks variables blobs incidents]} rows
+        files (volatile! [])
         finished? (= :finished mode)
         proc-id (:id proc)
         end (:end-time proc)
@@ -150,12 +154,15 @@
         var-evs (when finished?
                   (for [v variables
                         :when (not= "DELETED" (:state v))
-                        :let [task (some-> (:task-id v) ids/uuid)
-                              [k val] (tree/value (assoc v :type (:var-type v)) blobs)
+                        :let [task (some-> (:task-id v) ids/uuid)]
+                        :when (or (nil? task) (task-ids task))
+                        :let [[k val file] (tree/value (assoc v :type (:var-type v)) blobs
+                                                       {:owner (id/history-stream-id run-id)
+                                                        :max-bytes max-binary-bytes})
                               _ (when (= :skip k)
                                   (vswap! skipped conj {:what :variable :id (:id v) :reason val}))
-                              scope (or task (scope-of (:act-inst-id v)))]
-                        :when (or (nil? task) (task-ids task))]
+                              _ (when file (vswap! files conj file))
+                              scope (or task (scope-of (:act-inst-id v)))]]
                     {:at (later (:create-time v) (:start-time proc)) :key [3 0] :type :variable/set
                      :data (present-vals {:name (:name v) :scope scope :task-id task
                                           :variable-id (ids/uuid (:id v))
@@ -202,7 +209,7 @@
                                               end at)]
                                      [(later at prev) (conj out (assoc e :at at))]))
                                  [nil []] sorted))]
-    {:events (mapv #(dissoc % :key) monotone) :skipped @skipped}))
+    {:events (mapv #(dissoc % :key) monotone) :files @files :skipped @skipped}))
 
 ;;; Source
 
@@ -253,11 +260,12 @@
 (defn- write-tree!
   "One transaction: chain, load and project the streams ([{:stream-id :root-id :events}], the root
   first). Returns the number of events."
-  [{:keys [ds store clock ids]} period streams]
+  [{:keys [ds store clock ids] :as svc} period streams]
   (let [now (micros (clock))
         op-id (ids)]
     (jdbc/with-transaction [tx ds]
       (events/txid! store tx)
+      (files/store! svc tx period (mapcat :files streams) now)
       (let [chained (mapv #(chain-stream (assoc % :now now :op-id op-id) (:events %)) streams)
             stored (events/insert-events! store tx period (vec (apply concat chained)))]
         (proj/project! tx {:events stored})
@@ -318,6 +326,7 @@
                                t (translate {:proc p :run-id run-id :root-id root-run
                                              :definition-id def-id :parent parent :mode mode
                                              :skip-steps skip-steps :before before
+                                             :max-binary-bytes (:max-binary-bytes svc)
                                              :rows {:activities (by-proc (:activities h) :proc-inst-id pid)
                                                     :tasks (by-proc (:tasks h) :proc-inst-id pid)
                                                     :variables (by-proc (:variables h) :proc-inst-id pid)
@@ -327,7 +336,7 @@
                                        :data {:source ids/source :source-id pid :run-id run-id
                                               :root-id root-run :definition-id def-id}}]]
                      {:stream-id (id/history-stream-id run-id) :root-id root-run
-                      :skipped (:skipped t)
+                      :skipped (:skipped t) :files (:files t)
                       :events (into [header] (:events t))}))]
               {:period period :streams streams
                :skipped (vec (mapcat :skipped streams))})))))))
@@ -335,9 +344,10 @@
 ;;; Control and progress
 
 (defn- service
-  [{:keys [ds kind clock ids]}]
+  [{:keys [ds kind clock ids max-binary-bytes]}]
   {:ds ds :kind kind :store (events/store kind)
    :clock (or clock #(Instant/now)) :ids (or ids id/uuid7)
+   :max-binary-bytes (or max-binary-bytes tree/default-max-bytes)
    :load-model (deploy/model-loader kind)})
 
 (defn- put-control!

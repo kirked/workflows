@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impTx" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <transaction id="tx">
+      <startEvent id="ts"/>
+      <serviceTask id="ta" camunda:type="external" camunda:topic="imp-ta"/>
+      <boundaryEvent id="ta-c" attachedToRef="ta"><compensateEventDefinition/></boundaryEvent>
+      <serviceTask id="tua" isForCompensation="true" camunda:type="external" camunda:topic="imp-tua"/>
+      <subProcess id="tn">
+        <startEvent id="tns"/>
+        <serviceTask id="tb" camunda:type="external" camunda:topic="imp-tb"/>
+        <boundaryEvent id="tb-c" attachedToRef="tb"><compensateEventDefinition/></boundaryEvent>
+        <serviceTask id="tub" isForCompensation="true" camunda:type="external" camunda:topic="imp-tub"/>
+        <endEvent id="tne"/>
+        <sequenceFlow id="n1" sourceRef="tns" targetRef="tb"/>
+        <sequenceFlow id="n2" sourceRef="tb" targetRef="tne"/>
+        <association id="as-tb" associationDirection="One" sourceRef="tb-c" targetRef="tub"/>
+      </subProcess>
+      <serviceTask id="tc" camunda:type="external" camunda:topic="imp-tc"/>
+      <exclusiveGateway id="tg" default="tg-ok"/>
+      <endEvent id="tok"/>
+      <endEvent id="tno"><cancelEventDefinition/></endEvent>
+      <sequenceFlow id="t1" sourceRef="ts" targetRef="ta"/>
+      <sequenceFlow id="t2" sourceRef="ta" targetRef="tn"/>
+      <sequenceFlow id="t3" sourceRef="tn" targetRef="tc"/>
+      <sequenceFlow id="t4" sourceRef="tc" targetRef="tg"/>
+      <sequenceFlow id="tg-ok" sourceRef="tg" targetRef="tok"/>
+      <sequenceFlow id="tg-no" sourceRef="tg" targetRef="tno"><conditionExpression>${no}</conditionExpression></sequenceFlow>
+      <association id="as-ta" associationDirection="One" sourceRef="ta-c" targetRef="tua"/>
+    </transaction>
+    <boundaryEvent id="cb" attachedToRef="tx"><cancelEventDefinition/></boundaryEvent>
+    <boundaryEvent id="tx-c" attachedToRef="tx"><compensateEventDefinition/></boundaryEvent>
+    <serviceTask id="utx" isForCompensation="true" camunda:type="external" camunda:topic="imp-utx"/>
+    <serviceTask id="bad" camunda:type="external" camunda:topic="imp-bad"/>
+    <serviceTask id="good" camunda:type="external" camunda:topic="imp-good"/>
+    <intermediateThrowEvent id="thr"><compensateEventDefinition/></intermediateThrowEvent>
+    <serviceTask id="tafter" camunda:type="external" camunda:topic="imp-tafter"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="tx"/>
+    <sequenceFlow id="f2" sourceRef="tx" targetRef="good"/>
+    <sequenceFlow id="f3" sourceRef="cb" targetRef="bad"/>
+    <sequenceFlow id="f4" sourceRef="bad" targetRef="e"/>
+    <sequenceFlow id="f5" sourceRef="good" targetRef="thr"/>
+    <sequenceFlow id="f6" sourceRef="thr" targetRef="tafter"/>
+    <sequenceFlow id="f7" sourceRef="tafter" targetRef="e"/>
+    <association id="as-tx" associationDirection="One" sourceRef="tx-c" targetRef="utx"/>
+  </process>
+</definitions>

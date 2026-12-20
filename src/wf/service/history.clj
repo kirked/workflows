@@ -136,20 +136,30 @@
                  (map :seq))
         (events/stream-events store tx period stream-id)))
 
+(defn- variable-deletions
+  "The deletions [[stream decided] ...] of a variable row's events: on its run's (or task's) own
+  stream and on the imported history stream of the run (D11.5), whichever hold them."
+  [svc row reason]
+  (let [period (events/->date (:period row))
+        run-id (:run_id row)
+        streams (cond-> [{:kind (if run-id :run :task) :id (or run-id (:task_id row))}]
+                  run-id (conj {:kind :run-history :id (id/history-stream-id run-id)}))]
+    (for [s streams
+          :let [seqs (variable-seqs svc (:ds svc) period (:id s)
+                                    {:scope (:scope_id row) :name (:name row)})]
+          :when (seq seqs)]
+      [(assoc s :period period :root-id (:root_id row))
+       (deleted-event svc (:id s) seqs reason)])))
+
 (defn delete-variable!
   "Deletes the history of one variable and its details; its current value is unaffected."
   [svc variable-id {:keys [actor]}]
   (let [row (q svc (:ds svc) :get-variable {:variable-id variable-id})]
     (when-not row (throw (not-found :variable variable-id)))
     (when (:run_id row) (authz/check! :history/delete {:definition-key (:model_key row)}))
-    (let [stream-id (or (:run_id row) (:task_id row))
-          period (events/->date (:period row))
-          seqs (variable-seqs svc (:ds svc) period stream-id {:scope (:scope_id row) :name (:name row)})]
-      (when (seq seqs)
-        (delete-in! svc actor [[{:kind (if (:run_id row) :run :task) :id stream-id :period period
-                                 :root-id (:root_id row)}
-                                (deleted-event svc stream-id seqs nil)]]))
-      nil)))
+    (when-let [ds (seq (variable-deletions svc row nil))]
+      (delete-in! svc actor ds))
+    nil))
 
 (defn delete-run-variables!
   "Deletes the history of every variable of a run, ended or not."
@@ -158,10 +168,13 @@
     (when-not row (throw (not-found :run run-id)))
     (authz/check! :history/delete {:definition-key (:model_key row)})
     (let [period (events/->date (:period row))
-          seqs (variable-seqs svc (:ds svc) period run-id {})]
-      (when (seq seqs)
-        (delete-in! svc actor [[{:kind :run :id run-id :period period :root-id (:root_id row)}
-                                (deleted-event svc run-id seqs nil)]]))
+          hid (id/history-stream-id run-id)]
+      (when-let [ds (seq (for [[kind sid] [[:run run-id] [:run-history hid]]
+                               :let [seqs (variable-seqs svc (:ds svc) period sid {})]
+                               :when (seq seqs)]
+                           [{:kind kind :id sid :period period :root-id (:root_id row)}
+                            (deleted-event svc sid seqs nil)]))]
+        (delete-in! svc actor ds))
       nil)))
 
 ;;; Decisions
@@ -258,13 +271,8 @@
        (:variable-id target)
        (let [row (or (q svc (:ds svc) :get-variable-any {:variable-id (:variable-id target)})
                      (throw (not-found :variable (:variable-id target))))
-             stream-id (or (:run_id row) (:task_id row))
-             head (q svc (:ds svc) :stream-head {:stream-id stream-id})
-             seqs (variable-seqs svc (:ds svc) (events/->date (:period row)) stream-id
-                                 {:scope (:scope_id row) :name (:name row)})]
-         (if (seq seqs)
-           (delete-in! svc actor [[(run-stream stream-id head) (deleted-event svc stream-id seqs reason)]])
-           0))
+             ds (variable-deletions svc row reason)]
+         (if (seq ds) (delete-in! svc actor ds) 0))
 
        (:decision-id target)
        (let [row (or (q svc (:ds svc) :get-decision {:decision-id (:decision-id target)})

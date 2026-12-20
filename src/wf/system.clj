@@ -401,7 +401,8 @@
                     (select-keys opts [:jdbc-url :user :password :schema :prefix :zone]))]
         (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
         (try
-          (let [c {:ds datasource :kind (:db/kind cfg) :source source}
+          (let [c {:ds datasource :kind (:db/kind cfg) :source source
+                   :max-binary-bytes (get-in cfg [:variables :max-binary-bytes] 10485760)}
                 pp (resolve-fn 'clojure.pprint/pprint "pprint")
                 hist (fn [n] (resolve-fn (symbol "wf.import.history" n) "importer"))
                 run-history (fn [] (if-let [sel (import-history opts c)]

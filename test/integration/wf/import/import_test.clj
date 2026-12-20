@@ -21,7 +21,8 @@
 
 (def ^:private models
   ["imp-user" "imp-ext" "imp-timer" "imp-boundary" "imp-catch" "imp-async" "imp-sub" "imp-mi"
-   "imp-call" "imp-callee" "imp-gw" "imp-wait"])
+   "imp-call" "imp-callee" "imp-gw" "imp-wait" "imp-incl" "imp-comp" "imp-micomp"
+   "imp-compesp" "imp-tx"])
 
 ;; :key process key, :vars start variables, :before actions in Camunda before the import,
 ;; :after actions in both engines afterwards, :watch the steps whose visits are compared (not
@@ -54,7 +55,37 @@
    {:id "gateway-message" :key "impGw" :after [[:message "imp-m4"] [:ext "imp-em"]]
     :watch #{"em"}}
    {:id "incident" :key "impWait" :before [[:lock "imp-w" "w3"] [:fail "imp-w" "w3"]]
-    :after [[:ext "imp-w" "w3"]] :watch #{"a"}}])
+    :after [[:ext "imp-w" "w3"]] :watch #{"a"}}
+   ;; inclusive join waiting with tokens partly arrived; x = 2 gives three branches, 1 gives two
+   {:id "incl-1-of-3" :key "impIncl" :vars {"x" 2} :before [[:ext "imp-ib"]]
+    :after [[:ext "imp-ia"] [:ext "imp-ic"] [:ext "imp-iafter"]] :watch #{"ia" "ic" "iafter"}}
+   {:id "incl-2-of-3" :key "impIncl" :vars {"x" 2} :before [[:ext "imp-ib"] [:ext "imp-ic"]]
+    :after [[:ext "imp-ia"] [:ext "imp-iafter"]] :watch #{"ia" "iafter"}}
+   {:id "incl-1-of-2" :key "impIncl" :vars {"x" 1} :before [[:ext "imp-ia"]]
+    :after [[:ext "imp-ib"] [:ext "imp-iafter"]] :watch #{"ib" "iafter"}}
+   ;; completed compensable activities and scopes, then a throw and a transaction cancel
+   {:id "comp-throw" :key "impComp" :order? true
+    :before [[:ext "imp-ca"] [:ext "imp-cb"] [:ext "imp-cc"]]
+    :after [[:ext "imp-cw"] [:ext "imp-uc"] [:ext "imp-ub"] [:ext "imp-ua"] [:ext "imp-cafter"]]
+    :watch #{"ua" "ub" "uc" "cafter"}}
+   {:id "comp-before-scope" :key "impComp" :order? true
+    :before [[:ext "imp-ca"] [:ext "imp-cb"]]
+    :after [[:ext "imp-cc"] [:ext "imp-cw"] [:ext "imp-uc"] [:ext "imp-ub"] [:ext "imp-ua"]
+            [:ext "imp-cafter"]]
+    :watch #{"ua" "ub" "uc" "cafter"}}
+   {:id "comp-mi" :key "impMiComp" :order? true :before [[:ext "imp-m"] [:ext "imp-m"]]
+    :after [[:ext "imp-w"] [:ext "imp-um"] [:ext "imp-um"] [:ext "imp-z"]]
+    :watch #{"um" "z"}}
+   {:id "comp-esp" :key "impCompEsp" :order? true :before [[:ext "imp-in"]]
+    :after [[:ext "imp-w"] [:ext "imp-h"] [:ext "imp-z"]] :watch #{"h" "z"}}
+   {:id "tx-cancel" :key "impTx" :vars {"no" true} :order? true
+    :before [[:ext "imp-ta"] [:ext "imp-tb"]]
+    :after [[:ext "imp-tc"] [:ext "imp-tub"] [:ext "imp-tua"] [:ext "imp-bad"]]
+    :watch #{"tua" "tub" "bad" "good" "utx"}}
+   {:id "tx-done-then-throw" :key "impTx" :vars {"no" false} :order? true
+    :before [[:ext "imp-ta"] [:ext "imp-tb"] [:ext "imp-tc"]]
+    :after [[:ext "imp-good"] [:ext "imp-tub"] [:ext "imp-tua"] [:ext "imp-utx"] [:ext "imp-tafter"]]
+    :watch #{"tua" "tub" "utx" "tafter"}}])
 
 ;;; Camunda side
 
@@ -104,6 +135,14 @@
        (filter watch)
        frequencies))
 
+(defn- camunda-subscriptions
+  "Handler (or scope) ids of the compensation subscriptions of a run, oldest first."
+  [src run]
+  (mapv :activity-id
+        (source/rows src "SELECT ACTIVITY_ID_ FROM {ACT_RU_EVENT_SUBSCR}
+                          WHERE PROC_INST_ID_ = ? AND EVENT_TYPE_ = 'compensate' ORDER BY CREATED_, ID_"
+                     run)))
+
 (defn- camunda-known [c run]
   (into #{} (map :id) (mapcat #(cam/req c :get (str "/history/activity-instance?processInstanceId=" %)) (tree c run))))
 
@@ -151,15 +190,23 @@
 (defn- norm [v] (cond (number? v) (str (long v)) (boolean? v) (str v) :else (when v (str v))))
 
 (defn- comparable
-  "Process-level variables by name, without the loop bookkeeping Camunda keeps in history."
+  "Process-level variables by name, without the loop bookkeeping and the locals of compensated
+  scopes that Camunda keeps in history."
   [m]
   (into (sorted-map) (map (fn [[k v]] [k (norm v)]))
-        (apply dissoc m ["nrOfInstances" "nrOfActiveInstances" "nrOfCompletedInstances" "loopCounter"])))
+        (apply dissoc m ["nrOfInstances" "nrOfActiveInstances" "nrOfCompletedInstances" "loopCounter"
+                         "lv" "seen"])))
 
 (defn- run-events [{:keys [ds kind]} rid]
   (let [store (events/store kind)
         {:keys [period]} (events/find-run store ds rid)]
     (events/stream-events store ds period rid)))
+
+(defn- wf-subscriptions
+  [t rid]
+  (->> (run-events t rid)
+       (filter #(= :compensation/subscribed (:type %)))
+       (mapv #(get-in % [:data :process-step]))))
 
 (defn- wf-counts [t tree] (into {} (map (fn [r] [r (count (run-events t r))])) tree))
 
@@ -213,9 +260,15 @@
                 (fn [t]
                   (let [runs (start-scenarios! c)
                         known (into {} (map (fn [[id run]] [id (camunda-known c run)])) runs)
+                        orders (into {} (for [s scenarios :when (:order? s)]
+                                          [(:id s) (camunda-subscriptions src (get runs (:id s)))]))
                         cfg {:ds (:ds t) :kind kind :source src}
                         report (core/import-scope! cfg :running)]
                     (is (empty? (get-in report [:running :skipped-runs])) (pr-str report))
+                    (is (empty? (filter (comp #{:compensation :wait :join :subscription}
+                                              :what)
+                                        (get-in report [:running :skipped])))
+                        "no wait left out")
                     (core/activate! cfg)
                     (doseq [s scenarios
                             :let [cid (get runs (:id s))
@@ -223,6 +276,10 @@
                                   tree (mapv ids/uuid (tree-ids c cid))
                                   since (wf-counts t tree)]]
                       (testing (:id s)
+                        (when (:order? s)
+                          (is (seq (get orders (:id s))))
+                          (is (= (get orders (:id s)) (wf-subscriptions t rid))
+                              "compensation subscriptions in order"))
                         (doseq [a (:after s)]
                           (try (wf-act! t tree a)
                                (catch Exception e (throw (ex-info (str (:id s) " " (pr-str a)) {} e)))))

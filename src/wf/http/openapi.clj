@@ -99,8 +99,12 @@
                 {:post (operation "Run one command" {:type "object"}
                                   :requestBody {:required true :content (content command)})}
                 "/api/runs/{id}/events"
-                {:get (operation "Events of a run, in order" {:type "object"}
-                                 :parameters (into id-param paging))}
+                {:get (operation "Events of a run, in order; stream=history gives its imported history (D11.5)"
+                                 {:type "object"}
+                                 :parameters (-> id-param
+                                                 (into paging)
+                                                 (conj (query-param "stream" {:type "string" :enum ["run" "history"]
+                                                                              :default "run"}))))}
                 "/api/files/{id}"
                 {:get {:summary "Download a file" :parameters id-param
                        :responses {"200" {:description "Content"}}}}

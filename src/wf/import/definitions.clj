@@ -2,12 +2,14 @@
   "Import of deployments, process definitions and decisions (DESIGN 11.3 step 2). Each Camunda
   deployment is deployed again in the order it was made, under its own deployment and definition
   ids and its own time, so versions come out as in the source. Resources wf cannot take (CMMN,
-  forms, invalid models) are reported and their instances are skipped later. Start events are
-  not armed until activation."
+  forms, invalid models) are reported and their instances are skipped later. Definitions that are
+  suspended in the source are suspended afterwards. Start events are not armed until activation."
   (:require [clojure.string :as str]
+            [wf.authz.context :as authz]
             [wf.import.ids :as ids]
             [wf.import.items :as items]
             [wf.import.source :as source]
+            [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]))
 
 (defn- kind-of [name]
@@ -26,14 +28,16 @@
                                          resources)}))
 
 (defn import!
-  "Imports every deployment not yet done. Returns {:deployments n :definitions n :skipped [..]}."
-  [{:keys [ds] :as isvc} dsvc src]
+  "Imports every deployment not yet done; `defsvc` (wf.service.definition) suspends the definitions
+  that are suspended in the source. Returns {:deployments n :definitions n :suspended n :skipped [..]}."
+  [{:keys [ds] :as isvc} dsvc defsvc src]
   (let [procs (group-by :deployment-id (source/process-definitions src))
         decs (group-by :deployment-id (source/decision-definitions src))
         skipped (volatile! [])
         note! (fn [what id reason] (vswap! skipped conj {:what what :id id :reason reason}))
         n-dep (volatile! 0)
-        n-def (volatile! 0)]
+        n-def (volatile! 0)
+        n-susp (volatile! 0)]
     (doseq [dep (source/deployments src)
             :when (not= :done (:status (items/get-item isvc ds :definition (:id dep))))]
       (let [all (source/resources src (:id dep))
@@ -61,11 +65,15 @@
                              {:definitions []}
                              (recur (vec (remove (comp bad :name) rs)) (inc tries))))
                          r)))]
+        (let [suspended (set (for [d (get procs (:id dep)) :when (= 2 (:suspension-state d))]
+                               (ids/definition-uuid (:id d))))
+              stale (filterv #(suspended (:definition-id %)) (:definitions result))]
+          (when (seq stale)
+            (authz/internal (definition/set-suspended! defsvc stale true {}))
+            (vswap! n-susp + (count stale))))
         (items/put! isvc ds :definition (:id dep)
                     {:status :done
                      :data {:definitions (mapv (fn [d] (str (:definition-id d))) (:definitions result))}})
         (vswap! n-dep inc)
-        (vswap! n-def + (count (:definitions result)))
-        (doseq [d (get procs (:id dep)) :when (= 2 (:suspension-state d))]
-          (note! :definition (:id d) "suspended in the source; imported active"))))
-    {:deployments @n-dep :definitions @n-def :skipped @skipped}))
+        (vswap! n-def + (count (:definitions result)))))
+    {:deployments @n-dep :definitions @n-def :suspended @n-susp :skipped @skipped}))

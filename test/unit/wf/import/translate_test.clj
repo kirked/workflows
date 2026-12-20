@@ -30,3 +30,23 @@
     (is (= :skip (first (tree/value {:type "serializable" :bytearray-id "b"} {"b" (byte-array 1)}))))
     (is (= :skip (first (tree/value {:type "file"} {}))))
     (is (= :skip (first (tree/value {:type "mystery"} {}))))))
+
+(deftest file-variables
+  (let [row {:type "file" :text "a.txt" :text2 "text/plain#UTF-8" :bytearray-id "b"}
+        owner (ids/uuid "run")
+        [st v f] (tree/value row {"b" (.getBytes "hello" "UTF-8")} {:owner owner})]
+    (is (= :ok st))
+    (is (= {:type :file :filename "a.txt" :mime "text/plain" :encoding "UTF-8" :size 5} (dissoc v :ref :sha256)))
+    (is (= (:ref v) (:file-id f)))
+    (is (= owner (:owner-id f)))
+    (is (= "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" (:sha256 v)))
+    (is (= "hello" (String. ^bytes (:content f) "UTF-8"))))
+  (testing "no mime type or encoding"
+    (let [[_ v f] (tree/value {:type "file" :text "x" :text2 "#" :bytearray-id "b"} {"b" (byte-array 1)} {})]
+      (is (not (contains? v :mime)))
+      (is (nil? (:mime f)))))
+  (testing "a file over the limit is skipped"
+    (let [[st reason] (tree/value {:type "file" :text "big" :bytearray-id "b"} {"b" (byte-array 11)}
+                                  {:max-bytes 10})]
+      (is (= :skip st))
+      (is (re-find #"over the limit of 10" reason)))))

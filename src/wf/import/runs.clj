@@ -10,6 +10,7 @@
             [wf.audit.chain :as chain]
             [wf.engine.evolve :as evolve]
             [wf.id :as id]
+            [wf.import.files :as files]
             [wf.import.ids :as ids]
             [wf.import.items :as items]
             [wf.import.source :as source]
@@ -27,9 +28,10 @@
            (java.util Arrays)))
 
 (defn service
-  "cfg: :ds :kind :load-model (fn [tx definition-id]) and optional :clock :ids."
+  "cfg: :ds :kind :load-model (fn [tx definition-id]) and optional :clock :ids :max-binary-bytes
+  (the limit of a file variable; larger ones are left out and reported)."
   [{:keys [kind] :as cfg}]
-  (merge {:clock #(Instant/now) :ids id/uuid7}
+  (merge {:clock #(Instant/now) :ids id/uuid7 :max-binary-bytes tree/default-max-bytes}
          cfg
          {:store (events/store kind)
           :identity (identity/service (select-keys cfg [:ds :kind :clock :ids]))}))
@@ -73,8 +75,9 @@
         (recur more e (conj out e))))))
 
 (defn- write-run!
-  [{:keys [store] :as svc} tx {:keys [run-id root-id period pairs locks]} ctx]
+  [{:keys [store] :as svc} tx {:keys [run-id root-id period pairs locks files]} ctx]
   (let [target {:run-id run-id :root-id root-id :period period}
+        _ (files/store! svc tx period files (:now ctx))
         stored (append! svc tx target [] pairs ctx)
         after (reduce evolve/evolve nil stored)]
     (proj/project! tx {:run-id run-id :root-id root-id :op-id (:op-id ctx) :period period
@@ -123,14 +126,15 @@
     {:rows rows :root-run root-run :plans plans :fingerprint (fingerprint rows)
      :period (row/month-start (or (:start-time (first (filter #(= root-source-id (:proc-inst-id %)) (:started rows)))) now))}))
 
-(defn- translate-all [plans {:keys [now]}]
+(defn- translate-all [plans {:keys [now max-binary-bytes]}]
   (mapv (fn [p]
           (if (:missing p)
             (assoc p :skipped [{:what :run :id (:proc-id p)
                                 :reason (str "definition " (:def-text p) " is not imported")}])
             (merge p (tree/translate (assoc (select-keys p [:model :run-id :definition-id :rows :parent
                                                             :business-key])
-                                            :proc-id (:proc-id p) :now now)))))
+                                            :proc-id (:proc-id p) :now now
+                                            :max-binary-bytes max-binary-bytes)))))
         plans))
 
 ;;; Import
@@ -156,7 +160,7 @@
     (items/ensure-partition! svc ds (:period pre))
     (jdbc/with-transaction [tx ds]
       (events/txid! (:store svc) tx)
-      (let [translated (translate-all (:plans pre) {:now now})]
+      (let [translated (translate-all (:plans pre) {:now now :max-binary-bytes (:max-binary-bytes svc)})]
         (if-let [bad (first (filter :missing translated))]
           (do (put-item! svc tx :run root-source-id :skipped
                          {:reason (first (map :reason (:skipped bad)))
@@ -167,7 +171,7 @@
                 root (:root-run pre)]
             (doseq [t translated]
               (write-run! svc tx {:run-id (:run-id t) :root-id root :period (:period pre)
-                                  :pairs (:events t) :locks (:locks t)}
+                                  :pairs (:events t) :locks (:locks t) :files (:files t)}
                           ctx))
             (put-item! svc tx :run root-source-id :done
                        {:fingerprint (:fingerprint pre) :data (item-data translated revision)})

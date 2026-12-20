@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impIncl" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <inclusiveGateway id="fork"/>
+    <serviceTask id="ia" camunda:type="external" camunda:topic="imp-ia"/>
+    <serviceTask id="ib" camunda:type="external" camunda:topic="imp-ib"/>
+    <serviceTask id="ic" camunda:type="external" camunda:topic="imp-ic"/>
+    <inclusiveGateway id="join"/>
+    <serviceTask id="iafter" camunda:type="external" camunda:topic="imp-iafter"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="fork"/>
+    <sequenceFlow id="fa" sourceRef="fork" targetRef="ia"><conditionExpression>${x &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="fb" sourceRef="fork" targetRef="ib"><conditionExpression>${x &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="fc" sourceRef="fork" targetRef="ic"><conditionExpression>${x &gt; 1}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="ja" sourceRef="ia" targetRef="join"/>
+    <sequenceFlow id="jb" sourceRef="ib" targetRef="join"/>
+    <sequenceFlow id="jc" sourceRef="ic" targetRef="join"/>
+    <sequenceFlow id="f6" sourceRef="join" targetRef="iafter"/>
+    <sequenceFlow id="f7" sourceRef="iafter" targetRef="e"/>
+  </process>
+</definitions>

@@ -32,8 +32,7 @@
             [wf.service.instance :as instance]
             [wf.service.job :as job]
             [wf.service.task :as task]
-            [wf.store.events :as events])
-  (:import (java.util UUID)))
+            [wf.store.events :as events]))
 
 (def resources
   "Path segment to query entity and id column. Later phases add theirs."
@@ -228,6 +227,8 @@
 
 ;;; Events
 
+;; ?stream=history gives the imported history of a run (D11.5): its own sequence numbers and hash
+;; chain, `at` the original time and `recorded-at` that of the import
 (defn- run-events [{:keys [ds command]} req]
   (let [u (uuid! req :run/not-found)
         st (:store command)
@@ -242,7 +243,11 @@
         limit (number "limit" build/default-limit)
         _ (when-not (<= 1 limit build/max-limit)
             (fmt/fail 400 :query/invalid (str "limit must be 1 to " build/max-limit)))
-        all (events/stream-events st ds period u)
+        stream (case (param req "stream")
+                 (nil "run") "run"
+                 "history" "history"
+                 (fmt/fail 400 :query/invalid "stream must be run or history"))
+        all (events/stream-events st ds period (if (= "history" stream) (id/history-stream-id u) u))
         deleted (into #{} (comp (filter #(= :history/deleted (:type %)))
                                 (mapcat #(get-in % [:data :seqs])))
                       all)
@@ -253,6 +258,7 @@
                                                     :op-id :subject-id :data])
                               (deleted (:seq e)) (dissoc :data)))
                           shown)}
+      (= "history" stream) (assoc :stream "history")
       (> (count page) limit) (assoc :next (str (:seq (peek shown)))))))
 
 ;;; Deployments and files
@@ -346,7 +352,7 @@
                    :instances (instance/service cfg)
                    :history (history/service history-cfg)
                    :cleanup (cleanup/service {:history (history/service history-cfg)
-                                             :ttl (:history-ttl deploy-svc)})
+                                              :ttl (:history-ttl deploy-svc)})
                    :correlate (correlate/service cfg)
                    :identity identity-svc
                    :jobs (select-keys cfg [:command])

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impCompEsp" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <subProcess id="sub">
+      <startEvent id="ss"/>
+      <serviceTask id="in" camunda:type="external" camunda:topic="imp-in"/>
+      <endEvent id="se"/>
+      <sequenceFlow id="g1" sourceRef="ss" targetRef="in"/>
+      <sequenceFlow id="g2" sourceRef="in" targetRef="se"/>
+      <subProcess id="esp" triggeredByEvent="true">
+        <startEvent id="es"><compensateEventDefinition/></startEvent>
+        <serviceTask id="h" camunda:type="external" camunda:topic="imp-h"/>
+        <endEvent id="ee"/>
+        <sequenceFlow id="h1" sourceRef="es" targetRef="h"/>
+        <sequenceFlow id="h2" sourceRef="h" targetRef="ee"/>
+      </subProcess>
+    </subProcess>
+    <serviceTask id="w" camunda:type="external" camunda:topic="imp-w"/>
+    <intermediateThrowEvent id="t"><compensateEventDefinition/></intermediateThrowEvent>
+    <serviceTask id="z" camunda:type="external" camunda:topic="imp-z"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="sub"/>
+    <sequenceFlow id="f2" sourceRef="sub" targetRef="w"/>
+    <sequenceFlow id="f3" sourceRef="w" targetRef="t"/>
+    <sequenceFlow id="f4" sourceRef="t" targetRef="z"/>
+    <sequenceFlow id="f5" sourceRef="z" targetRef="e"/>
+  </process>
+</definitions>

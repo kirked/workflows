@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="imp">
+  <process id="impMiComp" isExecutable="true" camunda:historyTimeToLive="1">
+    <startEvent id="s"/>
+    <serviceTask id="m" camunda:type="external" camunda:topic="imp-m">
+      <multiInstanceLoopCharacteristics isSequential="false"><loopCardinality>2</loopCardinality></multiInstanceLoopCharacteristics>
+    </serviceTask>
+    <boundaryEvent id="c-m" attachedToRef="m"><compensateEventDefinition/></boundaryEvent>
+    <serviceTask id="um" isForCompensation="true" camunda:type="external" camunda:topic="imp-um"/>
+    <serviceTask id="w" camunda:type="external" camunda:topic="imp-w"/>
+    <intermediateThrowEvent id="t"><compensateEventDefinition/></intermediateThrowEvent>
+    <serviceTask id="z" camunda:type="external" camunda:topic="imp-z"/>
+    <endEvent id="e"/>
+    <sequenceFlow id="f1" sourceRef="s" targetRef="m"/>
+    <sequenceFlow id="f2" sourceRef="m" targetRef="w"/>
+    <sequenceFlow id="f3" sourceRef="w" targetRef="t"/>
+    <sequenceFlow id="f4" sourceRef="t" targetRef="z"/>
+    <sequenceFlow id="f5" sourceRef="z" targetRef="e"/>
+    <association id="as-m" associationDirection="One" sourceRef="c-m" targetRef="um"/>
+  </process>
+</definitions>

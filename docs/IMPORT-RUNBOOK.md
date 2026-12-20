@@ -9,7 +9,7 @@ Exit codes: 0 done, 1 `--verify` found differences, 64 bad usage or a bad `--his
 1. **Preparation.**
    - Keep the Camunda database unchanged and backed up until sign-off. Rehearse on a clone first; repeat rehearsals until the reports are clean and the window is known.
    - Create the target database (`migrate-db`) and an admin (`create-admin <user-id>`).
-   - Run the preflight (`wf.import.preflight` over the model files; it changes nothing). Fix or accept every item: unsupported elements, scripts, unparseable expressions, tenants and unfinished batches (both refuse a `running` or `full` import), Java-serialized variables (reported and left out), missing bean and delegate names.
+   - Run the preflight (`wf.import.preflight` over the model files; it changes nothing). Fix or accept every item: unsupported elements, scripts, unparseable expressions, tenants and unfinished batches (both refuse a `running` or `full` import), Java-serialized variables and files over `:variables :max-binary-bytes` (reported and left out), missing bean and delegate names. Runs whose compensation is already running (handlers started, thrower still waiting) stay skipped: let them finish in Camunda, or acknowledge them. Completed compensable activities and waiting inclusive joins are imported.
    - Fill the handler registry for every bean method and delegate the preflight lists.
 2. **Abort at any point before activation.** Nothing in Camunda changed except what you did by hand (suspended definitions): restart Camunda, undo those steps, and drop or recreate the target database. After activation there is no reverse import (DESIGN 11.8).
 
@@ -18,7 +18,7 @@ Exit codes: 0 done, 1 `--verify` found differences, 64 bad usage or a bad `--his
 Deployments, identity, authorizations and filters only; Camunda keeps running its instances and both engines coexist.
 
 1. Preparation (above).
-2. **Import:** `--scope definitions`. Check the report for definitions marked non-startable.
+2. **Import:** `--scope definitions`. Check the report for definitions marked non-startable. Definitions suspended in Camunda arrive suspended.
 3. **Verify:** `--verify`; counts per definition on both sides must match.
 4. **Switch new starts:** suspend the definitions in Camunda without their runs, then reactivate each job definition except start timers, and keep call-activity targets active (DESIGN 11.8). Point starters and workers (both engines) at the new base URL for those definitions.
 5. **Sign-off:** a new instance of each definition completes here; nothing starts in Camunda. Abort: reactivate definitions in Camunda and point clients back.

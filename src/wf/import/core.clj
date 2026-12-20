@@ -2,7 +2,7 @@
   "Import from Camunda 7 (DESIGN 11): orchestration of the steps and the reports.
 
   A config map `cfg` holds :ds :kind (the target), :source (wf.import.source handle) and optional
-  :clock :ids. `import-scope!` does scopes :definitions, :running and :full in one go; the steps can also
+  :clock :ids :max-binary-bytes (limit of a file variable, default 10 MiB). `import-scope!` does scopes :definitions, :running and :full in one go; the steps can also
   be called singly: `warm!`, `delta!`, `activate!`, `verify`, `dry-run`. Everything is recorded in
   wf.import_items, so each call resumes where the last stopped."
   (:require [clojure.string :as str]
@@ -19,16 +19,21 @@
             [wf.import.runs :as runs]
             [wf.import.source :as source]
             [wf.import.tree :as tree]
+            [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
             [wf.service.identity :as svc-identity])
   (:import (java.time Instant)))
 
 (defn services
   "The services the steps need, from the target ds and kind."
-  [{:keys [ds kind clock ids]}]
-  (let [base (cond-> {:ds ds :kind kind} clock (assoc :clock clock) ids (assoc :ids ids))]
+  [{:keys [ds kind clock ids max-binary-bytes]}]
+  (let [base (cond-> {:ds ds :kind kind}
+               clock (assoc :clock clock)
+               ids (assoc :ids ids)
+               max-binary-bytes (assoc :max-binary-bytes max-binary-bytes))]
     {:items (runs/service (assoc base :load-model (deploy/model-loader kind)))
      :deploy (deploy/service base)
+     :definition (definition/service base)
      :identity (svc-identity/service base)}))
 
 ;;; Progress
@@ -65,7 +70,7 @@
   [{:keys [source] :as cfg}]
   (let [sv (services cfg)
         i (identity/import! (:identity sv) source)
-        d (definitions/import! (:items sv) (:deploy sv) source)]
+        d (definitions/import! (:items sv) (:deploy sv) (:definition sv) source)]
     {:identity (dissoc i :skipped) :definitions (dissoc d :skipped)
      :skipped (into (vec (:skipped i)) (:skipped d))}))
 

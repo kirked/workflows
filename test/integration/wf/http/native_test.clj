@@ -310,6 +310,12 @@
            (is (= (range 1 (inc (count items))) (map :seq items)))
            (is (= (map :seq items) (map #(get % "seq") (concat (get a "items") (get b "items")))))
            (is (nil? (get b "next")))))
+       (testing "events of the history stream"
+         (let [h (ok (api env :get (str "/runs/" run "/events?stream=history")))]
+           (is (= "history" (get h "stream")))
+           (is (empty? (get h "items")) "a native run has no imported history")
+           (is (nil? (get (ok (api env :get (str "/runs/" run "/events?stream=run"))) "stream")))
+           (is (= 400 (first (api env :get (str "/runs/" run "/events?stream=other")))))))
        (testing "cursor paging"
          (let [a (ok (api env :get "/definitions?limit=1"))
                b (ok (api env :get (str "/definitions?limit=1&after=" (get a "next"))))]

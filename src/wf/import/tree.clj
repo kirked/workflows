@@ -8,6 +8,7 @@
   returned in :skipped, never dropped silently."
   (:require [charred.api :as json]
             [clojure.string :as str]
+            [wf.audit.chain :as chain]
             [wf.import.ids :as ids]
             [wf.schema.event :as ev])
   (:import (java.time Instant)))
@@ -20,9 +21,30 @@
 
 ;;; Variables
 
+(def default-max-bytes (* 10 1024 1024))
+
+(defn- file-value
+  "[:ok value file] for a file variable: the value refers to the file, which the caller stores
+  (wf.import.files) under `owner`, the stream that holds the event. Camunda keeps the name in TEXT_
+  and `mime#encoding` in TEXT2_."
+  [{:keys [text text2 bytearray-id]} ^bytes bytes {:keys [owner max-bytes] :or {max-bytes default-max-bytes}}]
+  (if (> (alength bytes) (long max-bytes))
+    [:skip (str "file of " (alength bytes) " bytes is over the limit of " max-bytes)]
+    (let [[mime enc] (str/split (str text2) #"#" 2)
+          digest (chain/sha256 bytes)
+          file-id (ids/derived "file" owner bytearray-id)
+          filename (if (str/blank? text) "file" text)]
+      [:ok (cond-> {:type :file :filename filename :ref file-id :size (alength bytes)
+                    :sha256 (.formatHex (java.util.HexFormat/of) digest)}
+             (not (str/blank? mime)) (assoc :mime mime)
+             (not (str/blank? enc)) (assoc :encoding enc))
+       {:file-id file-id :owner-id owner :filename filename
+        :mime (when-not (str/blank? mime) mime) :content bytes :digest digest}])))
+
 (defn value
-  "[:ok wf-value] or [:skip reason] for a variable row; blobs maps bytearray id to bytes."
-  [{:keys [type text text2 long double bytearray-id] :as _row} blobs]
+  "[:ok wf-value] or [:skip reason] for a variable row; blobs maps bytearray id to bytes. A file
+  variable gives [:ok value file] with `opts` :owner (stream id) and :max-bytes."
+  [{:keys [type text text2 long double bytearray-id] :as row} blobs & [opts]]
   (let [bytes (get blobs bytearray-id)]
     (case type
       "string" [:ok {:type :string :value (or text "")}]
@@ -51,7 +73,7 @@
                             (assoc :value (try (json/read-json raw :key-fn keyword)
                                                (catch Exception _ nil))))])))
       "serializable" [:skip "java-serialized object"]
-      "file" [:skip "file variable"]
+      "file" (if bytes (file-value row bytes opts) [:skip "no content"])
       [:skip (str "variable type " type)])))
 
 ;;; Model helpers
@@ -87,15 +109,18 @@
 
 (defn translate
   "in: :model (expanded wf model) :run-id :definition-id :proc-id (source id) :rows (tree rows of
-  this instance) :parent {:run-id :step-id} :business-key :now.
-  Returns {:events [{:at :event}] :locks [{:job-id :owner :until}] :skipped [..] :tokens n}."
-  [{:keys [model run-id definition-id proc-id rows parent business-key now]}]
+  this instance) :parent {:run-id :step-id} :business-key :now :max-binary-bytes.
+  Returns {:events [{:at :event}] :locks [{:job-id :owner :until}] :files [..] :skipped [..]
+  :tokens n}; :files are those of file variables, to store with the run (wf.import.files)."
+  [{:keys [model run-id definition-id proc-id rows parent business-key now max-binary-bytes]
+    :or {max-binary-bytes default-max-bytes}}]
   (let [{:keys [executions activities variables blobs tasks links jobs external-tasks
                 subscriptions incidents started]} rows
         execs (by :id executions)
         proc-exec (execs proc-id)
         started-at (or (:start-time (first started)) now)
         skipped (volatile! [])
+        files (volatile! [])
         note! (fn [what id reason] (vswap! skipped conj (skip what id reason)))
         step-of (fn [& parts] (apply ids/derived "step" run-id parts))
         ai-by-id (by :id activities)
@@ -104,8 +129,7 @@
         ai-token (fn [ai]
                    {:key (:id ai) :step-id (step-of (:id ai)) :process-step (:act-id ai)
                     :at (:start-time ai) :ai ai :exec (:execution-id ai)})
-        join-ais (filter #(= "parallelGateway" (:act-type %)) activities)
-        incl-ais (filter #(= "inclusiveGateway" (:act-type %)) activities)
+        join-ais (filter #(#{"parallelGateway" "inclusiveGateway"} (:act-type %)) activities)
         plain-ais (remove #(#{"parallelGateway" "inclusiveGateway"} (:act-type %)) activities)
         tokens-by-ai (into {} (map (fn [ai] [(:id ai) (ai-token ai)])) plain-ais)
         scope-of-ai (fn [ai]
@@ -179,15 +203,28 @@
                                          :kind (keyword (:event-type s))}
                                   (:event-name s) (assoc :name (:event-name s)))
                                 (t-max (:at t) started-at))))
-        el-type (fn [pstep] (:type (element model pstep)))]
+        el-type (fn [pstep] (:type (element model pstep)))
+        ;; a completed scope that can still be compensated: its event scope execution holds its
+        ;; variables and its handlers; wf calls it a holder, named by a step id of its own
+        event-scopes (into {} (comp (filter :is-event-scope) (map (juxt :id identity))) executions)
+        holder-of (fn [exec-id] (step-of "event-scope" exec-id))
+        held (volatile! #{})
+        subscribed-scope (fn [exec-id]
+                           (if (event-scopes exec-id) (holder-of exec-id) (scope-of-exec exec-id)))]
     ;; 1. activity tokens, outermost first
     (let [depth (fn depth [ai] (if (or (nil? (:parent-act-inst-id ai)) (= proc-id (:parent-act-inst-id ai)))
                                  0 (inc (depth (ai-by-id (:parent-act-inst-id ai))))))
           ordered (sort-by (juxt depth :start-time :id) plain-ais)]
       (doseq [ai ordered]
         (let [t (assoc (tokens-by-ai (:id ai)) :scope (scope-of-ai ai))]
-          (if-not (element model (:process-step t))
+          (cond
+            (not (element model (:process-step t)))
             (note! :step (:id ai) (str "element " (:act-id ai) " is not in the deployed model"))
+
+            (:compensation? (element model (:process-step t)))
+            (note! :compensation (:id ai) "compensation handler already running")
+
+            :else
             (do
               (add-token! t)
               (let [ex (:execution-id ai)
@@ -332,7 +369,8 @@
                 (add-token! t)
                 (if (:handler-type a) (timer-wait! t a) (sub-wait! t a)))
               (note! :event-subprocess (:id a) "event subprocess start has no scope or element")))))
-      ;; 4. parallel joins: one token, one arrival per waiting activity instance
+      ;; 4. parallel and inclusive joins: one token, one arrival per waiting activity instance;
+      ;; an inclusive join fires when its next arrival (or a token leaving) settles the run
       (doseq [[g ais] (group-by :act-id join-ais)]
         (let [e (element model g)
               others (reduce into #{} (map (fn [t] #{(:process-step t)}) @tokens))
@@ -340,7 +378,7 @@
               incoming (:in e)
               arrived-flows (vec (remove #(contains? open-elsewhere (get-in model [:flows % :from])) incoming))
               n (count ais)
-              flows (vec (take n (if (= n (count arrived-flows)) arrived-flows incoming)))
+              flows (vec (take n (distinct (concat arrived-flows incoming))))
               j {:step-id (step-of "join" g) :process-step g
                  :scope (scope-of-ai (first ais)) :at (apply min-key #(.toEpochMilli ^Instant %) (map :start-time ais))}]
           (if (< (count incoming) n)
@@ -348,9 +386,35 @@
             (do (add-token! j)
                 (doseq [[i f] (map-indexed vector flows)]
                   (emit! (ev! :flow/taken {:flow-id f :from-step (step-of "arrival" g i) :to-step (:step-id j)}
-                              (:start-time (nth ais i)))))))))
-      (doseq [ai incl-ais]
-        (note! :wait (:id ai) "waiting inclusive gateway join")))
+                              (:start-time (nth ais i))))))))))
+    ;; 4b. compensation subscriptions, oldest first as the engine keeps them. Camunda names the
+    ;; handler: a scope's own subscription (kept with its event scope) has the scope element and
+    ;; the event scope execution as configuration.
+    (doseq [s (sort-by (juxt :created :id) (filter #(= "compensate" (:event-type %)) subscriptions))]
+      (let [scope (subscribed-scope (:execution-id s))
+            holder-exec (:configuration s)
+            b (when-not holder-exec
+                (first (filter #(and (= :boundary-event (:type %)) (= (:activity-id s) (:handler %))
+                                     (= :compensation (get-in % [:event :kind])))
+                               (sort-by :loc (vals (:elements model))))))
+            named (element model (:activity-id s))
+            esp? (= :event-sub-process (:type named))
+            activity (cond esp? (:scope named) holder-exec (:activity-id s) :else (:attached-to b))
+            handler (when-not holder-exec (:handler b))
+            pstep (cond holder-exec (:activity-id s)
+                        :else (or (:mi-body (element model handler)) handler))]
+        (cond
+          (nil? scope) (note! :compensation (:id s) "compensation subscription of a scope that no longer exists")
+          (not (element model activity)) (note! :compensation (:id s) (str "no compensable activity for handler " (:activity-id s)))
+          (and holder-exec (not (event-scopes holder-exec))) (note! :compensation (:id s) "compensated scope has no event scope")
+          :else
+          (do (claim! s)
+              (when holder-exec (vswap! held conj holder-exec))
+              (emit! (ev! :compensation/subscribed
+                          (cond-> {:subscription-id (ids/uuid (:id s)) :scope-id scope
+                                   :activity activity :process-step pstep}
+                            holder-exec (assoc :holder (holder-of holder-exec)))
+                          (t-max (:created s) started-at)))))))
     ;; 5. variables, one event each, in a stable order
     (let [token-of-ai (fn [ai-id] (:step-id (tokens-by-ai ai-id)))
           open-ais-on (fn [exec-id] (filter #(= exec-id (:execution-id %)) plain-ais))
@@ -361,6 +425,7 @@
                 (and task-id (some #(= task-id (:task-id %)) activities))
                 (token-of-ai (:id (first (filter #(= task-id (:task-id %)) activities))))
                 (nil? x) nil
+                (@held var-scope) (holder-of var-scope)
                 (= var-scope proc-id) run-id
                 :else
                 (let [ais (open-ais-on var-scope)
@@ -375,17 +440,19 @@
           vars (sort-by (juxt :var-scope :name) variables)]
       (doseq [vr vars]
         (let [scope (scope-of-var vr)
-              [st v] (value vr blobs)
+              [st v file] (value vr blobs {:owner run-id :max-bytes max-binary-bytes})
               task-local (:task-id vr)]
           (cond
             (nil? scope) (note! :variable (str (:name vr) "@" (:var-scope vr))
                                 "local variable of a scope that no longer exists")
             (= :skip st) (note! :variable (:name vr) v)
             :else
-            (emit! (ev! :variable/set
-                        (cond-> {:name (:name vr) :scope scope :value v}
-                          task-local (assoc :task-id (ids/uuid task-local)))
-                        (or (some (fn [t] (when (= scope (:step-id t)) (:at t))) @tokens) started-at))))))
+            (do
+              (when file (vswap! files conj file))
+              (emit! (ev! :variable/set
+                          (cond-> {:name (:name vr) :scope scope :value v}
+                            task-local (assoc :task-id (ids/uuid task-local)))
+                          (or (some (fn [t] (when (= scope (:step-id t)) (:at t))) @tokens) started-at)))))))
       ;; 6. incidents
       (doseq [i incidents]
         (let [jid (when (#{"failedJob" "failedExternalTask"} (:incident-type i)) (:configuration i))
@@ -416,8 +483,8 @@
       (note! :external-task (:id x) "external task not translated"))
     (doseq [t tasks :when (not (@used (:id t)))]
       (note! :task (:id t) "task not translated"))
-    (doseq [e executions :when (:is-event-scope e)]
-      (note! :compensation (:id e) "compensation event scope"))
+    (doseq [e executions :when (and (:is-event-scope e) (not (@held (:id e))))]
+      (note! :compensation (:id e) "compensation event scope without a translated subscription"))
     (let [events @events
           suspended? (= 2 (:suspension-state proc-exec))
           head (ev! :run/started
@@ -429,5 +496,6 @@
       {:events (-> [head marker] (into events)
                    (cond-> suspended? (conj (ev! :run/suspension-set {:suspended true} started-at))))
        :locks @locks
+       :files @files
        :skipped @skipped
        :tokens (count @tokens)})))
