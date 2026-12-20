@@ -642,7 +642,8 @@
          (is (= 400 (:status (get! "/api/status/seals" "verify=true&stream=nope"))))
          (let [r (get! "/api/status/metrics" nil)]
            (is (= 200 (:status r)))
-           (is (str/includes? (:body r) "wf_seal_last_id 3")))
+           (is (str/includes? (:body r) "wf_seal_last_id 3"))
+           (is (re-find #"(?m)^wf_eval_stuck \d+$" (:body r))))
          (testing "disabled"
            (let [r ((routes/handler {}) {:request-method :get :uri "/api/status/seals"
                                          :headers {"accept" "application/json"} :scheme :http

@@ -66,6 +66,7 @@
 
 (defn- command-service [{:keys [kind probe]} ds]
   (cmd/service {:ds ds :kind kind
+                :connectors (@(requiring-resolve 'wf.connectors/connectors) {:http {:block-private? false}})
                 :load-model (deploy/model-loader kind)
                 :project! @(requiring-resolve 'wf.projection/project!)
                 :beans {"probe" {"hit" true}}

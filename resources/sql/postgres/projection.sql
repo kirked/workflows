@@ -1,5 +1,5 @@
 -- :name set-run-state :! :n
-UPDATE wf.runs SET state = CAST(:state AS jsonb) WHERE run_id = :run-id
+UPDATE wf.runs SET state = CAST(:state AS jsonb) WHERE run_id = :run-id AND period = :period
 
 -- :name set-job-payload :! :n
 UPDATE wf.jobs SET payload = CAST(:payload AS jsonb) WHERE job_id = :job-id
@@ -23,3 +23,7 @@ INSERT INTO wf.batches (batch_id, period, type, suspended, total_jobs, created_j
 VALUES (:batch-id, :period, :type, false, :total-jobs, 0, :jobs-per-seed, :items-per-job,
         CAST(:config AS jsonb),
         :started-by, :started-at)
+
+-- :name count-job-listeners :? :1
+SELECT COUNT(*) AS n FROM pg_stat_activity
+WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'LISTEN wf_jobs%'

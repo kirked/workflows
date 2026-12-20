@@ -5,7 +5,14 @@
             [wf.bpmn.parse :as p]
             [wf.bpmn.validate :as validate]
             [wf.connectors :as c]
-            [wf.engine.driver :as d]))
+            [wf.engine.driver :as d]
+            [wf.http.outbound :as outbound])
+  (:import (java.net InetAddress ServerSocket)))
+
+(defn- open
+  "Connectors for the local test servers: loopback is blocked by default."
+  ([] (open nil))
+  ([opts] (c/connectors {:http (merge {:block-private? false} opts)})))
 
 (defn- request
   ([conn url] (request conn url nil))
@@ -18,7 +25,7 @@
 
 (deftest request-and-response
   (with-server [s (fn [_] {:status 201 :headers {"X-Id" "7"} :body "made"})]
-    (let [r (request (c/connectors nil) (str (:url s) "/a?q=1")
+    (let [r (request (open) (str (:url s) "/a?q=1")
                      {"method" "post" "headers" {"X-In" "v"} "payload" "<x/>"})]
       (is (= [201 "made" "7"] [(:statusCode r) (:response r) (get-in r [:headers "x-id"])]))
       (is (= {:method "POST" :path "/a?q=1" :body "<x/>"}
@@ -26,7 +33,7 @@
       (is (= "v" (get-in (first @(:requests s)) [:headers "x-in"]))))))
 
 (deftest invalid-input
-  (let [conn (c/connectors nil)]
+  (let [conn (open)]
     (is (thrown-with-msg? Exception #"url is required" (request conn nil)))
     (is (thrown-with-msg? Exception #"method is required" (request conn "http://x" {"method" nil})))
     (is (thrown-with-msg? Exception #"absolute http" (request conn "file:///etc/passwd")))
@@ -36,7 +43,7 @@
 (deftest allowed-hosts
   (with-server [s (fn [_] {:body "ok"})]
     (let [port (re-find #"\d+$" (:url s))
-          allow (fn [entries] (c/connectors {:http {:allowed-hosts entries}}))]
+          allow (fn [entries] (open {:allowed-hosts entries}))]
       (is (= "ok" (:response (request (allow ["127.0.0.1"]) (:url s)))))
       (is (= "ok" (:response (request (allow [(str "127.0.0.1:" port)]) (:url s)))))
       (doseq [entries [[] ["example.com"] ["127.0.0.1:1"] ["*.0.0.1.example"]]]
@@ -57,7 +64,7 @@
                         "/out" {:status 302 :headers {"Location" (str (:url other) "/")}}
                         "/go" {:status 302 :headers {"Location" "/end"}}
                         {:body "end"}))]
-      (let [conn (c/connectors nil)
+      (let [conn (open)
             url (:url s)]
         (is (= "end" (:response (request conn (str url "/go")))))
         (is (= 302 (:statusCode (request conn (str url "/go") {"method" "POST"}))))
@@ -71,7 +78,7 @@
         (testing "each hop is checked against the allowlist"
           (reset! (:requests other) [])
           (let [port (re-find #"\d+$" url)
-                limited (c/connectors {:http {:allowed-hosts [(str "127.0.0.1:" port)]}})]
+                limited (open {:allowed-hosts [(str "127.0.0.1:" port)]})]
             (is (thrown-with-msg? Exception #"not in the allowed hosts"
                                   (request limited (str url "/out"))))
             (is (empty? @(:requests other)))))))))
@@ -86,16 +93,16 @@
       (try
         (testing "timeout"
           (is (thrown-with-msg? Exception #"timed out"
-                                (request (c/connectors {:http {:timeout-ms 100}}) (str (:url s) "/slow")))))
+                                (request (open {:timeout-ms 100}) (str (:url s) "/slow")))))
         (testing "5xx results open the circuit, per host"
-          (let [conn (c/connectors {:http {:failure-threshold 2}})]
+          (let [conn (open {:failure-threshold 2})]
             (dotimes [_ 2] (is (= 500 (:statusCode (request conn (str (:url s) "/bad"))))))
             (is (thrown-with-msg? Exception #"circuit breaker open" (request conn (:url s))))
             (with-server [t (fn [_] {})]
               (is (= 200 (:statusCode (request conn (:url t))))))))
         (testing "requests over the limit wait for a slot"
           (reset! (:requests s) [])
-          (let [conn (c/connectors {:http {:max-concurrent 1}})
+          (let [conn (open {:max-concurrent 1})
                 held (future (request conn (str (:url s) "/slow")))
                 _ (Thread/sleep 100)
                 queued (future (request conn (:url s)))]
@@ -129,7 +136,7 @@
 
 (deftest connector-task-in-the-engine
   (with-server [s (fn [_] {:status 200 :body "stored"})]
-    (let [conn (c/connectors nil)
+    (let [conn (open)
           drv (start-model (first (p/parse (bpmn (task "http-connector"))))
                            {:base (:url s) :n 3}
                            {:connector #(c/call conn %)})]
@@ -146,3 +153,144 @@
                       ["" #"no connectorId"]]]
       (is (= [:unsupported/connector] (map :code (errors id))))
       (is (re-find msg (:message (first (errors id))))))))
+
+(deftest response-size-limit
+  (with-server [s (fn [{:keys [path]}]
+                    {:body (apply str (repeat (if (= "/big" path) 2000 100) "é"))
+                     :headers {"Content-Type" "text/plain; charset=utf-8"}})]
+    (let [conn (open {:max-response-bytes 1000})]
+      (is (= (apply str (repeat 100 "é")) (:response (request conn (str (:url s) "/small")))))
+      (is (thrown-with-msg? Exception #"exceeds 1000 bytes" (request conn (str (:url s) "/big")))))))
+
+;;; SSRF (SECURITY-REVIEW 6)
+
+(defn- addrs [& ips]
+  (mapv #(InetAddress/getByName ^String %) ips))
+
+(deftest blocked-ranges
+  (doseq [ip ["127.0.0.1" "10.1.2.3" "172.16.0.1" "172.31.255.255" "192.168.1.1" "169.254.169.254"
+              "100.64.0.1" "100.100.100.200" "0.0.0.0" "224.0.0.1" "255.255.255.255" "::1" "::"
+              "fe80::1" "fc00::1" "fd00:ec2::254" "::ffff:127.0.0.1" "64:ff9b::7f00:1"
+              "2002:7f00:1::1" "2002:a9fe:a9fe::1"]]
+    (is (outbound/blocked? (InetAddress/getByName ip)) ip))
+  (doseq [ip ["8.8.8.8" "172.32.0.1" "172.15.255.255" "100.63.255.255" "1.1.1.1"
+              "2606:4700:4700::1111" "64:ff9b::808:808"]]
+    (is (not (outbound/blocked? (InetAddress/getByName ip))) ip)))
+
+(deftest private-addresses-are-blocked-by-default
+  (with-server [s (fn [_] {:body "ok"})]
+    (let [conn (c/connectors nil)]
+      (doseq [url [(:url s) "http://169.254.169.254/latest/meta-data/" "http://[::1]:1/"
+                   "http://localhost:1/" "http://0.0.0.0:1/" "http://10.0.0.1/"]]
+        (is (thrown-with-msg? Exception #"private or reserved" (request conn url)) url))
+      (is (empty? @(:requests s))))
+    (testing "allow-private takes addresses, ranges and names"
+      (doseq [entry ["127.0.0.1" "127.0.0.0/8" "127.0.0.1/32"]]
+        (is (= "ok" (:response (request (c/connectors {:http {:allow-private [entry]}}) (:url s)))) entry))
+      (is (thrown-with-msg? Exception #"private or reserved"
+                            (request (c/connectors {:http {:allow-private ["10.0.0.0/8"]}}) (:url s)))))))
+
+(deftest resolves-once-and-connects-to-the-checked-address
+  (with-server [s (fn [_] {:body "ok"})]
+    (let [port (re-find #"\d+$" (:url s))
+          calls (atom [])
+          resolver (fn [host] (swap! calls conj host) (addrs "127.0.0.1"))
+          conn (open {:block-private? true :allow-private ["pinned.test"] :resolver resolver})]
+      (testing "the name is looked up once and kept for Host"
+        (is (= "ok" (:response (request conn (str "http://pinned.test:" port "/x")))))
+        (is (= ["pinned.test"] @calls))
+        (is (= (str "pinned.test:" port) (get-in (first @(:requests s)) [:headers "host"]))))
+      (testing "another name is not exempt"
+        (is (thrown-with-msg? Exception #"private or reserved" (request conn (str "http://other.test:" port "/")))))
+      (testing "one blocked address among the answers refuses the name"
+        (let [mixed (open {:block-private? true :resolver (fn [_] (addrs "8.8.8.8" "127.0.0.1"))})]
+          (is (thrown-with-msg? Exception #"private or reserved" (request mixed (str "http://mixed.test:" port "/")))))))))
+
+(deftest each-redirect-hop-is-resolved-and-checked
+  (let [self (promise)]
+    (with-server [s (fn [{:keys [path]}]
+                      (case path
+                        "/in" {:status 302 :headers {"Location" "/end"}}
+                        "/out" {:status 302 :headers {"Location" (str @self "/end")}}
+                        "/loop" {:status 302 :headers {"Location" "/loop"}}
+                        {:body "end"}))]
+      (deliver self (:url s))
+      (let [port (re-find #"\d+$" (:url s))
+            base (str "http://pinned.test:" port)
+            conn (open {:block-private? true :allow-private ["pinned.test"]
+                        :resolver (fn [_] (addrs "127.0.0.1"))})]
+        (is (= "end" (:response (request conn (str base "/in")))))
+        (reset! (:requests s) [])
+        (testing "a redirect to an address that is not exempt is refused"
+          (is (thrown-with-msg? Exception #"private or reserved" (request conn (str base "/out"))))
+          (is (= ["/out"] (map :path @(:requests s)))))
+        (testing "redirects are capped"
+          (reset! (:requests s) [])
+          (is (thrown-with-msg? Exception #"too many redirects"
+                                (request (open {:max-redirects 2}) (str (:url s) "/loop"))))
+          (is (= 3 (count @(:requests s)))))))))
+
+(defn- raw-serve
+  "Answers each connection with (respond out) after its request head."
+  [respond]
+  (let [ss (ServerSocket. 0 0 (InetAddress/getByName "127.0.0.1"))
+        t (Thread. ^Runnable
+           (fn []
+             (try (loop []
+                    (let [sock (.accept ss)]
+                      (future
+                        (with-open [sock sock]
+                          (let [in (.getInputStream sock)]
+                            (loop [tail ""]
+                              (when-not (.endsWith tail "\r\n\r\n")
+                                (let [b (.read in)]
+                                  (when-not (neg? b) (recur (let [t (str tail (char b))] (subs t (max 0 (- (count t) 4)))))))))
+                            (try (respond (.getOutputStream sock)) (catch Exception _ nil)))))
+                      (recur)))
+                  (catch Exception _ nil))))]
+    (.setDaemon t true)
+    (.start t)
+    {:url (str "http://127.0.0.1:" (.getLocalPort ss)) :stop #(.close ss)}))
+
+(defn- write! [out s]
+  (.write out (.getBytes ^String s "ISO-8859-1"))
+  (.flush out))
+
+(deftest wire-format
+  (let [serve (fn [respond] (raw-serve respond))
+        get* (fn [s opts] (request (open opts) (:url s)))]
+    (testing "chunked, with extensions and trailers"
+      (let [s (serve #(write! % (str "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                     "5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\nX-T: 1\r\n\r\n")))]
+        (try (is (= "hello world" (:response (get* s nil))))
+             (finally ((:stop s))))))
+    (testing "body to the end of the stream"
+      (let [s (serve #(write! % "HTTP/1.1 200 OK\r\nX-A: 1\r\nX-A: 2\r\n\r\nrest"))]
+        (try (let [r (get* s nil)]
+               (is (= ["rest" "1, 2"] [(:response r) (get-in r [:headers "x-a"])])))
+             (finally ((:stop s))))))
+    (testing "truncated, oversized and malformed responses fail"
+      (doseq [[wire msg opts] [["HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc" #"truncated" nil]
+                               ["HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n" #"exceeds 100 bytes" {:max-response-bytes 100}]
+                               ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n64\r\n"
+                                #"exceeds 50 bytes" {:max-response-bytes 50}]
+                               ["garbage\r\n\r\n" #"malformed" nil]
+                               ["HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n" #"content-length" nil]]]
+        (let [s (serve #(write! % wire))]
+          (try (is (thrown-with-msg? Exception msg (get* s opts)) wire)
+               (finally ((:stop s)))))))
+    (testing "the deadline covers the whole exchange, not each read"
+      (let [s (serve (fn [out]
+                       (write! out "HTTP/1.1 200 OK\r\n\r\n")
+                       (dotimes [_ 100] (write! out "a") (Thread/sleep 50))))
+            t0 (System/currentTimeMillis)]
+        (try (is (thrown-with-msg? Exception #"timed out" (get* s {:timeout-ms 400})))
+             (is (< (- (System/currentTimeMillis) t0) 3000))
+             (finally ((:stop s))))))
+    (testing "header values cannot inject lines"
+      (with-server [s (fn [_] {:body "ok"})]
+        (is (thrown-with-msg? Exception #"invalid header"
+                              (request (open) (:url s) {"headers" {"X-A" "v\r\nInjected: 1"}})))
+        (is (thrown-with-msg? Exception #"invalid header"
+                              (request (open) (:url s) {"headers" {"X A" "v"}})))
+        (is (empty? @(:requests s)))))))

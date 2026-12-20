@@ -14,6 +14,7 @@
             [ring.middleware.multipart-params.byte-array :as byte-array-store]
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]
+            [wf.http.download :as download]
             [wf.http.errors :as errors]
             [wf.http.system :as system]
             [wf.id :as id]
@@ -21,9 +22,7 @@
             [wf.query.coerce :as coerce]
             [wf.query.error :as qerr]
             [wf.service.deploy :as deploy])
-  (:import (java.io ByteArrayInputStream)
-           (java.net URLEncoder)
-           (java.time Instant OffsetDateTime)
+  (:import (java.time Instant OffsetDateTime)
            (java.time.format DateTimeFormatter DateTimeParseException)))
 
 ;;; Errors
@@ -255,13 +254,8 @@
         (nil? r) (not-found (str "Deployment resource with resource id '" rid "' for deployment id '"
                                  id "' does not exist."))
         data? (let [n (:name r)]
-                {:status 200
-                 :headers {"Cache-Control" "no-cache"
-                           "Content-Type" (media-type n)
-                           "Content-Disposition"
-                           (str "attachment; filename=\"" n "\"; filename*=UTF-8''"
-                                (str/replace (URLEncoder/encode ^String n "UTF-8") "+" "%20"))}
-                 :body (ByteArrayInputStream. ^bytes (:content r))})
+                (-> (download/response {:mime (media-type n) :filename n} (:content r))
+                    (assoc-in [:headers "Cache-Control"] "no-cache")))
         :else {:status 200 :headers {"Cache-Control" "no-cache"} :body (resource-dto dep r)}))))
 
 ;;; Redeploy

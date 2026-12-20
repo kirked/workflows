@@ -1,31 +1,30 @@
 (ns wf.connectors
   "http-connector (DESIGN 5.6). Inputs url, method, headers, payload; result statusCode, response,
   headers. Any status is a result: only a request that gets no response throws. Retries are the job
-  executor's. A circuit breaker and a concurrency limit are kept per host:port."
+  executor's. A circuit breaker and a concurrency limit are kept per host:port. Each hop resolves
+  its host once and refuses private addresses unless allowed (wf.http.outbound)."
   (:require [clojure.string :as str]
             [diehard.bulkhead :as bulkhead]
             [diehard.circuit-breaker :as breaker]
             [diehard.core :as dh]
-            [hato.client :as http])
+            [wf.http.outbound :as outbound])
   (:import (dev.failsafe CircuitBreakerOpenException TimeoutExceededException)
            (java.net URI URL)))
 
 (def ^:private defaults
-  {:timeout-ms 20000 :max-concurrent 10 :failure-threshold 5 :delay-ms 30000})
-
-(def ^:private max-redirects 5)
+  {:timeout-ms 20000 :max-concurrent 10 :failure-threshold 5 :delay-ms 30000
+   :max-response-bytes 10485760 :block-private? true :allow-private [] :max-redirects 5})
 
 (defn connectors
   "Instance from the :connectors config. :http opts: :allowed-hosts (nil allows any; entries are
-  host, host:port or *.domain), :timeout-ms (per request), :max-concurrent, :failure-threshold,
-  :delay-ms (open circuit)."
+  host, host:port or *.domain), :block-private? (refuse hosts that resolve to loopback, private,
+  link-local, metadata or other reserved addresses; default true), :allow-private (host names,
+  *.domain, IPs or CIDRs exempt from that), :max-redirects, :timeout-ms (per request),
+  :max-concurrent, :failure-threshold, :delay-ms (open circuit), :max-response-bytes (a larger
+  response fails). :resolver (host to addresses) replaces DNS, for tests."
   [{opts :http}]
-  (let [opts (merge defaults opts)]
-    {:http opts
-     :client (delay (http/build-http-client {:redirect-policy :never
-                                             :version :http-1.1
-                                             :connect-timeout (:timeout-ms opts)}))
-     :hosts (atom {})}))
+  {:http (merge defaults opts)
+   :hosts (atom {})})
 
 (defn- fail
   ([msg] (fail msg nil))
@@ -57,7 +56,7 @@
   (let [u (try (URI. url) (catch Exception _ (fail "invalid url")))]
     (when-not (and (#{"http" "https"} (some-> (.getScheme u) str/lower-case))
                    (.getHost u)
-                   ;; hato parses with URL: both must agree on the host that was checked
+                   ;; URI and URL must agree on the host that was checked
                    (= (.getHost u) (.getHost (URL. url))))
       (fail "url must be an absolute http or https url"))
     (when-not (allowed? allowed-hosts u)
@@ -74,7 +73,7 @@
       (get k)
       deref))
 
-(defn- send! [{:keys [client] opts :http :as c} ^URI u request]
+(defn- send! [{opts :http :as c} ^URI u request]
   (let [k (str (str/lower-case (.getHost u)) ":" (port u))
         {bh :bulkhead cb :breaker} (host-state c k)
         ms (:timeout-ms opts)]
@@ -82,14 +81,16 @@
       (dh/with-bulkhead {:bulkhead bh :max-wait-ms ms}
         (dh/with-circuit-breaker cb
           (dh/with-timeout {:timeout-ms ms :interrupt? true}
-            (http/request (assoc request :url (str u) :http-client @client
-                                 :as :string :throw-exceptions false)))))
+            (outbound/request (merge (select-keys opts [:timeout-ms :block-private? :allow-private :resolver])
+                                     request
+                                     {:url (str u) :max-bytes (:max-response-bytes opts)})))))
       (catch CircuitBreakerOpenException e (fail (str "circuit breaker open for " k) e))
       (catch TimeoutExceededException e (fail (str "request to " k " timed out after " ms " ms") e))
       (catch Exception e
-        (if (:bulkhead (ex-data e))
-          (fail (str "too many concurrent requests to " k) e)
-          (fail (str "request to " k " failed: " (or (ex-message e) (.getName (class e)))) e))))))
+        (cond
+          (= :connector/failed (:type (ex-data e))) (throw e)
+          (:bulkhead (ex-data e)) (fail (str "too many concurrent requests to " k) e)
+          :else (fail (str "request to " k " failed: " (or (ex-message e) (.getName (class e)))) e))))))
 
 (defn- redirect
   "The next [uri request] when the response is one to follow (GET and HEAD, or 303), else nil."
@@ -123,7 +124,7 @@
     (loop [u (target opts url) request request hops 0]
       (let [{:keys [status body headers] :as response} (send! c u request)]
         (if-let [[next-uri request] (redirect u request response)]
-          (if (< hops max-redirects)
+          (if (< hops (:max-redirects opts))
             (recur (target opts (str next-uri)) request (inc hops))
             (fail "too many redirects"))
           {:statusCode status

@@ -1,6 +1,7 @@
 (ns wf.log
   "mu-log publisher that writes events to SLF4J (Logback renders JSON)."
-  (:require [com.brunobonacci.mulog :as mu]
+  (:require [clojure.string :as str]
+            [com.brunobonacci.mulog :as mu]
             [com.brunobonacci.mulog.buffer :as rb]
             [com.brunobonacci.mulog.publisher :as pub])
   (:import (net.logstash.logback.argument StructuredArguments)
@@ -9,12 +10,25 @@
 (defn- level [{:keys [mulog/level exception]}]
   (cond level level exception :error :else :info))
 
+(defn describe-throwable
+  "Class, message and stack of an exception and its causes. ex-info data is shown by its keys
+  only: its values can hold request or variable content."
+  [^Throwable t]
+  (let [chain (take 5 (take-while some? (iterate #(.getCause ^Throwable %) t)))
+        line (fn [^Throwable e]
+               (str (.getName (class e)) ": " (ex-message e)
+                    (when-let [d (ex-data e)] (str " [data keys " (pr-str (vec (sort-by str (keys d)))) "]"))))]
+    (str/join "\n"
+              (concat [(line t)]
+                      (map #(str "\tat " %) (take 15 (.getStackTrace t)))
+                      (map #(str "Caused by: " (line %)) (rest chain))))))
+
 (defn- stringify [m]
   (reduce-kv (fn [acc k v]
                (assoc acc (if (keyword? k) (subs (str k) 1) (str k))
                       (cond (keyword? v) (subs (str v) 1)
                             (or (number? v) (string? v) (boolean? v) (nil? v)) v
-                            (instance? Throwable v) (str v)
+                            (instance? Throwable v) (describe-throwable v)
                             :else (pr-str v))))
              {} m))
 

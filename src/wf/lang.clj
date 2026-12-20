@@ -8,8 +8,10 @@
             [wf.el :as el]
             [wf.feel :as feel])
   (:import (camundajar.impl.scala.collection Iterator)
-           (java.util.concurrent ExecutionException ExecutorService Executors ThreadFactory
-                                 TimeoutException TimeUnit)))
+           (java.util.concurrent ArrayBlockingQueue Callable ExecutionException Future
+                                 RejectedExecutionException ThreadFactory ThreadPoolExecutor
+                                 TimeoutException TimeUnit)
+           (java.util.concurrent.atomic AtomicInteger AtomicLong)))
 
 (defprotocol Language
   (version [l])
@@ -178,20 +180,102 @@
     (catch StackOverflowError _
       {:error "expression recursion is too deep"})))
 
-(def ^:private pool
-  (delay (Executors/newCachedThreadPool
-          (reify ThreadFactory
-            (newThread [_ r] (doto (Thread. r "wf-eval") (.setDaemon true)))))))
+;;; bounded pool (DESIGN 4.5, Isolated Evaluation, in-process subset)
+;; A thread cannot be killed in the JVM, so a timeout interrupts the evaluation and, if it is still
+;; running, counts it as stuck. Stuck evaluations hold pool threads, so the damage is bounded:
+;; the pool and its queue have fixed sizes, an expression that timed out is refused for a while,
+;; and past :max-stuck all evaluation is refused until some of them end.
 
-;; the timeout is cooperative: a runaway thread is abandoned, not killed
+(def pool-defaults
+  "In-process evaluation: :max-threads, :queue (waiting evaluations), :max-stuck (timed-out
+  evaluations still running that suspend evaluation) and :quarantine-ms (how long an expression
+  that timed out is refused)."
+  {:max-threads 16 :queue 64 :max-stuck 8 :quarantine-ms 60000})
+
+(def ^:private thread-factory
+  (reify ThreadFactory
+    (newThread [_ r] (doto (Thread. r "wf-eval") (.setDaemon true)))))
+
+(defn- make-state [{:keys [max-threads queue] :as cfg}]
+  (assoc cfg
+         :pool (doto (ThreadPoolExecutor. max-threads max-threads 30 TimeUnit/SECONDS
+                                          (ArrayBlockingQueue. queue) thread-factory)
+                 (.allowCoreThreadTimeOut true))
+         :stuck (AtomicInteger.)
+         :quarantine (atom {})
+         :timeouts (AtomicLong.)
+         :rejected (AtomicLong.)))
+
+(defonce ^:private pool-state (atom nil))
+
+(defn configure!
+  "Replaces the in-process pool settings (see pool-defaults); evaluations already running finish
+  on the old pool."
+  [opts]
+  (let [old (first (reset-vals! pool-state (make-state (merge pool-defaults opts))))]
+    (some-> ^ThreadPoolExecutor (:pool old) .shutdown)))
+
+(defn- current []
+  (or @pool-state (swap! pool-state #(or % (make-state pool-defaults)))))
+
+(defn stats
+  "Counters of the in-process pool."
+  []
+  (let [{:keys [^ThreadPoolExecutor pool ^AtomicInteger stuck ^AtomicLong timeouts ^AtomicLong rejected
+                max-threads max-stuck]} (current)]
+    {:max-threads max-threads :max-stuck max-stuck :active (.getActiveCount pool)
+     :queued (.size (.getQueue pool)) :stuck (.get stuck) :timeouts (.get timeouts)
+     :rejected (.get rejected)}))
+
+(defn- tracked
+  "A task for run* that keeps the stuck count: st is 0 queued, 1 running, 2 abandoned by its caller
+  while running, 3 finished, 4 withdrawn."
+  [{:keys [^AtomicInteger stuck quarantine]} ^AtomicInteger st qk f]
+  (fn []
+    (when (.compareAndSet st 0 1)
+      (try (f)
+           (finally
+             (when (= 2 (.getAndSet st 3))
+               (.decrementAndGet stuck)
+               (swap! quarantine dissoc qk)))))))
+
+(defn- refusal [^AtomicLong rejected msg]
+  (.incrementAndGet rejected)
+  {:error msg})
+
 (defrecord InProcess []
   Evaluator
   (run [_ language text ctx {:keys [timeout-ms] :as lim}]
-    (let [f (.submit ^ExecutorService @pool ^Callable (fn [] (run* language text ctx lim)))]
-      (try (.get f timeout-ms TimeUnit/MILLISECONDS)
-           (catch TimeoutException _
-             (.cancel f true)
-             {:error (str "evaluation exceeded " timeout-ms " ms")})
-           (catch ExecutionException e (throw (.getCause e)))))))
+    (let [{:keys [^ThreadPoolExecutor pool ^AtomicInteger stuck quarantine ^AtomicLong timeouts
+                  ^AtomicLong rejected max-stuck quarantine-ms] :as p} (current)
+          qk [(.getName (class language)) text]
+          now (System/currentTimeMillis)]
+      (cond
+        (> (get @quarantine qk 0) now)
+        (refusal rejected "expression exceeded its time limit earlier and is refused for a while")
+
+        (>= (.get stuck) max-stuck)
+        (refusal rejected (str "expression evaluation is suspended: " (.get stuck)
+                               " timed-out evaluations are still running"))
+
+        :else
+        (let [st (AtomicInteger. 0)
+              ^Future f (try (.submit pool ^Callable (tracked p st qk #(run* language text ctx lim)))
+                             (catch RejectedExecutionException _ nil))]
+          (if-not f
+            (refusal rejected "expression evaluation capacity is exhausted")
+            (try (.get f timeout-ms TimeUnit/MILLISECONDS)
+                 (catch TimeoutException _
+                   (.cancel f true)
+                   (.incrementAndGet timeouts)
+                   (cond
+                     (.compareAndSet st 1 2)
+                     (do (.incrementAndGet stuck)
+                         (swap! quarantine (fn [q] (assoc (into {} (filter #(> (val %) now)) q) qk (+ now quarantine-ms))))
+                         ;; it may have ended in between
+                         (when (= 3 (.get st)) (swap! quarantine dissoc qk)))
+                     (.compareAndSet st 0 4) nil)
+                   {:error (str "evaluation exceeded " timeout-ms " ms")})
+                 (catch ExecutionException e (throw (.getCause e))))))))))
 
 (def in-process (->InProcess))

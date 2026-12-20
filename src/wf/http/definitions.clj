@@ -2,14 +2,14 @@
   "/process-definition (Camunda 7.24). Differences: no start form (404), no scheduled suspension
   (400), no start instructions on start (400), a single engine without tenants."
   (:require [wf.authz.context :as authz]
+            [wf.http.download :as download]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
             [wf.http.restart :as restart]
             [wf.id :as id]
             [wf.service.definition :as definition]
             [wf.service.instance :as instance])
-  (:import (java.io ByteArrayInputStream)
-           (java.nio.charset StandardCharsets)
+  (:import (java.nio.charset StandardCharsets)
            (java.time Instant)))
 
 (def ^:private sorts
@@ -57,10 +57,7 @@
                                           "': processDefinition is null")
                                      0)))]
     (if-let [{:keys [name media-type content]} (definition/diagram definitions d)]
-      {:status 200
-       :headers {"Content-Type" (or media-type "application/octet-stream")
-                 "Content-Disposition" (str "attachment; filename=\"" name "\"")}
-       :body (ByteArrayInputStream. ^bytes content)}
+      (download/response {:mime media-type :filename name} content)
       dto/no-content)))
 
 (defn- statistics [{:keys [definitions]} d]

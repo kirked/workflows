@@ -36,6 +36,11 @@
   "Config safe to log."
   [cfg]
   (cond-> cfg
+    (:db/url cfg) (update :db/url #(-> %
+                                       (str/replace #"(?i)([?&;]password=)[^&;]*" "$1***")
+                                       (str/replace #"(//[^/:@]*:)[^@/]*@" "$1***@")))
     (:db/password cfg) (assoc :db/password "***")
+    (:options (:http cfg)) (update-in [:http :options] #(reduce (fn [m k] (cond-> m (contains? m k) (assoc k "***")))
+                                                                % [:key-password :keystore-password :truststore-password]))
     (get-in cfg [:auth/upstream :shared-secret]) (assoc-in [:auth/upstream :shared-secret] "***")
     (get-in cfg [:audit/seals :signing :private-key]) (assoc-in [:audit/seals :signing :private-key] "***")))

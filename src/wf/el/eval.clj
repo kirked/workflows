@@ -138,6 +138,18 @@
         (try-p #(.toInstant (.atStartOfDay (LocalDate/parse s)) ZoneOffset/UTC))
         (c/el-error "unparseable date" {:value s}))))
 
+(defn- interruptible
+  "s as a CharSequence that throws once the thread is interrupted, so a catastrophic regex
+  can be cancelled."
+  ^CharSequence [^String s]
+  (reify CharSequence
+    (length [_] (.length s))
+    (charAt [_ i]
+      (when (.isInterrupted (Thread/currentThread)) (c/el-error "evaluation interrupted" {}))
+      (.charAt s i))
+    (subSequence [_ a b] (.subSequence s a b))
+    (toString [_] s)))
+
 (defn- regex [r]
   (try (Pattern/compile (c/to-string r))
        (catch java.util.regex.PatternSyntaxException e
@@ -178,11 +190,11 @@
                            e (or e (count s))]
                        (when-not (<= 0 b e (count s)) (c/el-error "substring out of range" {}))
                        (subs s b e)))}
-   "matches" {:arity #{1} :f (fn [r [a] _] (.matches (.matcher (regex a) ^String (str-recv r "matches"))))}
-   "replaceAll" {:arity #{2} :f (fn [r [a b] _] (.replaceAll (.matcher (regex a) ^String (str-recv r "replaceAll")) (c/to-string b)))}
-   "replaceFirst" {:arity #{2} :f (fn [r [a b] _] (.replaceFirst (.matcher (regex a) ^String (str-recv r "replaceFirst")) (c/to-string b)))}
+   "matches" {:arity #{1} :f (fn [r [a] _] (.matches (.matcher (regex a) (interruptible (str-recv r "matches")))))}
+   "replaceAll" {:arity #{2} :f (fn [r [a b] _] (.replaceAll (.matcher (regex a) (interruptible (str-recv r "replaceAll"))) (c/to-string b)))}
+   "replaceFirst" {:arity #{2} :f (fn [r [a b] _] (.replaceFirst (.matcher (regex a) (interruptible (str-recv r "replaceFirst"))) (c/to-string b)))}
    "split" {:arity #{1 2} :f (fn [r [a n] _]
-                               (let [s (str-recv r "split")]
+                               (let [s (interruptible (str-recv r "split"))]
                                  (vec (if n (.split (regex a) s (int (c/to-long n))) (.split (regex a) s)))))}
    "toString" {:arity #{0 1}
                :f (fn [r args _]
@@ -300,6 +312,7 @@
         (call-method ctx recv m (mapv #(ev ctx %) args))))))
 
 (defn ev [ctx ast]
+  (when (.isInterrupted (Thread/currentThread)) (c/el-error "evaluation interrupted" {}))
   (case (first ast)
     :el/lit (second ast)
     :el/ref (resolve-ref ctx (second ast))

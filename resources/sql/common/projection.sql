@@ -4,6 +4,10 @@
 -- :name select-run :? :1
 SELECT run_id, root_id, definition_id, period, held FROM wf.runs WHERE run_id = :run-id
 
+-- :name select-open-run :? :1
+-- The common case; it reads the open partition only, not every month of closed runs.
+SELECT run_id, root_id, definition_id, period, held FROM wf.runs WHERE run_id = :run-id AND open
+
 -- :name insert-run :! :n
 INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, business_key, status,
                      held, started_at, started_by, seq, restarted_from, removal_at)
@@ -19,7 +23,7 @@ WHERE run_id = :run-id AND open
 UPDATE wf.runs SET status = :status WHERE run_id = :run-id AND open
 
 -- :name set-run-seq :! :n
-UPDATE wf.runs SET seq = :seq WHERE run_id = :run-id
+UPDATE wf.runs SET seq = :seq WHERE run_id = :run-id AND period = :period
 
 -- :name set-run-definition :! :n
 UPDATE wf.runs SET definition_id = :definition-id WHERE run_id = :run-id
@@ -198,7 +202,7 @@ WHERE task_id = :task-id
 
 -- :name close-step-task-variables :! :n
 UPDATE wf.variables SET open = false
-WHERE open AND scope_id IN (SELECT task_id FROM wf.tasks WHERE step_id = :step-id)
+WHERE open AND scope_id IN (SELECT task_id FROM wf.tasks WHERE open AND step_id = :step-id)
 
 -- :name close-step-task :! :n
 UPDATE wf.tasks SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
@@ -206,7 +210,7 @@ WHERE step_id = :step-id AND open
 
 -- :name close-step-participants :! :n
 UPDATE wf.participants SET open = false, removed_at = :ended-at
-WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE step_id = :step-id)
+WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE open AND step_id = :step-id)
 
 -- :name close-run-tasks :! :n
 UPDATE wf.tasks SET open = false, status = 'deleted', ended_at = :ended-at, end_reason = :end-reason
@@ -704,3 +708,6 @@ WHERE resource_type = :resource-type AND resource_id = :resource-id
 
 -- :name select-any-identity-event :? :1
 SELECT event_id FROM wf.events WHERE stream_kind IN ('identity', 'access-rule') LIMIT 1
+
+-- :name count-locked-jobs :? :1
+SELECT COUNT(*) AS n FROM wf.jobs WHERE lock_until > :now

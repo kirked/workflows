@@ -4,12 +4,12 @@
   time to live set for an unknown id is 404 where Camunda answers 500; an evaluation failure
   carries our message."
   (:require [clojure.string :as str]
+            [wf.http.download :as download]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
             [wf.service.definition :as definition])
-  (:import (java.io ByteArrayInputStream)
-           (java.nio.charset StandardCharsets)
+  (:import (java.nio.charset StandardCharsets)
            (java.time ZoneOffset)
            (java.time.format DateTimeFormatter)))
 
@@ -106,10 +106,7 @@
     (let [d (find-row svc type req (fn [text]
                                      (dto/fail 400 (:no-diagram type) (unknown type text) 0)))]
       (if-let [{:keys [name media-type content]} (definition/diagram definitions d)]
-        {:status 200
-         :headers {"Content-Type" (or media-type "application/octet-stream")
-                   "Content-Disposition" (str "attachment; filename=\"" name "\"")}
-         :body (ByteArrayInputStream. ^bytes content)}
+        (download/response {:mime media-type :filename name} content)
         dto/no-content))))
 
 ;;; Evaluation

@@ -40,7 +40,7 @@
 
 (defn- bearer-authenticator [accounts oidc clock]
   (let [{:keys [issuer audience user-claim groups-claim group-map link-accounts?
-                algorithms clock-skew jwks-min-refresh jwks-max-age]} oidc
+                algorithms clock-skew jwks-min-refresh jwks-max-age jwks-allow-private]} oidc
         verifier {:issuer     issuer
                   :audience   audience
                   :algorithms (or algorithms jwt/algorithms)
@@ -48,7 +48,8 @@
                   :clock      clock
                   :keys       (jwks/source (cond-> {:issuer issuer :clock clock}
                                              jwks-min-refresh (assoc :min-refresh jwks-min-refresh)
-                                             jwks-max-age (assoc :max-age jwks-max-age)))}]
+                                             jwks-max-age (assoc :max-age jwks-max-age)
+                                             jwks-allow-private (assoc :allow-private jwks-allow-private)))}]
     (fn [token]
       (let [claims  (try
                       (jwt/verify verifier token)

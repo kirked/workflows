@@ -84,7 +84,7 @@ Each has a working assumption so that design and early phases can proceed.
 ## 3. Architecture
 
 ```
- workers, apps                     hato (connectors, JWKS)
+ workers, apps                     wf.http.outbound (connectors, JWKS)
       |                                     ^
 +-----v-------------------------------------|---------+
 | http: Ring, reitit, Malli coercion        |         |
@@ -143,7 +143,7 @@ Mount states live only in `wf.system` and hold resources: configuration, log pub
 | XML | JDK StAX (namespace-aware, with line and column positions) |
 | Database | next.jdbc, HugSQL, HikariCP, ragtime; H2 2.5.x for local use |
 | JSON, CSV | charred |
-| HTTP client | hato |
+| HTTP client | `wf.http.outbound` over JDK sockets (hato remains for tests) |
 | Resilience | diehard |
 | Configuration | aero, validated with Malli |
 | Lifecycle | mount |
@@ -335,6 +335,16 @@ It is depth on top of the allowlist and the ban on external FEEL functions, not 
 
 **Configuration.** Isolation is set per language. It is mandatory for any language the registry marks as code-capable, and recommended for FEEL in production.
 
+**Built: the bounded in-process evaluator.** The worker mode above is not built. What exists is the in-process evaluator with its failure containment, always on (`:evaluation` config, `wf.lang`):
+
+- Evaluations run on a fixed pool (`:max-threads`, 16) with a bounded queue (`:queue`, 64). A full queue refuses the evaluation, which becomes an incident ("capacity is exhausted"), so a flood cannot grow threads or memory.
+- Each call has a deadline (the language's `:timeout-ms`). At the deadline the evaluation is interrupted. JUEL checks for the interrupt at every node and inside regex matching, so it stops promptly, including a catastrophic regex. FEEL cannot be interrupted from outside, and the JVM cannot stop a thread, so a FEEL evaluation that ignores the interrupt keeps running and its thread stays occupied: it counts as stuck.
+- An expression that timed out and is still running is refused for `:quarantine-ms` (60 s), so retries do not start more copies. The mark is dropped when the evaluation ends.
+- At `:max-stuck` stuck evaluations (8) all evaluation is refused until some end, which keeps threads for the service's own work and bounds the CPU a runaway can hold to that many cores.
+- Counters are in `/api/status/metrics` (`wf_eval_active`, `wf_eval_queued`, `wf_eval_stuck`, `wf_eval_timeouts_total`, `wf_eval_rejected_total`); alert on `wf_eval_stuck` above zero.
+
+What the worker mode would add and this does not: killing a runaway evaluation (stuck threads end only when they finish or on restart), separation from the service's secrets and network, and a limit on memory. Until it is built, deployment rights remain a denial of service risk limited to the bounds above (SECURITY-REVIEW 7).
+
 **Cost.** Each evaluation is a round trip, and each worker JVM takes seconds to start and a few hundred MB of memory. Latency per call is measured against the performance targets before the mode is built.
 
 ## 5. Execution
@@ -440,9 +450,11 @@ The registry maps names found in BPMN to Clojure functions:
 
 ### 5.6 Connectors
 
-`http-connector` is implemented on hato with the same inputs (`url`, `method`, `headers`, `payload`) and outputs (`statusCode`, `response`, `headers`). Diehard provides a timeout, a circuit breaker per host, and a concurrency limit. Retries are left to the job executor by default, because a non-idempotent call must not be repeated silently. Optional host allowlisting limits where a deployed model can send requests.
+`http-connector` is implemented on `wf.http.outbound` (a small HTTP/1.1 client over the JDK's sockets) with the same inputs (`url`, `method`, `headers`, `payload`) and outputs (`statusCode`, `response`, `headers`). Diehard provides a timeout, a circuit breaker per host, and a concurrency limit. Retries are left to the job executor by default, because a non-idempotent call must not be repeated silently. Optional host allowlisting limits where a deployed model can send requests.
 
-A response with any status is a result. Redirects are followed for GET, HEAD and 303 only, each hop checked against the allowlist, with credentials dropped on a change of origin. On an `asyncBefore` task the request runs with no open transaction, as a detached handler does; elsewhere it runs inside the command. Configuration is under `:connectors {:http ...}`. Response header names are lower-case.
+**Outbound address rules.** Deployment rights are equivalent to outbound network access, so a model must not reach the service's own network by default. With `:block-private?` on (the default outside the `local` and `test` profiles) each request resolves its host once, and the request is refused if any resolved address is loopback, private (RFC 1918, unique local), link-local (which holds the cloud metadata endpoints), shared (100.64.0.0/10), multicast, unspecified, documentation or otherwise reserved, including IPv6 forms that embed such an IPv4 address (mapped, NAT64, 6to4). The connection then goes to an address that was checked, with the host name kept for `Host` and TLS server name and certificate verification, so a second lookup cannot answer differently (DNS rebinding). Every redirect hop is resolved and checked again, and redirects are capped (`:max-redirects`, 5). `:allow-private` exempts host names, `*.domain` patterns, IP addresses and CIDR ranges (an internal service that models may call). The check is on top of `:allowed-hosts`, which stays a check by name. There is no HTTP proxy support, so a proxy cannot bypass the check. Response and headers are size-bounded and one deadline covers the whole exchange.
+
+A response with any status is a result. Redirects are followed for GET, HEAD and 303 only, each hop checked against the allowlist and the address rules, with credentials dropped on a change of origin. On an `asyncBefore` task the request runs with no open transaction, as a detached handler does; elsewhere it runs inside the command. Configuration is under `:connectors {:http ...}`. Response header names are lower-case.
 
 `soap-http-connector` is not supported: deployment rejects it with an error. SOAP calls can use `http-connector` with an XML envelope as the payload.
 
@@ -499,6 +511,7 @@ The cost falls on history queries: one that does not say which month it wants ha
 - **`version`** allows old event shapes to be upgraded on read. Stored events are never rewritten.
 - **One event per variable value.** `:variable/set` holds exactly one value. Other events refer to it by sequence number and never copy it, so one variable can be erased without touching anything else. Decision inputs and outputs are held only in `:decision/evaluated`.
 - **`event_id`** uses a plain sequence because PostgreSQL 16 does not support identity columns on partitioned tables.
+- **`rebuild`** recreates the derived tables from the log in one transaction, replaying each stream through the same mapping the commands use, and honouring deletion events. `wf rebuild [--stream id | --root id] [--force]` covers everything, one stream or one run tree. It refuses to run while a node seems to be serving the database (unexpired job locks, or on PostgreSQL a session listening for job notifications) unless `--force` is given, prints progress, and changes nothing if it fails. Password hashes, lockout counters and job locks are not derived and are kept.
 
 Event types include `:run/started`, `:step/started`, `:step/completed`, `:step/cancelled`, `:flow/taken`, `:variable/set`, `:variable/removed`, `:task/created`, `:task/assigned`, `:job/created`, `:job/failed`, `:job/completed`, `:subscription/opened`, `:incident/raised`, `:incident/resolved`, `:decision/evaluated`, `:run/modified`, `:run/migrated`, `:run/imported`, `:history/imported`, `:run/import-withdrawn`, `:run/ended`, `:operation/annotated`, `:history/removal-time-set`, `:history/deleted`, `:stream/purged`, `:definition/subscribed` and `:definition/unsubscribed`.
 
@@ -530,7 +543,7 @@ The goal is that nobody, including a database administrator, can change, remove 
 
 **Not missing late commits.** Event ids are drawn before commit, so a slow transaction can commit an id lower than one already sealed. The sealer therefore reads the sequence's current value, then takes a transaction id of its own, and seals up to that value only once every transaction older than its own has finished. This requires each command to obtain its transaction id before it draws event ids, which locking the root or writing anything does. A transaction that stays open delays sealing for everyone, so seal age is monitored. A transaction snapshot lists running transaction ids only below its `xmax`, so the sealer counts every id from `xmax` up to its own as running as well; otherwise the newest open transaction, with no later one finished, would go unseen.
 
-`verify` recomputes chains and seals for a stream, a period or everything, and compares them with the anchored seals. Erased contents and missing streams are accepted only with a matching deletion event or tombstone. An event whose id falls within a seal that does not cover it was added afterwards, and is reported. It also checks that the derived tables match a rebuild from events, since they are not hashed themselves. A scheduled run raises an alert on any mismatch.
+`verify` recomputes chains and seals for a stream, a period or everything, and compares them with the anchored seals. Erased contents and missing streams are accepted only with a matching deletion event or tombstone. An event whose id falls within a seal that does not cover it was added afterwards, and is reported. It does not check the derived tables, which are not hashed; `rebuild` (section 6.3) recreates them from the verified events. A scheduled run raises an alert on any mismatch.
 
 Prevention complements detection: the service's database role can only insert into and select from `events`, `files` and `seals`, and has no access to `wf_part`. Erasing, purging, archiving and partition removal use a separate maintenance role that the service does not hold.
 
@@ -871,8 +884,9 @@ List queries apply authorization inside SQL, so counts and paging are correct. A
 ### 9.3 Other controls
 
 - No code execution from deployed content by default: only JUEL and FEEL are enabled, no reflection from expressions, no Java deserialization. Enabling a language that can run code (section 4.5) is an explicit operator decision.
-- Deployment rights are equivalent to configuring outbound calls, so connectors support a host allowlist.
-- Variable values and credentials are never logged.
+- Deployment rights are equivalent to configuring outbound calls, so connectors support a host allowlist and refuse private, loopback and link-local addresses by default (section 5.6).
+- Variable values and credentials are never logged. Logged exceptions show their class, message and stack, and the keys of their `ex-info` data, never its values.
+- OIDC discovery and key fetches have a size cap, a deadline and no redirects. The `jwks_uri` of a discovery document may not downgrade `https`, and on a host other than the issuer's it must not resolve to a private address unless `:jwks-allow-private` covers it. In the prod profile the issuer must be `https`.
 
 ### 9.4 Room for multi-tenancy
 
@@ -899,7 +913,8 @@ Adding it would then mean tenant memberships, the tenant endpoints, the `tenant-
 - Its idle timeout must be longer than the longest `asyncResponseTimeout` that workers use. Defaults are often around a minute, while long polls can last 30.
 - The service's idle timeout for open connections must be longer than the load balancer's, or some requests fail when a connection is reused just as it closes.
 - Health checks use the readiness endpoint, which fails as soon as shutdown begins. Waiting long polls are then answered with an empty list so that workers reconnect to another node.
-- `X-Forwarded-*` headers are used only when they come from a trusted proxy address.
+- `X-Forwarded-*` headers are not read at all. Upstream authentication uses its own identity headers, accepted only with the shared secret or from a trusted proxy address.
+- Request bodies over `:http :max-body-bytes` (50 MiB by default) are refused with 413.
 
 **Retention.** By default history is kept forever: deletion calls hide it, and time to live is calculated and reported but not enforced. Enforcement can be switched on globally or per definition (section 6.7). Archiving by period is a separate operator action (section 6.6).
 

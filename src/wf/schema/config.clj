@@ -19,6 +19,7 @@
            [:adapter qualified-symbol?]
            [:host :string]
            [:port [:int {:min 0 :max 65535}]]
+           [:max-body-bytes {:optional true} [:int {:min 1}]]
            [:options {:optional true} :map]]]
    [:auth/mode [:enum :direct :upstream]]
    [:auth/basic {:optional true}
@@ -37,7 +38,8 @@
       [:vector {:min 1} [:enum :rs256 :rs384 :rs512 :ps256 :ps384 :ps512 :es256 :es384 :es512]]]
      [:clock-skew {:optional true} [:int {:min 0 :max 600}]]
      [:jwks-min-refresh {:optional true} [:int {:min 0}]]
-     [:jwks-max-age {:optional true} [:int {:min 1}]]]]
+     [:jwks-max-age {:optional true} [:int {:min 1}]]
+     [:jwks-allow-private {:optional true} [:vector :string]]]]
    [:auth/upstream {:optional true}
     [:map
      [:user-header :string]
@@ -63,6 +65,13 @@
         [:max-result-size {:optional true} [:int {:min 1}]]
         [:max-depth {:optional true} [:int {:min 1}]]]]
       [:plugin {:optional true} :symbol]]]]
+   ;; in-process expression evaluation pool (DESIGN 4.5)
+   [:evaluation {:optional true}
+    [:map {:closed true}
+     [:max-threads {:optional true} [:int {:min 1 :max 1000}]]
+     [:queue {:optional true} [:int {:min 1 :max 100000}]]
+     [:max-stuck {:optional true} [:int {:min 1}]]
+     [:quarantine-ms {:optional true} [:int {:min 0}]]]]
    ;; vars holding handler registries (wf.handlers)
    [:handlers {:optional true} [:maybe [:or :symbol [:vector :symbol]]]]
    [:connectors {:optional true}
@@ -70,10 +79,14 @@
      [:http {:optional true}
       [:map {:closed true}
        [:allowed-hosts {:optional true} [:maybe [:vector :string]]]
+       [:block-private? {:optional true} :boolean]
+       [:allow-private {:optional true} [:maybe [:vector :string]]]
+       [:max-redirects {:optional true} [:int {:min 0 :max 20}]]
        [:timeout-ms {:optional true} [:int {:min 1}]]
        [:max-concurrent {:optional true} [:int {:min 1}]]
        [:failure-threshold {:optional true} [:int {:min 1}]]
-       [:delay-ms {:optional true} [:int {:min 0}]]]]]]
+       [:delay-ms {:optional true} [:int {:min 0}]]
+       [:max-response-bytes {:optional true} [:int {:min 1}]]]]]]
    [:jobs {:optional true}
     [:map {:closed true}
      [:enabled? {:optional true} :boolean]

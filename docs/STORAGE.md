@@ -788,7 +788,7 @@ An earlier draft of this schema, with other table and column names and an `execu
 
 - Adding the finished rows did not noticeably change the first four.
 - History queries without a month spend most of their time planning across all months. Prepared statements avoid repeating that, and archiving old months reduces it.
-- These are single queries, not a load test; the targets are in [IMPL.md](IMPL.md) section 6.
+- These are single queries, not a load test; the targets are in [IMPL.md](IMPL.md) section 6. Load, soak, failover and history-size results are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ### Task list latency at 1 million open tasks
 

@@ -1,5 +1,5 @@
 -- :name set-run-state :! :n
-UPDATE wf.runs SET state = :state WHERE run_id = :run-id
+UPDATE wf.runs SET state = :state WHERE run_id = :run-id AND period = :period
 
 -- :name set-job-payload :! :n
 UPDATE wf.jobs SET payload = :payload WHERE job_id = :job-id
@@ -21,3 +21,6 @@ INSERT INTO wf.batches (batch_id, period, type, suspended, total_jobs, created_j
                         items_per_job, config, started_by, started_at)
 VALUES (:batch-id, :period, :type, false, :total-jobs, 0, :jobs-per-seed, :items-per-job, :config,
         :started-by, :started-at)
+
+-- :name count-job-listeners :? :1
+SELECT 0 AS n

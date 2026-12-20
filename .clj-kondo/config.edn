@@ -9,4 +9,6 @@
  :config-in-ns
  {wf.http.jetty {:linters {:discouraged-namespace {:level :off}}}}
 
- :lint-as {mount.core/defstate clojure.core/def}}
+ :lint-as {mount.core/defstate clojure.core/def
+           unit.wf.connectors-test/with-server clojure.core/let
+           unit.wf.auth.jwks-test/with-servers clojure.core/let}}

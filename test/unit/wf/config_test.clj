@@ -45,3 +45,14 @@
   (testing "ttl enforcement needs a mode"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no :mode"
                           (cfg-from :prod (assoc base :history/ttl {:enforce? true}))))))
+
+(deftest redaction
+  (let [r (config/redact {:db/url "jdbc:postgresql://u:s3cret@db/wf?user=u&password=hunter2"
+                          :db/password "p"
+                          :http {:options {:key-password "k" :port 1}}})]
+    (is (= "jdbc:postgresql://u:***@db/wf?user=u&password=***" (:db/url r)))
+    (is (= "***" (:db/password r)))
+    (is (= {:key-password "***" :port 1} (get-in r [:http :options])))))
+
+(deftest body-limit-default
+  (is (= 52428800 (get-in (config/load-config :local) [:http :max-body-bytes]))))

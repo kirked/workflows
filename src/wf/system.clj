@@ -76,6 +76,9 @@
   :start ((identity-fn "seed!") (identity-service)))
 
 ;; Placeholders until their phases land; each will take cfg and datasource.
+(defstate evaluation
+  :start ((resolve-fn 'wf.lang/configure! "language registry") (:evaluation cfg)))
+
 (defstate registries
   :start ((resolve-fn 'wf.handlers/registry "handler registry") (:handlers cfg)))
 (defstate connectors
@@ -177,6 +180,7 @@
                         {:ready? ready? :deploy deploy :auth auth :identity identity
                          :external external-poller
                          :sealer sealer
+                         :max-body-bytes (get-in cfg [:http :max-body-bytes])
                          :authorize? (:authorization/enabled cfg true)})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
   :stop (do (reset! accepting? false)
@@ -195,14 +199,31 @@
   (reset! accepting? false)
   (mount/stop))
 
-(def ^:private not-implemented
-  #{"rebuild"})
-
 (defn- serve []
   (start {})
   (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable stop))
   (mu/log ::serving :http (select-keys (:http cfg) [:host :port]) :bound-port (:port (meta http-server)))
   @(promise))
+
+(defn rebuild-opts
+  "Options of `wf rebuild`, or nil if the arguments are not valid."
+  [args]
+  (loop [[a v & more :as as] args, opts {}]
+    (cond
+      (empty? as) (when-not (and (:stream-id opts) (:root-id opts)) opts)
+      (and (= "--stream" a) (some-> v parse-uuid)) (recur more (assoc opts :stream-id (parse-uuid v)))
+      (and (= "--root" a) (some-> v parse-uuid)) (recur more (assoc opts :root-id (parse-uuid v)))
+      (= "--force" a) (recur (rest as) (assoc opts :force? true))
+      :else nil)))
+
+(defn- rebuild
+  [args]
+  (if-let [opts (rebuild-opts args)]
+    (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
+        (try ((resolve-fn 'wf.projection/rebuild-command "projection") datasource opts println)
+             (finally (mount/stop))))
+    (do (println "usage: wf rebuild [--stream <uuid> | --root <uuid>] [--force]")
+        64)))
 
 (defn- migrate-db []
   (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
@@ -450,8 +471,8 @@
       (= cmd "redact")     (redact args)
       (= cmd "archive")    (archive args)
       (= cmd "import")     (import-cmd args)
-      (not-implemented cmd) (do (println (str cmd ": not implemented")) 2)
-      :else (do (println (str "usage: wf <" (str/join "|" (sort (into #{"serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive" "import"} not-implemented))) ">"))
+      (= cmd "rebuild")    (rebuild args)
+      :else (do (println (str "usage: wf <" (str/join "|" (sort ["serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive" "import" "rebuild"])) ">"))
                 64))))
 
 (defn main [args]

@@ -66,7 +66,8 @@
 (defn- run-ctx
   "Context of a run's events: from its row, else from its :run/started in this batch."
   [stmts tx run-id root-id events]
-  (let [one (fn [id] (psql/call-stmt stmts tx :select-run {:run-id id}))
+  (let [one (fn [id] (or (psql/call-stmt stmts tx :select-open-run {:run-id id})
+                         (psql/call-stmt stmts tx :select-run {:run-id id})))
         row (one run-id)
         start (first (filter #(= :run/started (:type %)) events))
         data (:data start)]
@@ -140,9 +141,9 @@
       (psql/call-stmt stmts tx :close-caller-incidents {:root-id (:root-id run-ctx0) :ended-at (:at e)}))
     (when run-ctx0
       (psql/exec! stmts tx
-                  [[:set-run-seq {:run-id run-id :seq (apply max (map :seq run-evs))}]
+                  [[:set-run-seq {:run-id run-id :period (:period run-ctx0) :seq (apply max (map :seq run-evs))}]
                    (when (or state-after ended?)
-                     [:set-run-state {:run-id run-id :state (row/state->json state-after)}])]))
+                     [:set-run-state {:run-id run-id :period (:period run-ctx0) :state (row/state->json state-after)}])]))
     (count events)))
 
 ;;; Rebuild
@@ -238,9 +239,9 @@
 (defn rebuild!
   "Recreates the projected tables from the events table in one transaction. `ds` is a DataSource
   or connection. opts: :stream-id (or :run-id) rebuilds one stream; :root-id the streams of one
-  run tree; neither, everything. Tables in `unprojected` are left alone. Returns
-  {:streams n :events n}."
-  [ds {:keys [stream-id run-id root-id]}]
+  run tree; neither, everything. Tables in `unprojected` are left alone. :progress, if given, is
+  called with {:done n :total n} after every 1000 streams. Returns {:streams n :events n}."
+  [ds {:keys [stream-id run-id root-id progress]}]
   (let [stream-id (or stream-id run-id)]
     (jdbc/with-transaction [tx ds]
       (let [stmts (psql/for-tx tx)
@@ -249,5 +250,48 @@
                           :else (do (doseq [c clear-order] (psql/call-stmt stmts tx c {}))
                                     (psql/call-stmt stmts tx :select-streams {})))
             dels (deletions stmts tx)
-            ns (mapv #(rebuild-stream! stmts tx % dels (some? stream-id)) streams)]
-        {:streams (count streams) :events (reduce + ns)}))))
+            total (count streams)
+            ns (into []
+                     (map-indexed (fn [i s]
+                                    (let [n (rebuild-stream! stmts tx s dels (some? stream-id))]
+                                      (when (and progress (zero? (rem (inc i) 1000)))
+                                        (progress {:done (inc i) :total total}))
+                                      n)))
+                     streams)]
+        {:streams total :events (reduce + ns)}))))
+
+(declare service-active)
+
+(defn rebuild-command
+  "The `rebuild` subcommand over ds. opts: :stream-id or :root-id to scope, :force? to go on
+  although a node seems to be serving the database. `say` prints a line. Returns the exit code:
+  0 done, 1 refused, nothing found or failed."
+  [ds {:keys [stream-id root-id force?] :as opts} say]
+  (let [{:keys [locked-jobs listeners]} (service-active ds)
+        scope (cond stream-id (str "stream " stream-id) root-id (str "run tree " root-id) :else "all streams")]
+    (cond
+      (and (or (pos? locked-jobs) (pos? listeners)) (not force?))
+      (do (say (str "rebuild: a node seems to be serving this database (" locked-jobs " locked jobs, "
+                    listeners " job listeners); stop the service, or pass --force"))
+          1)
+
+      :else
+      (try
+        (say (str "rebuilding " scope))
+        (let [{:keys [streams events]} (rebuild! ds (assoc opts :progress #(say (str "  " (:done %) " of " (:total %) " streams"))))]
+          (if (and (or stream-id root-id) (zero? streams))
+            (do (say (str "rebuild: no events for " scope)) 1)
+            (do (say (str "rebuilt " streams " streams, " events " events")) 0)))
+        (catch Exception e
+          (say (str "rebuild failed, nothing was changed: " (ex-message e)))
+          1)))))
+
+(defn service-active
+  "Evidence that a node is serving the database: {:locked-jobs n :listeners n}, the unexpired
+  job locks and (PostgreSQL) sessions listening for job notifications. Both zero is not proof
+  that no node runs, as an idle node holds neither when jobs are disabled."
+  [ds]
+  (let [stmts (psql/for-tx ds)]
+    (jdbc/with-transaction [tx ds {:rollback-only true}]
+      {:locked-jobs (long (:n (psql/call-stmt stmts tx :count-locked-jobs {:now (OffsetDateTime/now)})))
+       :listeners (long (:n (psql/call-stmt stmts tx :count-job-listeners {})))})))

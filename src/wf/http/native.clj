@@ -107,6 +107,7 @@
     (cond
       (= :external/refused t) [(:status d) :external-task/refused nil]
       (= :variable/too-large t) [413 t nil]
+      (= :request/too-large t) [413 t nil]
       (= :api/error t) [(:status d) (:error d) (:explain d)]
       (= :wf.query/invalid t) [400 :query/invalid nil]
       (errors t) (conj (errors t) (:resources d))

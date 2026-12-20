@@ -8,7 +8,8 @@
     :authorize?    false turns enforcement off
     :extra-routes  reitit route data appended to the compatible API
     :external      wf.service.external/poller waking fetches; by default they only poll
-    :sealer        wf.audit.sealer handle behind /api/status/seals and /metrics; nil when off"
+    :sealer        wf.audit.sealer handle behind /api/status/seals and /metrics; nil when off
+    :max-body-bytes  largest request body (default wf.http.limits/default-max-bytes)"
   (:require [charred.api :as json]
             [clojure.string :as str]
             [reitit.coercion.malli :as malli]
@@ -23,6 +24,7 @@
             [wf.http.identity :as identity]
             [wf.http.importstatus :as importstatus]
             [wf.http.jobs :as jobs]
+            [wf.http.limits :as limits]
             [wf.http.messages :as messages]
             [wf.http.native :as native]
             [wf.http.runtime :as runtime]
@@ -61,6 +63,10 @@
             (update :body json/write-json-str)
             (assoc-in [:headers "Content-Type"] "application/json"))
         resp))))
+
+(defn- wrap-nosniff [handler]
+  (fn [req]
+    (update (handler req) :headers #(merge {"X-Content-Type-Options" "nosniff"} %))))
 
 (def ^:private status-body [:map [:status :string]])
 
@@ -118,10 +124,13 @@
 
 (defn handler
   "Build the Ring handler from explicit dependencies."
-  [{authenticator :auth identity-svc :identity :keys [authorize?] :or {authorize? true} :as deps}]
+  [{authenticator :auth identity-svc :identity :keys [authorize? max-body-bytes]
+    :or {authorize? true} :as deps}]
   (-> (ring/ring-handler (router deps) (ring/create-default-handler errors/default-responses))
       wrap-parse-json
+      (limits/wrap (or max-body-bytes limits/default-max-bytes))
       (cond-> (and identity-svc authorize?) (authz/wrap identity-svc))
       (cond-> authenticator (auth/wrap authenticator))
       errors/middleware
-      wrap-encode-json))
+      wrap-encode-json
+      wrap-nosniff))

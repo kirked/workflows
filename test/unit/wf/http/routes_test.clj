@@ -54,3 +54,13 @@
       (is (= 400 (:status r)))
       (is (= "InvalidRequestException" (get-in r [:body "type"]))))
     (is (= 400 (:status (call h :post "/in" "{oops"))))))
+
+(deftest hardening
+  (let [h (routes/handler {:max-body-bytes 8
+                           :extra-routes [["/in" {:post {:handler (fn [_] {:status 200 :body {:ok true}})}}]]})]
+    (testing "every response is marked as not to be sniffed"
+      (doseq [r [(call h :get "/api/status/live") (call h :get "/nope") (call h :get "/boom")]]
+        (is (= "nosniff" (get-in r [:headers "X-Content-Type-Options"])))))
+    (testing "the body limit applies to both APIs"
+      (is (= 413 (:status (call h :post "/in" "{\"n\":12345678}"))))
+      (is (= 200 (:status (call h :post "/in" "{\"n\":1}")))))))

@@ -15,6 +15,8 @@
                            :default #or [#env WF_HTTP_HOST "0.0.0.0"]}
         :port    #profile {:test    0
                            :default #long #or [#env WF_HTTP_PORT 8080]}
+        ;; largest request body; a larger one is refused with 413
+        :max-body-bytes #long #or [#env WF_MAX_BODY_BYTES 52428800]
         :options {}}
 
  :auth/mode  #keyword #or [#env WF_AUTH_MODE "direct"]
@@ -29,12 +31,29 @@
  :languages {:juel {:enabled true}
              :feel {:enabled true}}
 
+ ;; In-process evaluation pool (DESIGN 4.5): :max-threads and :queue bound the evaluations that
+ ;; run or wait; timed-out evaluations that are still running count as stuck, an expression that
+ ;; timed out is refused for :quarantine-ms, and at :max-stuck all evaluation is refused.
+ :evaluation {:max-threads   #long #or [#env WF_EVAL_MAX_THREADS 16]
+              :queue         64
+              :max-stuck     8
+              :quarantine-ms 60000}
+
  ;; symbol (or vector) of vars holding handler registries, from a project depending on the engine
  :handlers nil
 
  ;; http-connector; :allowed-hosts nil allows any host, else host, host:port or *.domain entries.
- ;; Keep :timeout-ms well under :jobs :lock-ms.
+ ;; Keep :timeout-ms well under :jobs :lock-ms. A response over :max-response-bytes fails.
+ ;; :block-private? refuses hosts that resolve to loopback, private, link-local (cloud metadata)
+ ;; or reserved addresses, checked on every redirect hop; :allow-private exempts host names,
+ ;; *.domain, IPs or CIDRs. On by default outside the local and test profiles.
  :connectors {:http {:allowed-hosts     nil
+                     :block-private?    #profile {:local   false
+                                                  :test    false
+                                                  :default #boolean #or [#env WF_CONNECTORS_BLOCK_PRIVATE "true"]}
+                     :allow-private     []
+                     :max-redirects     5
+                     :max-response-bytes 10485760
                      :timeout-ms        20000
                      :max-concurrent    10
                      :failure-threshold 5
