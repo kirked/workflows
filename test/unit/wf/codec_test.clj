@@ -38,30 +38,30 @@
 
 (defspec event-roundtrip-json 300
   (prop/for-all [ev (mg/generator e/Event)]
-    (let [back (codec/decode-event (codec/encode-event ev :json) :json)]
-      (= (norm ev) (norm back)))))
+                (let [back (codec/decode-event (codec/encode-event ev :json) :json)]
+                  (= (norm ev) (norm back)))))
 
 (defspec event-roundtrip-edn 300
   (prop/for-all [ev (mg/generator e/Event)]
-    (let [back (codec/decode-event (codec/encode-event ev :edn) :edn)]
-      (= (norm ev) (norm back)))))
+                (let [back (codec/decode-event (codec/encode-event ev :edn) :edn)]
+                  (= (norm ev) (norm back)))))
 
 (defspec data-roundtrip 300
   (prop/for-all [ev (mg/generator e/Event)
                  fmt (mg/generator [:enum :json :edn])]
-    (let [{:keys [type version data]} ev
-          back (codec/decode-data type version (codec/encode-data type data fmt) fmt)]
-      (= (norm data) (norm back)))))
+                (let [{:keys [type version data]} ev
+                      back (codec/decode-data type version (codec/encode-data type data fmt) fmt)]
+                  (= (norm data) (norm back)))))
 
 (defspec value-roundtrip 300
   (prop/for-all [x (mg/generator v/Value)
                  fmt (mg/generator [:enum :json :edn])]
-    (= (norm x) (norm (codec/decode-value (codec/encode-value x fmt) fmt)))))
+                (= (norm x) (norm (codec/decode-value (codec/encode-value x fmt) fmt)))))
 
 (defspec state-roundtrip 200
   (prop/for-all [s (mg/generator state/State)
                  fmt (mg/generator [:enum :json :edn])]
-    (= s (codec/decode-state (codec/encode-state s fmt) fmt))))
+                (= s (codec/decode-state (codec/encode-state s fmt) fmt))))
 
 (deftest every-type-roundtrips
   (doseq [t e/types
@@ -123,4 +123,4 @@
 
 (defspec generated-events-hold-no-stray-values 300
   (prop/for-all [ev (mg/generator e/Event)]
-    (nil? (codec/check-no-embedded-values ev))))
+                (nil? (codec/check-no-embedded-values ev))))

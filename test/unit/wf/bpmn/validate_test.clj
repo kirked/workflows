@@ -10,7 +10,9 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [wf.bpmn.validate :as v]))
+            [wf.bpmn.validate :as v]
+            [wf.feel :as feel]
+            [wf.lang :as lang]))
 
 (defn- run
   [dir n]
@@ -136,8 +138,8 @@
                                                          :elements 5}))))))
 
 (deftest qualified-calls-are-rejected
-  (let [call #'v/external-java-call
-        parse (fn [s] (:ok (wf.feel/parse-expression s)))]
+  (let [call lang/external-java-call
+        parse (fn [s] (:ok (feel/parse-expression s)))]
     (doseq [s ["java.lang.Math.abs(-1)" "acme.util.Foo.bar(1)" "Foo.bar(1)"]]
       (is (some? (call (parse s))) s))
     (doseq [s ["abs(-1)" "date and time(\"2026-01-01T00:00:00\")" "x.y + 1"]]

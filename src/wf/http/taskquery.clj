@@ -94,8 +94,8 @@
 (defn- cannot
   [field raw java]
   (dto/bad-request (if *quiet* "" (str "Cannot set query parameter '" field "' to value '" raw "': Cannot convert value "
-                        (if (= "java.util.Date" java) (str "\"" raw "\"") raw)
-                        " to java type " java))))
+                                       (if (= "java.util.Date" java) (str "\"" raw "\"") raw)
+                                       " to java type " java))))
 
 (def ^:private var-operators
   {"eq" "eq" "neq" "neq" "gt" "gt" "gteq" "gteq" "lt" "lt" "lteq" "lteq" "like" "like"

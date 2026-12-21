@@ -612,10 +612,6 @@
   [t]
   (= :async (get-in t [:waiting :kind])))
 
-(defn- after-wait?
-  [t]
-  (and (async-wait? t) (= :after (get-in t [:waiting :phase]))))
-
 (defn- job-priority
   [env e]
   (if-let [x (or (:job-priority e) (get-in env [:model :model/job-priority]))]
@@ -1525,7 +1521,7 @@
     (do (when (attachable (:type e)) (arm-boundaries! env tid e))
         (wait! env tid e))))
 
-(declare check-condition! run-handler!)
+(declare check-condition!)
 
 (defn- process!
   [env item]
@@ -2524,7 +2520,7 @@
         (cancel-instance! env t)))))
 
 (defn- cancel-one!
-  [env {:keys [step-id transition? text] :as ins}]
+  [env {:keys [step-id transition? text]}]
   (let [tok (token env step-id)
         what (str "Cancel " (if transition? "transition" "activity") " instance '"
                   (or text (str step-id)) "'")]

@@ -87,18 +87,6 @@
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
                                          {:builder-fn rs/as-unqualified-lower-maps})))])))
 
-
-(def ^:private derived
-  ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions"])
-
-(defn- dump
-  [{:keys [ds]}]
-  (into {} (for [t derived]
-             [t (set (map #(dissoc % :content)
-                          (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
-                                         {:builder-fn rs/as-unqualified-lower-maps})))])))
-
-
 (defn- restart
   [env def body]
   (call env :post (str "/process-definition/" def "/restart") body))

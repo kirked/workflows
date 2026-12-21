@@ -7,10 +7,13 @@
 ;   You must not remove this notice, or any other, from this software.
 
 (ns wf.projection.row-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [charred.api :as json]
+            [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :as s]
             [wf.engine.driver :as d]
-            [wf.projection.row :as row])
+            [wf.projection.row :as row]
+            [wf.schema.state :as state])
   (:import (java.time Instant)
            (java.util UUID)))
 
@@ -48,7 +51,7 @@
     (testing "file keeps its reference and descriptive fields in meta"
       (let [c (vc {:type :file :filename "a" :mime "text/plain" :ref (id 9) :size 3})]
         (is (= (id 9) (:file-id c)))
-        (is (= {"filename" "a" "mime" "text/plain" "size" 3} (charred.api/read-json (:meta c))))))
+        (is (= {"filename" "a" "mime" "text/plain" "size" 3} (json/read-json (:meta c))))))
     (testing "json text is canonical unless the original text was given"
       (is (= "{\"a\":1,\"b\":[2]}" (:text-value (vc {:type :json :value {:b [2] :a 1}}))))
       (is (= "{ \"b\": 1 }" (:text-value (vc {:type :json :value {:b 1} :raw "{ \"b\": 1 }"})))))
@@ -180,7 +183,7 @@
 
 (deftest every-event-the-engine-emits-maps-to-known-statements
   (let [drv (s/start "waits")
-        stmts (set (map second (re-seq #"-- :name (\S+)" (slurp (clojure.java.io/resource "sql/common/projection.sql")))))
+        stmts (set (map second (re-seq #"-- :name (\S+)" (slurp (io/resource "sql/common/projection.sql")))))
         special #{:upsert-variable :upsert-identity :upsert-rule :delete-history :migrate-open-rows}]
     (doseq [t ["ut" "rt" "timer" "msg" "sig"]] (d/complete! drv (first (d/waiting drv t))))
     (let [c (assoc ctx :run-id (:run-id drv) :root-id (:run-id drv))]
@@ -192,7 +195,7 @@
   (is (= (id 9) (:definition-id (row/next-ctx ctx (ev :run/migrated {:from-definition-id (id 1) :to-definition-id (id 9) :mapping {}}))))))
 
 (deftest state-json
-  (let [st (wf.schema.state/initial run (id 1))]
+  (let [st (state/initial run (id 1))]
     (is (string? (row/state->json st)))
     (is (nil? (row/state->json (assoc st :run/status :completed))))
     (is (nil? (row/state->json nil)))

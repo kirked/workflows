@@ -218,7 +218,7 @@
 
 (defn- match
   [{:keys [method path]}]
-  (some (fn [[methods re target :as rule]]
+  (some (fn [[methods re _target :as rule]]
           (when (and (methods method) (re-matches re path)) rule))
         rules))
 

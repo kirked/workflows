@@ -43,7 +43,7 @@
                        (map (comp str/lower-case :schema_name))
                        (jdbc/execute! ds ["SELECT schema_name FROM information_schema.schemata
                                            WHERE lower(schema_name) IN ('wf', 'wf_part')"]
-                                     {:builder-fn rs/as-unqualified-lower-maps})))))))))
+                                      {:builder-fn rs/as-unqualified-lower-maps})))))))))
 
 (deftest ^:docker postgres-roles-and-concurrent-start
   (when (some #{:postgres} (test-db/kinds))
@@ -57,10 +57,10 @@
           (is (= #{"wf_owner" "wf_service" "wf_maintenance"}
                  (into #{} (map :rolname)
                        (jdbc/execute! ds ["SELECT rolname FROM pg_roles WHERE rolname LIKE 'wf\\_%'"]
-                                     {:builder-fn rs/as-unqualified-lower-maps})))))
+                                      {:builder-fn rs/as-unqualified-lower-maps})))))
         (testing "schema owner"
           (is (= #{"wf_owner"}
                  (into #{} (map :schema_owner)
                        (jdbc/execute! ds ["SELECT schema_owner FROM information_schema.schemata
                                            WHERE schema_name IN ('wf', 'wf_part')"]
-                                     {:builder-fn rs/as-unqualified-lower-maps})))))))))
+                                      {:builder-fn rs/as-unqualified-lower-maps})))))))))

@@ -17,7 +17,8 @@
      :handler        the handler checks
    Writes are also checked by their services. Where Camunda reads the object through an authorized
    query first, a hidden one is reported as missing."
-  (:require [next.jdbc :as jdbc]
+  (:require [clojure.string :as str]
+            [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [reitit.ring :as ring]
             [wf.authz.context :as authz]
@@ -156,7 +157,7 @@
 
 (defn- suspend-instances
   "By definition, the permission is needed on all of its instances."
-  [{:keys [definitions] :as env} req]
+  [{:keys [definitions]} req]
   (let [{:keys [suspended processDefinitionId processDefinitionKey processInstanceIds]} (:body-params req)
         k (or processDefinitionKey
               (some->> processDefinitionId (definition/get-definition definitions) :model-key))]
@@ -589,7 +590,7 @@
   "The policy of a route template and method, or nil."
   [template method]
   (get-in (if (re-find prefixes template) compatible native)
-          [(clojure.string/replace template prefixes "") method]))
+          [(str/replace template prefixes "") method]))
 
 (defn- denied
   [req e]

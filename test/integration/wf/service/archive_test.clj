@@ -18,7 +18,6 @@
             [wf.archive.export :as export]
             [wf.audit.keys :as keys]
             [wf.audit.seal :as seal]
-            [wf.audit.tombstone :as tomb]
             [wf.audit.verify :as verify]
             [wf.http.routes :as routes]
             [wf.projection :as proj]

@@ -20,7 +20,7 @@
 (def cases (:cases (edn/read-string (slurp "test/models/engine/inclusive/expectations.edn"))))
 
 (defn- step!
-  [drv model [op x y]]
+  [drv _model [op x y]]
   (case op
     :start nil
     :complete (s/finish-at drv x y)

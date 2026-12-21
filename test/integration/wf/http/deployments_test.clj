@@ -14,8 +14,10 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [wf.http.adapter :as adapter]
             [wf.http.routes :as routes]
+            [wf.id :as id]
             [wf.projection :as proj]
             [wf.service.command :as cmd]
             [wf.service.deploy :as deploy]
@@ -116,7 +118,7 @@
 
 (defn- count-rows
   [{:keys [admin]} t]
-  (:n (first (jdbc/execute! admin [(str "SELECT COUNT(*) AS n FROM wf." t)] {:builder-fn next.jdbc.result-set/as-unqualified-lower-maps}))))
+  (:n (first (jdbc/execute! admin [(str "SELECT COUNT(*) AS n FROM wf." t)] {:builder-fn rs/as-unqualified-lower-maps}))))
 
 (deftest create-and-read
   (run-kinds
@@ -248,7 +250,7 @@
   (run-kinds
    (fn [env]
      (let [mk (fn [n src] (get (nth (create env [["deployment-name" n] ["deployment-source" src]]
-                                              [["a" "a.bpmn" (process n)]]) 2) "id"))
+                                            [["a" "a.bpmn" (process n)]]) 2) "id"))
            ids (vec (for [[n s] [["aa" "x"] ["bb" "y"] ["cc" nil]]]
                       (do (Thread/sleep 5) (if s (mk n s)
                                                (get (nth (create env [["deployment-name" n]] [["a" "a.bpmn" (process n)]]) 2) "id")))))
@@ -290,20 +292,20 @@
 
 (deftest delete
   (run-kinds
-   (fn [{:keys [svc command] :as env}]
+   (fn [{:keys [command] :as env}]
      (let [mk (fn [k] (let [b (nth (create env [["deployment-name" k]] [["a" "a.bpmn" (process k)]]) 2)]
                         [(get b "id") (first (keys (get b "deployedProcessDefinitions")))]))
            [id1 _] (mk "one")]
        (testing "plain delete"
-         (let [[st hs b] (call env :delete (str "/engine-rest/deployment/" id1))]
+         (let [[st _ b] (call env :delete (str "/engine-rest/deployment/" id1))]
            (is (= [204 true] [st (or (nil? b) (= "" b))]))
            (is (= 404 (first (call env :get (str "/engine-rest/deployment/" id1)))))
            (is (= 404 (first (call env :delete (str "/engine-rest/deployment/" id1)))))
            (is (= 0 (get (nth (call env :get "/engine-rest/deployment/count") 2) "count")))))
        (testing "running instances"
          (let [[id def-text] (mk "two")
-               def-id (wf.id/parse-definition def-text)
-               run (cmd/execute! command nil {:type :run/start :definition-id (:id def-id)})
+               def-id (id/parse-definition def-text)
+               _run (cmd/execute! command nil {:type :run/start :definition-id (:id def-id)})
                [st _ b] (call env :delete (str "/engine-rest/deployment/" id))]
            (is (= [500 "ProcessEngineException" 0] [st (get b "type") (get b "code")]))
            (is (= (str "ENGINE-03076 Deletion of process definition without cascading failed. Process definition with id: "
@@ -313,5 +315,4 @@
            (testing "cascade"
              (is (= 204 (first (call env :delete (str "/engine-rest/deployment/" id) :query {"cascade" "true"}))))
              (is (= 404 (first (call env :get (str "/engine-rest/deployment/" id)))))
-             (is (= 0 (count-rows env "runs")))
-             )))))))
+             (is (= 0 (count-rows env "runs"))))))))))

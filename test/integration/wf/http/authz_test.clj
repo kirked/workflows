@@ -26,8 +26,7 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]
             [wf.store.test-db :as test-db])
-  (:import (java.io ByteArrayInputStream)
-           (java.net URLDecoder)))
+  (:import (java.io ByteArrayInputStream)))
 
 (def ^:private roles {\A "wf-admin" \O "wf-operator" \D "wf-deployer"
                       \W "wf-worker" \U "wf-user" \V "wf-viewer"})
@@ -764,8 +763,8 @@
     (command "history/delete-run" "A" (fn [e _] {:run-id (ended! e)}))
     (command "history/delete-variable" "A"
              (fn [e _] {:variable-id (get (first (GET e "/engine-rest/history/variable-instance"
-                                                      (str "processInstanceId=" (ended! e))))
-                                         "id")}))
+                                                   (str "processInstanceId=" (ended! e))))
+                                          "id")}))
     (command "history/delete-decision" "A"
              (fn [e s] (admin! e (req :post (str "/decision-definition/" (:decision s) "/evaluate") {}))
                {:decision-id (get (first (GET e "/engine-rest/history/decision-instance")) "id")}))
@@ -1081,7 +1080,7 @@
       (creating "/history/process-instance/delete" run-write
                 (fn [e _] (req :post "/history/process-instance/delete" {:historicProcessInstanceIds [(ended! e)]})))
       (creating "/history/decision-instance/delete" run-write
-                (fn [e _] (req :post "/history/decision-instance/delete" {:historicDecisionInstanceIds ["x"]})))
+                (fn [_ _] (req :post "/history/decision-instance/delete" {:historicDecisionInstanceIds ["x"]})))
       (creating "/history/process-instance/set-removal-time" run-write
                 (fn [e _] (req :post "/history/process-instance/set-removal-time"
                                {:historicProcessInstanceIds [(ended! e)] :clearedRemovalTime true})) :nothing-there)

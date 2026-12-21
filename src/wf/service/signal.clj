@@ -114,8 +114,8 @@
   (let [defs (correlate/active-definitions svc definition-id)
         _ (when (and definition-id (empty? defs)
                      (empty? (:items (q/fetch! (:ds svc) (:engine svc)
-                                                      {:entity :process-definition
-                                                       :filter {"processDefinitionId" (id/uuid->text definition-id)}}))))
+                                               {:entity :process-definition
+                                                :filter {"processDefinitionId" (id/uuid->text definition-id)}}))))
             (fail :condition/not-found
                   (str "no deployed process definition found with id '" definition-text
                        "': processDefinition is null")))

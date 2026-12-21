@@ -48,10 +48,6 @@
            (swap! batches conj {:run-id (:run-id drv) :events evs :state-after (d/state drv)}))))
      batches]))
 
-(defn- with-root
-  [root evs]
-  (mapv #(assoc % :root-id root :recorded-at (:at %)) evs))
-
 (defn- waits-scenario
   "Everything in `waits` plus hand-made task, decision, incident and deletion events."
   []

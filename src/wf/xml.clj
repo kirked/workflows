@@ -15,7 +15,7 @@
    Node: {:tag [uri local] :attrs {[uri local] value} :text s :content [node] :loc [line col]}
    Unprefixed attributes have uri \"\"."
   (:import (java.io ByteArrayInputStream FilterInputStream InputStream)
-           (javax.xml.stream XMLInputFactory XMLStreamConstants XMLStreamException XMLStreamReader)))
+           (javax.xml.stream XMLInputFactory XMLStreamException XMLStreamReader)))
 
 (set! *warn-on-reflection* true)
 

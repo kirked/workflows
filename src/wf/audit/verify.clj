@@ -51,43 +51,43 @@
   ([ring seals] (check-seals ring seals nil))
   ([ring seals {:keys [partial?]}]
    (loop [[s & more] seals, prev nil, findings [], expected []]
-    (if (nil? s)
-      [findings expected]
-      (let [{:keys [seal-id last-event-id heads root prev-hash hash key-id signature]} s
-            at (fn [type & kvs] (apply finding type :seal-id seal-id kvs))
-            parsed (seal/bytes->heads heads)
-            ids (map first parsed)
-            fs (cond-> []
-                 (and (not (and partial? (nil? prev)))
-                      (not= seal-id (inc (long (or (:seal-id prev) 0)))))
-                 (conj (at :seal-gap :expected (inc (long (or (:seal-id prev) 0)))))
+     (if (nil? s)
+       [findings expected]
+       (let [{:keys [seal-id last-event-id heads root prev-hash hash key-id signature]} s
+             at (fn [type & kvs] (apply finding type :seal-id seal-id kvs))
+             parsed (seal/bytes->heads heads)
+             ids (map first parsed)
+             fs (cond-> []
+                  (and (not (and partial? (nil? prev)))
+                       (not= seal-id (inc (long (or (:seal-id prev) 0)))))
+                  (conj (at :seal-gap :expected (inc (long (or (:seal-id prev) 0)))))
 
-                 (and (not (and partial? (nil? prev)))
-                      (if prev
-                        (not (same? prev-hash (:hash prev)))
-                        (some? prev-hash)))
-                 (conj (at :seal-link-broken))
+                  (and (not (and partial? (nil? prev)))
+                       (if prev
+                         (not (same? prev-hash (:hash prev)))
+                         (some? prev-hash)))
+                  (conj (at :seal-link-broken))
 
-                 (and prev (<= (long last-event-id) (long (:last-event-id prev))))
-                 (conj (at :seal-bound-not-rising))
+                  (and prev (<= (long last-event-id) (long (:last-event-id prev))))
+                  (conj (at :seal-bound-not-rising))
 
-                 (nil? parsed) (conj (at :seal-heads-malformed))
+                  (nil? parsed) (conj (at :seal-heads-malformed))
 
-                 (and parsed (not= (count ids) (count (set ids))))
-                 (conj (at :seal-heads-duplicate))
+                  (and parsed (not= (count ids) (count (set ids))))
+                  (conj (at :seal-heads-duplicate))
 
-                 (and parsed (not (same? root (chain/merkle-root parsed))))
-                 (conj (at :seal-root-mismatch))
+                  (and parsed (not (same? root (chain/merkle-root parsed))))
+                  (conj (at :seal-root-mismatch))
 
-                 (not (same? hash (seal/seal-hash s)))
-                 (conj (at :seal-hash-mismatch))
+                  (not (same? hash (seal/seal-hash s)))
+                  (conj (at :seal-hash-mismatch))
 
-                 true
-                 (as-> fs
-                       (let [r (keys/check ring key-id seal-id (or hash (byte-array 0)) (or signature (byte-array 0)))]
-                         (cond-> fs (not= :ok r) (conj (at :seal-signature-invalid :reason r :key-id key-id))))))]
-        (recur more s (into findings fs)
-               (conj expected (when parsed (into {} (map (fn [[sid sq h]] [sid [sq h]])) parsed)))))))))
+                  true
+                  (as-> fs
+                        (let [r (keys/check ring key-id seal-id (or hash (byte-array 0)) (or signature (byte-array 0)))]
+                          (cond-> fs (not= :ok r) (conj (at :seal-signature-invalid :reason r :key-id key-id))))))]
+         (recur more s (into findings fs)
+                (conj expected (when parsed (into {} (map (fn [[sid sq h]] [sid [sq h]])) parsed)))))))))
 
 ;;; Anchor
 
@@ -160,7 +160,7 @@
 
 (defn- finish-stream
   "Checks one stream's events (in seq order) and folds its heads into acc."
-  [{:keys [st ds bounds deletions partial?] :as ctx} acc sid events]
+  [{:keys [st ds bounds deletions partial?]} acc sid events]
   (let [first-seq (:seq (first events))
         pred (when (and partial? (> (long first-seq) 1))
                (store/event-before st ds sid (dec (long first-seq))))
@@ -193,7 +193,7 @@
             acc events)))
 
 (defn- scan-events
-  [{:keys [st ds kind] :as ctx} scan-opts]
+  [{:keys [st ds] :as ctx} scan-opts]
   (let [flush (fn [acc]
                 (if-let [sid (:cur acc)]
                   (-> (finish-stream ctx acc sid (:buf acc)) (assoc :cur nil :buf []))

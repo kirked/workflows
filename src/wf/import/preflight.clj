@@ -206,10 +206,6 @@
        (sort-by (comp str key))
        (mapv (fn [[k fs]] (merge (make k fs) {:usages (count fs)} (affected fs))))))
 
-(defn- id-blockers
-  [db]
-  (when (seq (:tenants db)) nil))
-
 (defn- blockers
   [{:keys [db unsupported camunda8]}]
   (cond-> []

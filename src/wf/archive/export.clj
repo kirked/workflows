@@ -32,7 +32,6 @@
             [wf.archive.csv :as csv]
             [wf.audit.chain :as chain]
             [wf.audit.keys :as keys]
-            [wf.audit.seal :as seal]
             [wf.audit.verify :as verify]
             [wf.codec :as codec])
   (:import (java.io BufferedWriter File InputStream InputStreamReader OutputStream OutputStreamWriter)
@@ -319,7 +318,7 @@
   [{:keys [dir ring] :as deps} period expected]
   (let [{:keys [findings manifest hash]} (check-files deps period expected)]
     (if (or (nil? manifest) (some #(#{:archive-signature-invalid :archive-file-changed :archive-missing
-                                       :archive-unknown-format} (:type %)) findings))
+                                      :archive-unknown-format} (:type %)) findings))
       {:ok false :findings findings :hash hash}
       (let [seals (reduce-rows dir period "seals" (fn [acc r] (conj acc (row->seal r))) [])
             [seal-findings expected-heads] (verify/check-seals ring seals {:partial? true})

@@ -27,32 +27,32 @@
 
 (defspec number-round-trip 300
   (prop/for-all [n gen-number]
-    (let [u (id/text->uuid (str n))]
-      (and (= 8 (id/version u))
-           (= (str n) (id/uuid->text u))))))
+                (let [u (id/text->uuid (str n))]
+                  (and (= 8 (id/version u))
+                       (= (str n) (id/uuid->text u))))))
 
 (defspec uuid-round-trip 300
   (prop/for-all [u gen-api-uuid]
-    (let [t (str u)]
-      (and (= u (id/text->uuid t))
-           (= t (id/uuid->text u))))))
+                (let [t (str u)]
+                  (and (= u (id/text->uuid t))
+                       (= t (id/uuid->text u))))))
 
 (defspec any-string-total-and-deterministic 500
   (prop/for-all [s (gen/one-of [gen/string gen/string-alphanumeric (gen/fmap str gen-uuid)])]
-    (let [u (id/text->uuid s)]
-      (and (instance? UUID u) (= u (id/text->uuid s))))))
+                (let [u (id/text->uuid s)]
+                  (and (instance? UUID u) (= u (id/text->uuid s))))))
 
 (defspec hashed-ids-are-v8 300
   (prop/for-all [s gen/string-alphanumeric]
-    (let [u (id/text->uuid s)
-          t (id/uuid->text u)]
-      (or (= 8 (id/version u)) (= s t)))))
+                (let [u (id/text->uuid s)
+                      t (id/uuid->text u)]
+                  (or (= 8 (id/version u)) (= s t)))))
 
 (defspec orderings-agree 500
   (prop/for-all [a gen-uuid b gen-uuid]
-    (let [c (Integer/signum (id/compare-uuid a b))]
-      (and (= c (Integer/signum (compare (str a) (str b))))
-           (= c (Integer/signum (bytes-cmp a b)))))))
+                (let [c (Integer/signum (id/compare-uuid a b))]
+                  (and (= c (Integer/signum (compare (str a) (str b))))
+                       (= c (Integer/signum (bytes-cmp a b)))))))
 
 (defspec bytes-round-trip 100
   (prop/for-all [u gen-uuid] (= u (id/bytes->uuid (id/uuid->bytes u)))))
@@ -89,11 +89,11 @@
 
 (defspec prefixed-round-trip 200
   (prop/for-all [k gen/string-alphanumeric v gen/nat u gen-api-uuid]
-    (let [k (str "k" k)
-          t (id/definition-text k v u)
-          p (id/parse-definition t)]
-      (and (= u (id/text->uuid (id/uuid->text u)))
-           (or (not (str/includes? t ":")) (= {:id u :key k :version v} p))))))
+                (let [k (str "k" k)
+                      t (id/definition-text k v u)
+                      p (id/parse-definition t)]
+                  (and (= u (id/text->uuid (id/uuid->text u)))
+                       (or (not (str/includes? t ":")) (= {:id u :key k :version v} p))))))
 
 (deftest uuid7-layout-and-order
   (let [xs (repeatedly 5000 id/uuid7)]
@@ -118,5 +118,5 @@
 
 (defspec uuid7-timestamp 50
   (prop/for-all [ms (gen/large-integer* {:min 0 :max (dec (bit-shift-left 1 47))})]
-    (let [u ((id/make-generator (constantly ms) #(rand-int 1000)))]
-      (= ms (bit-shift-right (.getMostSignificantBits ^UUID u) 16)))))
+                (let [u ((id/make-generator (constantly ms) #(rand-int 1000)))]
+                  (= ms (bit-shift-right (.getMostSignificantBits ^UUID u) 16)))))

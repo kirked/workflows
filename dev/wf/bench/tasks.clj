@@ -16,7 +16,8 @@
    Loads the data set with SQL, runs each query with random parameters and prints a table
    of p50, p95 and max milliseconds. With `compare` the table is printed twice: without
    and with the indexes of migration 015. `explain` prints the plans of the cases whose label contains the text."
-  (:require [clojure.string :as str]
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [next.jdbc :as jdbc]
             [wf.query :as q]
             [wf.store.datasource :as datasource]
@@ -36,21 +37,21 @@
    quarter with two) or user; 90% belong to a process instance; every fifth has a variable."
   [ds n]
   (exec! ds
-        "INSERT INTO wf.deployments (deployment_id, name, created_at)
+         "INSERT INTO wf.deployments (deployment_id, name, created_at)
          VALUES ('00000000-0000-8000-0000-000000000001', 'bench', now())"
-        (str "INSERT INTO wf.definitions (definition_id, kind, model_key, version, deployment_id, file_id)
+         (str "INSERT INTO wf.definitions (definition_id, kind, model_key, version, deployment_id, file_id)
          SELECT ('00000000-0000-8000-0001-' || lpad(g::text, 12, '0'))::uuid, 'process', 'p' || g, 1,
                 '00000000-0000-8000-0000-000000000001', '00000000-0000-8000-0000-000000000002'
          FROM generate_series(1, " definitions ") g")
-        (str "INSERT INTO wf.memberships (user_id, group_id)
+         (str "INSERT INTO wf.memberships (user_id, group_id)
          SELECT DISTINCT 'u' || k, 'g' || ((k * m) % " groups ")
          FROM generate_series(0, " (dec users) ") k, unnest(ARRAY[1, 7, 13]) m")
-        (str "INSERT INTO wf.runs (run_id, open, period, root_id, definition_id, status, started_at, seq)
+         (str "INSERT INTO wf.runs (run_id, open, period, root_id, definition_id, status, started_at, seq)
          SELECT md5('r' || i)::uuid, true, date_trunc('month', now())::date, md5('r' || i)::uuid,
                 ('00000000-0000-8000-0001-' || lpad((1 + i % " definitions ")::text, 12, '0'))::uuid,
                 'active', now() - (" n " - i) * interval '1 second', 0
          FROM generate_series(1, " n ") i WHERE i % 10 <> 0")
-        (str "INSERT INTO wf.tasks (task_id, open, period, run_id, root_id, definition_id, process_step_id,
+         (str "INSERT INTO wf.tasks (task_id, open, period, run_id, root_id, definition_id, process_step_id,
                 name, assignee, priority, due_at, status, created_at)
          SELECT md5('t' || i)::uuid, true, date_trunc('month', now())::date,
                 CASE WHEN i % 10 <> 0 THEN md5('r' || i)::uuid END,
@@ -63,16 +64,16 @@
                 CASE WHEN i % 10 < 7 THEN now() + (i % 30) * interval '1 day' END,
                 'active', now() - (" n " - i) * interval '1 second'
          FROM generate_series(1, " n ") i")
-        (str "INSERT INTO wf.participants (participant_id, open, period, task_id, role, group_id, added_at)
+         (str "INSERT INTO wf.participants (participant_id, open, period, task_id, role, group_id, added_at)
          SELECT md5('g' || i || '-' || k)::uuid, true, date_trunc('month', now())::date, md5('t' || i)::uuid,
                 'candidate', 'g' || ((i / 5 + k * 31) % " groups "), now()
          FROM generate_series(1, " n ") i, generate_series(0, 1) k
          WHERE i % 5 >= 3 AND (k = 0 OR i % 4 = 0)")
-        (str "INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at)
+         (str "INSERT INTO wf.participants (participant_id, open, period, task_id, role, user_id, added_at)
          SELECT md5('u' || i)::uuid, true, date_trunc('month', now())::date, md5('t' || i)::uuid,
                 'candidate', 'u' || (i % " users "), now()
          FROM generate_series(1, " n ") i WHERE i % 5 >= 3 AND i % 10 = 3")
-        (str "INSERT INTO wf.variables (variable_id, open, period, run_id, scope_id, task_id, name, type,
+         (str "INSERT INTO wf.variables (variable_id, open, period, run_id, scope_id, task_id, name, type,
                 text_value, num_value, status, created_at)
          SELECT md5('v' || i)::uuid, true, date_trunc('month', now())::date, NULL, md5('t' || i)::uuid,
                 md5('t' || i)::uuid, 'tag', 'String', 'v' || (i % 100), NULL, 'created', now()
@@ -80,7 +81,7 @@
 
 (defn- statements
   [resource]
-  (->> (str/split (slurp (clojure.java.io/resource resource)) #"--;;")
+  (->> (str/split (slurp (io/resource resource)) #"--;;")
        (map str/trim)
        (remove str/blank?)))
 

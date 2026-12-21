@@ -197,8 +197,8 @@
                     [run (get (task run) "job-id")]))
             [r1 t1] (one)
             [r2 t2] (one)
-            [r3 t3] (one)
-            [r4 t4] (one)]
+            [_ t3] (one)
+            [_ t4] (one)]
         (testing "a task is listed with its details"
           (is (= "t1" (get (task r1) "topic")))
           (is (= t1 (get (ok (api env :get (str "/external-tasks/" t1))) "job-id"))))

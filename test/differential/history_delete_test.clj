@@ -12,7 +12,7 @@
    (see README): removal times (the integration tests check end plus time to live), cleanup job
    ids and dates, and the cleanup configuration, which reports enforcement off here."
   (:require [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]
+            [clojure.test :refer [deftest is]]
             [differential.events-test :as events]
             [differential.harness :as h]))
 

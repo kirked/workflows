@@ -11,13 +11,11 @@
    of [a b] integers. At each step the runner lists the valid commands for the current state in a
    deterministic order and picks (nth cmds (mod a n)); b chooses the variables sent with it. The
    same script always gives the same events."
-  (:require [clojure.test.check.generators :as gen]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
+            [clojure.test.check.generators :as gen]
             [unit.wf.engine.generative.invariants :as inv]
             [unit.wf.engine.generative.models :as models]
-            [wf.engine.driver :as d]
-            [wf.engine.evolve :as evo]
-            [wf.schema.state :as state]))
+            [wf.engine.driver :as d]))
 
 (def gen-script
   (gen/fmap (fn [[tree vs choices]]
@@ -51,16 +49,16 @@
         by-name (fn [kind] (->> (waiting kind) (map #(get-in (val %) [:waiting :name])) distinct sort))]
     (vec
      (concat
-      (for [[id t] (waiting :user-task)] {:op :complete :step id})
-      (for [[id t] (waiting :user-task)] {:op :task-complete :task (get-in t [:waiting :task-id])})
-      (for [[id t] (waiting :external-task)] {:op :complete :step id})
-      (for [[id t] (waiting :external-task)] {:op :fail :step id})
-      (for [kind [:user-task :external-task] [id t] (waiting kind) c models/error-codes
+      (for [[id _] (waiting :user-task)] {:op :complete :step id})
+      (for [[_ t] (waiting :user-task)] {:op :task-complete :task (get-in t [:waiting :task-id])})
+      (for [[id _] (waiting :external-task)] {:op :complete :step id})
+      (for [[id _] (waiting :external-task)] {:op :fail :step id})
+      (for [kind [:user-task :external-task] [id _] (waiting kind) c models/error-codes
             :when (caught? model s id c)]
         {:op :error :step id :code c})
       (for [n (by-name :message)] {:op :correlate :name n})
       (for [n (by-name :signal)] {:op :signal :name n})
-      (for [[id t] (waiting :timer)] {:op :timer :job (get-in t [:waiting :job-id])})))))
+      (for [[_ t] (waiting :timer)] {:op :timer :job (get-in t [:waiting :job-id])})))))
 
 (defn- vars-for
   [b n]

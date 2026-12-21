@@ -117,9 +117,9 @@
   (check-operand a) (check-operand b)
   (if (and (nil? a) (nil? b))
     0
-    (let [cls (arith-class a b)]
-      (let [r ((get-in arith-ops [op cls]) (conv cls a) (conv cls b))]
-        (if (= cls :bigint) (bigint r) r)))))
+    (let [cls (arith-class a b)
+          r ((get-in arith-ops [op cls]) (conv cls a) (conv cls b))]
+      (if (= cls :bigint) (bigint r) r))))
 
 (defn divide
   [a b]

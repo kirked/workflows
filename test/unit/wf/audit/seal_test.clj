@@ -8,6 +8,7 @@
 
 (ns wf.audit.seal-test
   (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [wf.audit.anchor :as anchor]
             [wf.audit.chain :as chain]
@@ -93,10 +94,6 @@
   []
   (doto (java.io.File/createTempFile "wf-anchor" ".jsonl") (.delete) (.deleteOnExit)))
 
-(defn- rec
-  [ring prev n]
-  (anchor/record (seal/build ring prev (* 10 n) heads (Instant/parse "2026-01-01T00:00:00Z"))))
-
 (deftest file-anchor-appends-and-chains
   (let [f (tmp-file)
         a (anchor/file f)
@@ -112,7 +109,7 @@
     (is (every? #(nil? (:error %)) (anchor/read-all a)))
     (testing "edited line"
       (let [lines (vec (line-seq (io/reader f)))]
-        (spit f (str (clojure.string/replace (first lines) "\"last-event-id\":10" "\"last-event-id\":11") "\n"
+        (spit f (str (str/replace (first lines) "\"last-event-id\":10" "\"last-event-id\":11") "\n"
                      (second lines) "\n"))
         (is (= [nil :line-chain] (map :error (anchor/read-all a))))))
     (testing "garbage line"

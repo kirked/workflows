@@ -36,6 +36,6 @@
 
 (defn routes
   "Route data for /schema; /deployment/registered is mounted with the deployment routes."
-  [svc]
+  [_svc]
   [["/schema/log" {:get {:handler (fn [req] (schema-log (dto/query req "version")))}
                    :post {:handler (fn [req] (schema-log (:version (dto/body req))))}}]])

@@ -8,7 +8,7 @@
 
 (ns unit.wf.lang-test
   (:require [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]
+            [clojure.test :refer [deftest is]]
             [wf.bpmn.validate :as v]
             [wf.engine.driver :as d]
             [wf.engine.expr :as expr]

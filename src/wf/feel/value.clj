@@ -35,7 +35,7 @@
   (:import (java.math BigDecimal BigInteger MathContext)
            (java.time Duration Instant LocalDate LocalDateTime LocalTime
                       OffsetTime Period ZoneOffset ZonedDateTime)
-           (java.util ArrayList Collection LinkedHashMap List Map UUID)))
+           (java.util ArrayList Collection LinkedHashMap List Map)))
 
 (defn- unsupported
   [x what]

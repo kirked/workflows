@@ -131,7 +131,7 @@
              [:body 0 "causeIncidentId"] [:body 0 "jobDefinitionId"])
    ;; statistics, candidate group count
    (ignoring (req :get "/process-definition/statistics?failedJobs=true&incidents=true")
-             [:body] )
+             [:body])
    (req :get "/process-definition/statistics?incidents=true&rootIncidents=true")
    (req :get "/task/report/candidate-group-count")
    ;; decisions and reports

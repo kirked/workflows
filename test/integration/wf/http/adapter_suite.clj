@@ -15,7 +15,7 @@
      :features  set of :large-body, :client-gone"
   (:require [clojure.test :refer [is testing]]
             [wf.http.adapter :as adapter])
-  (:import (java.io ByteArrayInputStream InputStream)
+  (:import (java.io InputStream)
            (java.net InetSocketAddress Socket URI)
            (java.net.http HttpClient HttpRequest HttpRequest$BodyPublishers HttpResponse$BodyHandlers)
            (java.time Duration)
@@ -35,7 +35,7 @@
       (read
         ([] (if (pos? @left) (do (swap! left dec) 0) -1))
         ([^bytes buf] (.read ^InputStream this buf 0 (alength buf)))
-        ([^bytes buf off len]
+        ([^bytes _buf _off len]
          (let [k (min len @left)]
            (if (zero? k)
              -1
@@ -157,13 +157,13 @@
             (is (= :unsupported (get @gone-log "a"))))))
     (testing "client leaving mid-body (streaming servers only; others never start the handler)"
       (when (contains? (:features adapter) :large-body)
-       (with-open [s (Socket.)]
-        (.connect s (InetSocketAddress. "127.0.0.1" (int port)) 5000)
-        (doto (.getOutputStream s)
-          (.write (.getBytes "POST /read-gone?id=b HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\nabc"))
-          (.flush))
-        (Thread/sleep 300))
-       (is (await-until 8000 #(get @gone-log "b")) "handler notices the broken body")))
+        (with-open [s (Socket.)]
+          (.connect s (InetSocketAddress. "127.0.0.1" (int port)) 5000)
+          (doto (.getOutputStream s)
+            (.write (.getBytes "POST /read-gone?id=b HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\nabc"))
+            (.flush))
+          (Thread/sleep 300))
+        (is (await-until 8000 #(get @gone-log "b")) "handler notices the broken body")))
     (testing "client leaving after sending the whole body"
       (with-open [s (Socket.)]
         (.connect s (InetSocketAddress. "127.0.0.1" (int port)) 5000)
@@ -201,9 +201,9 @@
   [adapter]
   (let [java (str (System/getProperty "java.home") "/bin/java")
         pb   (doto (ProcessBuilder. ^java.util.List
-                                    [java "-Xmx64m" "-cp" (System/getProperty "java.class.path")
-                                     "clojure.main" "-m" "integration.wf.http.adapter-suite"
-                                     (pr-str adapter)])
+                    [java "-Xmx64m" "-cp" (System/getProperty "java.class.path")
+                     "clojure.main" "-m" "integration.wf.http.adapter-suite"
+                     (pr-str adapter)])
                (.redirectErrorStream true))
         p    (.start pb)
         out  (slurp (.getInputStream p))]

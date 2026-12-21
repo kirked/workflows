@@ -51,8 +51,8 @@
 
 (deftest models-are-valid
   (let [p (prop/for-all [m models/gen-model]
-            (and (nil? (model/explain m))
-                 (empty? (:errors (validate/validate m)))))
+                        (and (nil? (model/explain m))
+                             (empty? (:errors (validate/validate m)))))
         r (check (* 2 num-tests) p)]
     (is (:pass? r) (pr-str (dissoc r :shrunk)))))
 
@@ -62,13 +62,13 @@
 
 (deftest invariants-hold
   (let [p (prop/for-all [s runner/gen-script]
-            (nil? (:violation (run s))))
+                        (nil? (:violation (run s))))
         r (check num-tests p)]
     (is (:pass? r) (report r #(select-keys (run %) [:violation :trace])))))
 
 (deftest runs-are-deterministic
   (let [p (prop/for-all [s runner/gen-script]
-            (= (d/events (:drv (run s))) (d/events (:drv (run s)))))
+                        (= (d/events (:drv (run s))) (d/events (:drv (run s)))))
         r (check (max 10 (quot num-tests 3)) p)]
     (is (:pass? r) (report r #(select-keys (run %) [:trace])))))
 

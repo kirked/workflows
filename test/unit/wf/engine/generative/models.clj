@@ -255,11 +255,11 @@
             (link! x out :default? true)
             [e out])
     :sub (let [s (el! :sub-process {})
-               [e x] (binding [*scope* s]
-                       (let [st (el! :start-event {:event {:kind :none}})
-                             [be bx] (build-block (:body b))
-                             en (el! :end-event {:event {:kind :none}})]
-                         (link! st be) (link! bx en) [st en]))]
+               _ (binding [*scope* s]
+                   (let [st (el! :start-event {:event {:kind :none}})
+                         [be bx] (build-block (:body b))
+                         en (el! :end-event {:event {:kind :none}})]
+                     (link! st be) (link! bx en) [st en]))]
            (with-boundaries s (:boundaries b)))
     :terminate [(el! :end-event {:event {:kind :terminate}}) nil]
     :error-end [(el! :end-event {:event {:kind :error :ref (str "R" (:code b)) :code (:code b)}}) nil]

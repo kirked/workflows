@@ -39,7 +39,7 @@
                     (if (:batch-id j)
                       {:batch-id (str (:batch-id j))}
                       {:definition-key (:model_key (query command :job-definition
-                                                        {:definition-id (:definition-id j)}))})))
+                                                          {:definition-id (:definition-id j)}))})))
     j))
 
 (defn get-job
@@ -63,17 +63,17 @@
   [{:keys [ids] :as command} {:keys [job-id definition-id process-step]} {:keys [retries] :as changes}
    actor]
   (definition-tx!
-   command definition-id actor
-   (fn
-     [tx]
-     (let [open (jobs/resolutions command tx job-id)]
-       (cond-> [(ev/decided :job/updated (assoc changes :job-id job-id) job-id)]
-         (and retries (zero? retries) (empty? open))
-         (conj (ev/decided :incident/raised
-                           {:incident-id (ids) :process-step process-step
-                            :kind :failed-job :job-id job-id}
-                           job-id))
-         (and retries (pos? retries)) (into open))))))
+    command definition-id actor
+    (fn
+      [tx]
+      (let [open (jobs/resolutions command tx job-id)]
+        (cond-> [(ev/decided :job/updated (assoc changes :job-id job-id) job-id)]
+          (and retries (zero? retries) (empty? open))
+          (conj (ev/decided :incident/raised
+                            {:incident-id (ids) :process-step process-step
+                             :kind :failed-job :job-id job-id}
+                            job-id))
+          (and retries (pos? retries)) (into open))))))
 
 (defn- update-batch-job!
   "Changes of a batch job are events of its batch stream."
@@ -99,7 +99,7 @@
 
 (defn- change!
   [{:keys [command]
-  :as svc} permission job-id changes {:keys [actor]}]
+    :as svc} permission job-id changes {:keys [actor]}]
   (let [j (checked svc permission job-id)]
     (authz/internal
      (if-let [run-id (:run-id j)]
@@ -137,9 +137,9 @@
      (if-let [run-id (:run-id j)]
        (cmd/execute! command run-id (cond-> {:type :job/delete :job-id job-id} actor (assoc :actor actor)))
        (definition-tx! command (:definition-id j) actor
-                       (fn [tx]
-                         (into [(ev/decided :job/completed {:job-id job-id :deleted true} job-id)]
-                               (jobs/resolutions command tx job-id))))))
+         (fn [tx]
+           (into [(ev/decided :job/completed {:job-id job-id :deleted true} job-id)]
+                 (jobs/resolutions command tx job-id))))))
     nil))
 
 (defn recalculate-due-date!
@@ -160,7 +160,7 @@
 
 (defn execute-now!
   [{:keys [command]
-  :as svc} job-id]
+    :as svc} job-id]
   (checked svc :job/execute job-id)
   (jobs/execute-now! command job-id)
   nil)
@@ -171,7 +171,6 @@
   (checked svc :job/read job-id)
   (when-let [r (query command :job-last-failure {:job-id job-id})]
     (:details (codec/decode-data :job/failed (long (:version r)) (:data r) :json))))
-
 
 ;;; Sets of jobs
 
@@ -211,8 +210,8 @@
 (defn- update-job-definition!
   [{:keys [command]} {:keys [job_definition_id definition_id]} changes actor]
   (definition-tx! command definition_id actor
-                  (fn [_] [(ev/decided :job-definition/updated
-                                       (assoc changes :job-definition-id job_definition_id))])))
+    (fn [_] [(ev/decided :job-definition/updated
+                         (assoc changes :job-definition-id job_definition_id))])))
 
 (defn set-job-definition-suspended!
   "Jobs created afterwards follow; existing ones only with :include-jobs?."
@@ -273,7 +272,7 @@
      (cmd/execute! command run_id (cond-> (assoc data :type command-type)
                                     actor (assoc :actor actor)))
      (definition-tx! command definition_id actor
-                     (fn [_] [(ev/decided event-type data job_id)]))))
+       (fn [_] [(ev/decided event-type data job_id)]))))
   nil)
 
 (defn resolve-incident!

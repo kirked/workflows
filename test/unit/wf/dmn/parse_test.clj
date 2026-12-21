@@ -10,8 +10,7 @@
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [wf.dmn.parse :as p]
-            [wf.schema.dmn :as schema]
-            [wf.xml :as xml]))
+            [wf.schema.dmn :as schema]))
 
 (defn- load-model
   [n]

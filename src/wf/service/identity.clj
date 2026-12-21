@@ -285,19 +285,20 @@
   "{:user-id :revision} or nil. A locked account fails whatever the password."
   [{:keys [ds locks] :as svc} user-id pw]
   (when (and (string? user-id) (string? pw))
-    (locking (nth locks (mod (hash user-id) (count locks)))
-      (let [r (row svc ds "user" user-id)
-            locked? (:locked? (user-map svc r))
-            stored (when-not locked? (:password_hash r))
-            {:keys [valid upgrade?]} (password/check pw stored)]
-        (cond
-          valid (do (when (or (pos? (:failed_logins r)) (:locked_until r))
-                      (q svc ds :reset-failed-logins {:identity-id user-id}))
-                    (when upgrade?
-                      (q svc ds :replace-password-hash {:identity-id user-id :old stored
-                                                        :password-hash (password/encode pw)}))
-                    {:user-id user-id :revision (:revision r)})
-          stored (do (record-failure! svc r) nil))))))
+    (let [lock (nth locks (mod (hash user-id) (count locks)))]
+      (locking lock
+        (let [r (row svc ds "user" user-id)
+              locked? (:locked? (user-map svc r))
+              stored (when-not locked? (:password_hash r))
+              {:keys [valid upgrade?]} (password/check pw stored)]
+          (cond
+            valid (do (when (or (pos? (:failed_logins r)) (:locked_until r))
+                        (q svc ds :reset-failed-logins {:identity-id user-id}))
+                      (when upgrade?
+                        (q svc ds :replace-password-hash {:identity-id user-id :old stored
+                                                          :password-hash (password/encode pw)}))
+                      {:user-id user-id :revision (:revision r)})
+            stored (do (record-failure! svc r) nil)))))))
 
 ;;; Users
 

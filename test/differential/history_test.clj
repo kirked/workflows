@@ -108,7 +108,7 @@
    (req :post "/job/${j}/execute")
    (fetch "B")
    (req :post "/external-task/${et}/complete" {:workerId "w1"})
-   (req :delete "/process-instance/${c}" )])
+   (req :delete "/process-instance/${c}")])
 
 (defn- lst
   ([path q] (lst path q nil))
@@ -194,15 +194,14 @@
                              {:externallyTerminated true}]})
            "businessKey")
      [(req :post p (assoc (s {}) :sorting [{:sortBy "businessKey" :sortOrder "desc"}
-                                           {:sortBy "startTime" :sortOrder "asc"}]))
-      ])))
+                                           {:sortBy "startTime" :sortOrder "asc"}]))])))
 
 (def ^:private activity-instances
   (let [p "/history/activity-instance"]
     (concat
      (lst p {:processInstanceId "${a}"} "activityId") (lst p {:processInstanceId "${b}"} "activityId")
      (lst p {:processInstanceId "${c}"} "activityId")
-(lst p {:processInstanceId "${a}"} "activityId")
+     (lst p {:processInstanceId "${a}"} "activityId")
      (lst p {:processInstanceId "${a}" :finished "true"} "activityId")
      (lst p {:processInstanceId "${b}" :unfinished "true"} "activityId")
      (lst p {:processInstanceId "${c}" :canceled "true"} "activityId")
@@ -226,7 +225,7 @@
         s (fn [m] (merge {:processInstanceBusinessKeyLike (str "%" sfx)} m))]
     (concat
      (lst p (s {}) "taskName") (lst p (s {}) "startTime") (lst p (s {}) "endTime")
-     (lst p (s {}) "assignee") (lst p (s {}) "taskDefinitionKey") 
+     (lst p (s {}) "assignee") (lst p (s {}) "taskDefinitionKey")
      (lst p (s {}) "priority") (lst p (s {}) "dueDate") (lst p (s {}) "taskId")
      (lst p (s {}) "processInstanceId") (lst p (s {}) "taskDescription")
      (lst p (s {}) "owner") (lst p (s {}) "followUpDate") (lst p (s {}) "activityInstanceId")
@@ -254,8 +253,7 @@
      (lst p (s {:processVariables "who_eq_zed"}))
      (lst p (s {:caseInstanceId "1"})) (lst p (s {:tenantIdIn "x"}))
      [(query p (assoc (s {}) :sortBy "assignee" :sortOrder "asc" :firstResult 1 :maxResults 1))
-      (query p (assoc (s {}) :sortBy "nope" :sortOrder "asc"))
-      ]
+      (query p (assoc (s {}) :sortBy "nope" :sortOrder "asc"))]
      (post p (s {}) "taskName")
      (post p (s {:orQueries [{:taskAssignee "dan"} {:taskAssignee "bob"}]}) "taskName")
      (post p (s {:orQueries [{:finished true :taskAssignee "bob"}]}) "taskName")
@@ -270,7 +268,7 @@
     (concat
      (lst p {:processInstanceId "${a}"} "variableName") (lst p {:processInstanceId "${b}"} "variableName")
      (lst p {:processInstanceId "${c}"} "variableName")
-          (lst p {:processInstanceId "${a}" :variableName "log"})
+     (lst p {:processInstanceId "${a}" :variableName "log"})
      (lst p {:processInstanceId "${a}" :variableNameLike "%o%"} "variableName")
      (lst p {:processInstanceId "${a}" :variableTypeIn "String"} "variableName")
      (lst p {:processInstanceId "${a}" :taskIdIn "${t}"})
@@ -285,8 +283,7 @@
       (query p {:processInstanceId "${a}" :sortBy "nope" :sortOrder "asc"})
       (req :get "/history/variable-instance/nope")]
      (post p {:processInstanceId "${a}"} "variableName")
-     (post p {:processInstanceId "${a}" :variableName "n" :variableNamesIgnoreCase true} "variableName")
-     )))
+     (post p {:processInstanceId "${a}" :variableName "n" :variableNamesIgnoreCase true} "variableName"))))
 
 (def ^:private incidents
   (let [p "/history/incident"]
@@ -307,9 +304,7 @@
      (lst p {:processInstanceId "${a}" :endTimeAfter "2000-01-01T00:00:00.000+0000"})
      (lst p {:processInstanceId "${a}" :tenantIdIn "x"})
      [(query p {:processInstanceId "${a}" :sortBy "incidentType" :sortOrder "asc"})
-      (query p {:processInstanceId "${a}" :sortBy "nope" :sortOrder "asc"})
-      ])))
-
+      (query p {:processInstanceId "${a}" :sortBy "nope" :sortOrder "asc"})])))
 
 (def ^:private job-logs
   (let [p "/history/job-log"

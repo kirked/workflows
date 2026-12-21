@@ -7,7 +7,8 @@
 ;   You must not remove this notice, or any other, from this software.
 
 (ns differential.harness-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
             [differential.harness :as h]))
 
 (deftest normalize-ids-and-timestamps
@@ -57,7 +58,7 @@
          (h/diff-results [{:status 200}] [{:status 404}]))))
 
 (deftest scenarios-are-readable
-  (is (= [:version :engine :deployment-lifecycle :deployment-duplicates :deployment-errors :runtime] (map :id (h/read-scenarios (clojure.java.io/file "test/differential/scenarios.edn"))))))
+  (is (= [:version :engine :deployment-lifecycle :deployment-duplicates :deployment-errors :runtime] (map :id (h/read-scenarios (io/file "test/differential/scenarios.edn"))))))
 
 ;; Needs Docker (or CAMUNDA_URL) and a running target (TARGET_URL or TARGET_START=1).
 (deftest ^:differential phase-0-scenarios

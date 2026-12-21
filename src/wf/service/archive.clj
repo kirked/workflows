@@ -40,9 +40,9 @@
             [wf.schema.event :as ev]
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]
+            [wf.store.archive :as store]
             [wf.store.dialect :as dialect]
-            [wf.store.events :as events]
-            [wf.store.archive :as store])
+            [wf.store.events :as events])
   (:import (java.time Instant LocalDate ZoneOffset)
            (java.util HexFormat)))
 
@@ -107,14 +107,14 @@
   "Appends one event to the month's archive stream."
   [svc period type data]
   (definition/run-tx
-    svc
-    (fn [tx]
-      (let [now (definition/micros ((:clock svc)))
-            stored (definition/append! svc tx {:kind :archive :id (id/period-id period)
-                                               :period deploy/base-period :root-id nil}
-                                       [(ev/decided type (assoc data :period period))]
-                                       {:now now :actor nil :op-id ((:ids svc))})]
-        {:events stored}))))
+   svc
+   (fn [tx]
+     (let [now (definition/micros ((:clock svc)))
+           stored (definition/append! svc tx {:kind :archive :id (id/period-id period)
+                                              :period deploy/base-period :root-id nil}
+                                      [(ev/decided type (assoc data :period period))]
+                                      {:now now :actor nil :op-id ((:ids svc))})]
+       {:events stored}))))
 
 ;;; Checks
 

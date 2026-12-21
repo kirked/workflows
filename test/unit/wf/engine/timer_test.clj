@@ -9,7 +9,7 @@
 (ns unit.wf.engine.timer-test
   (:require [clojure.test :refer [deftest is testing]]
             [wf.engine.timer :as timer])
-  (:import (java.time Duration Instant LocalDateTime Period ZoneOffset ZonedDateTime)))
+  (:import (java.time Duration Instant LocalDateTime Period ZonedDateTime)))
 
 (def now (Instant/parse "2026-01-31T10:00:00Z"))
 (defn- i

@@ -17,8 +17,7 @@
             [wf.id :as id]
             [wf.service.definition :as definition]
             [wf.service.instance :as instance])
-  (:import (java.nio.charset StandardCharsets)
-           (java.time Instant)))
+  (:import (java.nio.charset StandardCharsets)))
 
 (def ^:private sorts
   #{"category" "key" "id" "name" "version" "deploymentId" "deployTime" "versionTag" "tenantId"})
@@ -125,7 +124,7 @@
          (group-by (comp :definition-id first)))))
 
 (defn- static-called
-  [{:keys [definitions] :as svc}]
+  [svc]
   (fn [req]
     (let [d (by-id svc req (fn [text]
                              (dto/fail 404 "InvalidRequestException"
@@ -138,7 +137,7 @@
       (dto/ok (vec (for [[_ pairs] (sort-by (comp (juxt :model-key :version) first first) from)
                          :let [target (ffirst pairs)
                                dt (get visible (id/definition-text (:model-key target) (:version target)
-                                                                   (:definition-id target)))]
+                                                 (:definition-id target)))]
                          :when dt]
                      (assoc dt
                             :calledFromActivityIds (vec (sort (map second pairs)))
@@ -232,7 +231,7 @@
   (dto/fail status type (str "Cannot instantiate process definition " text ": " message) code))
 
 (defn- start!
-  [{:keys [instances] :as svc} req prefix d]
+  [{:keys [instances]} req prefix d]
   (let [{:keys [variables businessKey withVariablesInReturn startInstructions]} (dto/body req)
         text (:text d)]
     (when (seq startInstructions)
@@ -284,7 +283,7 @@
 ;;; Routes
 
 (defn- tenant-routes
-  [svc]
+  [_svc]
   (let [missing (fn [req] (no-key (dto/path req :key) (dto/path req :tenant)))
         refused {:handler dto/refuse-tenant}]
     ["/key/{key}/tenant-id/{tenant}"

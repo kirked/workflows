@@ -77,9 +77,9 @@
     (cond
       (nil? base) nil
       (instance? Implicit base)
-      (let [[found v] (let [d (:data base)]
-                        (let [[f1 v1] (lookup d p)]
-                          (if f1 [f1 v1] [(contains? d (kebab p)) (get d (kebab p))])))]
+      (let [d (:data base)
+            [f1 v1] (lookup d p)
+            [found v] (if f1 [f1 v1] [(contains? d (kebab p)) (get d (kebab p))])]
         (cond found v
               (contains? (implicit-props (:kind base)) p) nil
               :else (c/el-error (str "no property " p " on " (:kind base)) {:property p})))
@@ -134,9 +134,11 @@
 
 (defn- sized
   [r]
-  (long (cond (string? r) (count r) (coll? r) (count r) (instance? java.util.Collection r) (.size ^java.util.Collection r)
-        (instance? java.util.Map r) (.size ^java.util.Map r)
-        :else (c/el-error "size of unsupported value" {}))))
+  (long (cond (string? r) (count r)
+              (coll? r) (count r)
+              (instance? java.util.Collection r) (.size ^java.util.Collection r)
+              (instance? java.util.Map r) (.size ^java.util.Map r)
+              :else (c/el-error "size of unsupported value" {}))))
 
 ;; Joda uses Y for year-of-era; java.time's Y is week-year
 (defn- joda-pattern
@@ -203,7 +205,7 @@
    "keySet" {:arity #{0} :f (fn [r _ _] (if (map? r) (set (keys r)) (c/el-error "not a map" {})))}
    "values" {:arity #{0} :f (fn [r _ _] (if (map? r) (vec (vals r)) (c/el-error "not a map" {})))}
    "indexOf" {:arity #{1} :f (fn [r [a] _] (if (string? r) (long (.indexOf ^String r (c/to-string a)))
-                                              (long (.indexOf ^java.util.List (vec r) a))))}
+                                               (long (.indexOf ^java.util.List (vec r) a))))}
    "startsWith" {:arity #{1} :f (fn [r [a] _] (str/starts-with? (str-recv r "startsWith") (c/to-string a)))}
    "endsWith" {:arity #{1} :f (fn [r [a] _] (str/ends-with? (str-recv r "endsWith") (c/to-string a)))}
    "toUpperCase" {:arity #{0} :f (fn [r _ _] (str/upper-case (str-recv r "toUpperCase")))}
@@ -225,9 +227,9 @@
                                  (vec (if n (.split (regex a) s (int (c/to-long n))) (.split (regex a) s)))))}
    "toString" {:arity #{0 1}
                :f (fn [r args _]
-                   (cond (seq args) (format-date r (first args))
-                         (instance? wf.el.spin.Spin r) (spin/to-text r)
-                         :else (c/to-string r)))}
+                    (cond (seq args) (format-date r (first args))
+                          (instance? wf.el.spin.Spin r) (spin/to-text r)
+                          :else (c/to-string r)))}
    "toInstant" {:arity #{0} :f (fn [r _ _] (->instant r))}
    "parse" {:arity #{1} :f (fn [_ [a] _] (parse-date a))}
    "plusWeeks" {:arity #{1} :f (fn [r a _] ((date-plus 604800 1) r a))}
@@ -246,14 +248,14 @@
    "getEntryMap" {:arity #{0} :f (fn [r _ _] r)}
    "collectEntries" {:arity #{1} :f (fn [r [a] _] (vec (keep #(index-get % a) (->coll r))))}
    "getVariableNames" {:arity #{0} :f (fn [r _ ctx] (exec-recv r "getVariableNames")
-                                         (into (sorted-set) (map #(if (keyword? %) (name %) (str %))) (keys (:vars ctx))))}
+                                        (into (sorted-set) (map #(if (keyword? %) (name %) (str %))) (keys (:vars ctx))))}
    ;; side effect: surfaces as an :invoke on bean "execution"; the engine applies it and re-runs
    "setVariable" {:arity #{2} :f (fn [r args ctx]
-                                    (exec-recv r "setVariable")
-                                    (let [k ["execution" "setVariable" (vec args)]]
-                                      (if (contains? (:invoked ctx) k)
-                                        (get (:invoked ctx) k)
-                                        (invoke! {:bean "execution" :method "setVariable" :args (vec args)}))))}
+                                   (exec-recv r "setVariable")
+                                   (let [k ["execution" "setVariable" (vec args)]]
+                                     (if (contains? (:invoked ctx) k)
+                                       (get (:invoked ctx) k)
+                                       (invoke! {:bean "execution" :method "setVariable" :args (vec args)}))))}
    "intValue" {:arity #{0} :f (fn [r _ _] (c/to-long r))}
    "longValue" {:arity #{0} :f (fn [r _ _] (c/to-long r))}
    "doubleValue" {:arity #{0} :f (fn [r _ _] (c/to-double r))}
@@ -271,7 +273,7 @@
    "toDate" {:arity #{0} :f (fn [r _ _] (Date/from (->instant r)))}
    "getVariable" {:arity #{1} :f (fn [r [a] ctx] (when (instance? Implicit r) (second (lookup (:vars ctx) (c/to-string a)))))}
    "getVariableLocal" {:arity #{1} :f (fn [r [a] ctx] (when (instance? Implicit r)
-                                                          (second (lookup (or (:local-vars ctx) (:vars ctx)) (c/to-string a)))))}
+                                                        (second (lookup (or (:local-vars ctx) (:vars ctx)) (c/to-string a)))))}
    "hasVariable" {:arity #{1} :f (fn [r [a] ctx] (and (instance? Implicit r) (first (lookup (:vars ctx) (c/to-string a)))))}})
 
 (defn value-method?

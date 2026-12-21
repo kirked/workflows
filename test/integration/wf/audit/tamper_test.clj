@@ -10,7 +10,8 @@
   "Sealing under concurrent, held and rolled back writers, key rotation, and detection of direct
    changes to sealed events, seals and the anchor, on H2 and, with Docker, PostgreSQL 16 (writers
    and the sealer run as wf_service; tampering as the owner)."
-  (:require [clojure.java.io :as io]
+  (:require [charred.api :as json]
+            [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
@@ -22,9 +23,9 @@
             [wf.audit.seal :as seal]
             [wf.audit.sealer :as sealer]
             [wf.audit.verify :as verify]
+            [wf.authz.context :as authz]
             [wf.http.authz :as http-authz]
             [wf.http.routes :as routes]
-            [wf.authz.context :as authz]
             [wf.store.datasource :as datasource]
             [wf.store.events :as events]
             [wf.store.migrate :as migrate]
@@ -515,14 +516,14 @@
        (testing "attacker's own key throughout"
          (let [bounds (mapv #(seal-bound env %) [1 2 3])]
            (on [:anchor-mismatch :seal-signature-invalid]
-             (fn [tx]
-               (sql! tx "DELETE FROM wf.seals")
-               (let [ring (keys/from-pair "k1" attacker)]
-                 (loop [prev nil, from 0, [b & more] bounds]
-                   (when b
-                     (let [s (seal/build ring prev b (store/range-heads (:st env) tx from b) (now-us))]
-                       (store/insert-seal! (:st env) tx s)
-                       (recur {:seal_id (:seal-id s) :hash (:hash s)} b more)))))))))))))
+               (fn [tx]
+                 (sql! tx "DELETE FROM wf.seals")
+                 (let [ring (keys/from-pair "k1" attacker)]
+                   (loop [prev nil, from 0, [b & more] bounds]
+                     (when b
+                       (let [s (seal/build ring prev b (store/range-heads (:st env) tx from b) (now-us))]
+                         (store/insert-seal! (:st env) tx s)
+                         (recur {:seal_id (:seal-id s) :hash (:hash s)} b more)))))))))))))
 
 (defn- file-env
   [env]
@@ -655,13 +656,13 @@
                                         :server-name "localhost" :server-port 80}))]
        (try
          (let [r (get! "/api/status/seals" nil)
-               body (charred.api/read-json (:body r))]
+               body (json/read-json (:body r))]
            (is (= 200 (:status r)))
            (is (= 3 (get-in body ["last-seal" "seal-id"])))
            (is (= "k1" (get body "signing-key-id")))
            (is (not (str/includes? (:body r) "PRIVATE"))))
          (let [r (get! "/api/status/seals" "verify=true")
-               body (charred.api/read-json (:body r))]
+               body (json/read-json (:body r))]
            (is (= true (get-in body ["verification" "ok"]))))
          (is (= 400 (:status (get! "/api/status/seals" "verify=true&stream=nope"))))
          (testing "no Prometheus endpoint; metrics go through OpenTelemetry"
@@ -670,7 +671,7 @@
            (let [r ((routes/handler {}) {:request-method :get :uri "/api/status/seals"
                                          :headers {"accept" "application/json"} :scheme :http
                                          :server-name "localhost" :server-port 80})]
-             (is (= {"enabled" false} (charred.api/read-json (:body r))))))
+             (is (= {"enabled" false} (json/read-json (:body r))))))
          (finally (sealer/stop! svc)))))))
 
 (deftest status-routes-need-system-read

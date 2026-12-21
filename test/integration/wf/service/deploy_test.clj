@@ -103,10 +103,6 @@
     (is (:ok (chain/verify-stream es)) (pr-str (chain/verify-stream es)))
     es))
 
-(defn- ids
-  [r]
-  (mapv :definition-id (:definitions r)))
-
 (deftest deploy-and-versions
   (run-kinds
    (fn [{:keys [svc admin] :as env}]
@@ -286,7 +282,7 @@
 
 (deftest rebuild-matches-incremental
   (run-kinds
-   (fn [{:keys [svc admin ds] :as env}]
+   (fn [{:keys [svc admin ds]}]
      (let [a (deploy/deploy! svc {:name "a" :source "s" :resources [(bpmn "a.bpmn" "alpha") {:name "g.dmn" :bytes two-decisions}]
                                   :activation-time (.plusSeconds (Instant/now) 60)})
            b (deploy/deploy! svc {:name "b" :resources [(bpmn "a.bpmn" "alpha") (bpmn "b.bpmn" "beta")]})

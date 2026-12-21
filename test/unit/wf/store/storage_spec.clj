@@ -50,7 +50,7 @@
    (jdbc/execute! ds ["SELECT table_name, column_name, is_nullable
                        FROM information_schema.columns
                        WHERE lower(table_schema) = 'wf'"]
-                 {:builder-fn rs/as-unqualified-lower-maps})))
+                  {:builder-fn rs/as-unqualified-lower-maps})))
 
 (defn schema-problems
   "Differences between spec and live schema, as strings. With complete? false

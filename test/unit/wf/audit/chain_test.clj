@@ -95,7 +95,7 @@
 
 (defspec generated-streams-verify 100
   (prop/for-all [evs (mg/generator [:vector {:min 1 :max 6} e/Event])]
-    (:ok (chain/verify-stream (stream evs)))))
+                (:ok (chain/verify-stream (stream evs)))))
 
 (defn- flip
   [^bytes b]

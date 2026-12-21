@@ -9,8 +9,7 @@
 (ns wf.store.schema-test
   "The 21 tables of STORAGE.md on both databases: shape, keys, partitions,
    role rights and migration round trip."
-  (:require [clojure.set :as set]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]

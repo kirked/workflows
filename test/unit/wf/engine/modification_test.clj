@@ -112,8 +112,7 @@
        "<endEvent id=\"e\"/>" (flow "s" "A") (flow "A" "e") (flow "M" "e") (flow "Q" "e")))
 
 (deftest multi-instance-bodies-and-instances
-  (let [drv (run mi nil)
-        counter #(get-in (d/state drv) [:variables %])]
+  (let [drv (run mi nil)]
     (mod! drv [{:kind :start-before :element-id "M#multiInstanceBody"}])
     (is (= 2 (count (d/waiting drv "M"))))
     (mod! drv [{:kind :start-before :element-id "M"}])

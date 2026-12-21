@@ -156,7 +156,7 @@
                                                 :filter {"kind" "process"}}))
                   (sort-by (juxt :model-key :version)))
         counts (definition/process-statistics definitions (map :definition-id rows)
-                 {:failed-jobs? (flag req "failed-jobs") :incidents (or incidents (when t :all)) :type t})]
+                                              {:failed-jobs? (flag req "failed-jobs") :incidents (or incidents (when t :all)) :type t})]
     (items (map (fn [d]
                   (let [c (get counts (:definition-id d))]
                     {:definition-id (:definition-id d) :key (:model-key d) :version (:version d)

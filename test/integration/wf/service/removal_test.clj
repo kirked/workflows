@@ -284,8 +284,7 @@
                       (do (is (pos? n))
                           (is (nil? t))
                           (is (zero? (scalar (:admin env) "SELECT COUNT(*) FROM wf.events WHERE data IS NOT NULL AND stream_id = ? AND type <> 'history/deleted'"
-                                             (parse-uuid (:a ids)))))))))
-                ))
+                                             (parse-uuid (:a ids)))))))))))
             (testing "rebuild does not bring the data back"
               (when (not= :purge mode) (is (verified? env)))
               (proj/rebuild! (:admin env) {})

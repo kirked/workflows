@@ -9,7 +9,8 @@
 (ns wf.query.integration-test
   "The query builder against migrated tables on H2 and PostgreSQL: rows are
    inserted by hand, and both databases must give the same answers."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [wf.query :as q]
             [wf.query.error :as err]
@@ -33,8 +34,8 @@
   [ds table row]
   (let [cols (keys row)]
     (jdbc/execute-one!
-     ds (into [(str "INSERT INTO wf." table " (" (clojure.string/join ", " (map #(clojure.string/replace (name %) "-" "_") cols))
-                    ") VALUES (" (clojure.string/join ", " (repeat (count cols) "?")) ")")]
+     ds (into [(str "INSERT INTO wf." table " (" (str/join ", " (map #(str/replace (name %) "-" "_") cols))
+                    ") VALUES (" (str/join ", " (repeat (count cols) "?")) ")")]
               (map row) cols))))
 
 (def ^:private long-text (apply str (repeat 150 "x")))
@@ -127,7 +128,6 @@
         vi   (fn [spec k] (vec (sort (cmp (merge {:entity :variable-instance} spec) k))))
         pd   (fn [spec k] (vec (sort (cmp (merge {:entity :process-definition} spec) k))))
         sub  (fn [e filter] (vec (sort (map str (cmp {:entity e :filter filter} :id)))))
-        bk   (fn [m] (:business-key m))
         us   (fn [& ns] (mapv #(str (u %)) ns))]
     [;; open flag
      ["open default" (pi {}) ["A-1" "A-2" "A-3" "B-1" "C-1"]]
@@ -218,7 +218,7 @@
      ["exec instance" (ex {"processInstanceId" (u 22)} :id) (us 32 33)]
      ["exec signal" (ex {"signalEventSubscriptionName" "stop"} :id) (us 34)]
      ["exec message" (ex {"messageEventSubscriptionName" "order-paid"} :id) (us 31 32)]
-     ["exec suspended" (ex {"suspended" true} :id) (us )]
+     ["exec suspended" (ex {"suspended" true} :id) (us)]
      ["exec vars" (ex {"variables" "amount_gt_100"} :id) (us 32 33)]
      ["exec closed excluded" (count (run-q ds eng {:entity :execution})) 4]
      ["exec compat" (cmp {:entity :execution :filter {"activityId" "wait"}} :processInstanceId) [(str (u 24))]]

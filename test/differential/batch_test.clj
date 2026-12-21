@@ -265,7 +265,7 @@
      (post "/process-instance/message-async" {:messageName "x" :processInstanceIds pis})
      (post (str "/process-instance/" pi "/modification-async") {:instructions [{:type "cancel" :activityId "A"}]})
      (post "/modification/executeAsync" {:processDefinitionId d :processInstanceIds pis
-                                          :instructions [{:type "cancel" :activityId "A"}]})
+                                         :instructions [{:type "cancel" :activityId "A"}]})
      (post "/job/retries" {:jobIds ["nope"] :retries 1})
      (post "/external-task/retries-async" {:externalTaskIds ["nope"] :retries 1})
      (post "/history/process-instance/delete" {:historicProcessInstanceIds pis})

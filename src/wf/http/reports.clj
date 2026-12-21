@@ -95,13 +95,13 @@
          (group-by (juxt :processDefinitionId (when group-by-name? :name)))
          (sort-by (fn [[[d n] _]] [(str d) (str n)]))
          (mapv (fn [[[d n] xs]]
-                 (let [{:keys [key version]} (id/parse-definition d)]
+                 (let [{:keys [version]} (id/parse-definition d)]
                    {:count (count xs)
                     :processDefinitionKey (:processDefinitionKey (first xs))
                     :processDefinitionId d
                     :processDefinitionName (get names d (get names (id/definition-text
-                                                                    (:processDefinitionKey (first xs))
-                                                                    version (:id (id/parse-definition d)))))
+                                                                     (:processDefinitionKey (first xs))
+                                                                     version (:id (id/parse-definition d)))))
                     :taskName n
                     :tenantId nil}))))))
 
@@ -116,7 +116,7 @@
                    after (assoc "finishedAfter" after)
                    before (assoc "finishedBefore" before))
           fetch (fn [filter] (dto/fetch svc (authz/scoped {:entity :history-task :open :any
-                                                                      :filter filter})))]
+                                                           :filter filter})))]
       (case report
         "count" (let [group (dto/query req "groupBy")]
                   (when-not (#{"taskName" "processDefinition"} group)

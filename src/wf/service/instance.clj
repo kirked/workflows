@@ -44,7 +44,7 @@
 
 (defn service
   "Service map; see the namespace doc."
-  [{:keys [kind ds] :as cfg}]
+  [{:keys [kind] :as cfg}]
   (dialect/check-kind! kind)
   (merge cfg
          {:stmts (statements kind)
@@ -305,7 +305,7 @@
   [svc exec-id]
   (if-let [s (kebab (q svc :get-step {:step-id exec-id}))]
     {:execution-id exec-id :run-id (:run-id s) :scope-id (scope-of svc (:run-id s) exec-id) :step? true}
-    (when-let [r (kebab (q svc :get-run {:run-id exec-id}))]
+    (when (kebab (q svc :get-run {:run-id exec-id}))
       {:execution-id exec-id :run-id exec-id :scope-id exec-id :step? false})))
 
 (defn modify-variables!
@@ -374,7 +374,7 @@
                                         configuration (assoc :configuration configuration)
                                         message (assoc :message message))
                       actor)]
-      (some #(when (and (= :incident/raised (:type %))) (get-in % [:data :incident-id])) (:events r)))))
+      (some #(when (= :incident/raised (:type %)) (get-in % [:data :incident-id])) (:events r)))))
 
 ;;; Reads
 

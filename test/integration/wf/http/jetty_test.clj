@@ -9,6 +9,7 @@
 (ns integration.wf.http.jetty-test
   (:require [clojure.test :refer [deftest is testing]]
             [integration.wf.http.adapter-suite :as suite]
+            [wf.http.adapter :as adapter]
             [wf.http.routes :as routes])
   (:import (java.net.http HttpResponse$BodyHandlers)))
 
@@ -36,7 +37,7 @@
 
 (deftest serves-the-ring-handler
   (let [h    (routes/handler {})
-        stop (wf.http.adapter/start h {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})
+        stop (adapter/start h {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})
         port (:port (meta stop))]
     (try
       (let [[status body] (#'suite/get-str (suite/client) port "/engine-rest/version")]

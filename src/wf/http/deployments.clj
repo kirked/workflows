@@ -28,7 +28,6 @@
             [wf.id :as id]
             [wf.query :as q]
             [wf.query.coerce :as coerce]
-            [wf.query.error :as qerr]
             [wf.service.deploy :as deploy])
   (:import (java.time Instant OffsetDateTime)
            (java.time.format DateTimeFormatter DateTimeParseException)))
@@ -56,7 +55,7 @@
            [n (second (re-find #"Message: ([^\n]*)" (str (:message e))))])))
 
 (defn- parse-error
-  [{:keys [resources kinds] :as d}]
+  [d]
   (if-let [[n sax] (malformed d)]
     (errors/error-response 500 "ProcessEngineException"
                            (str "ENGINE-09003 Could not parse '" n "'. " sax) 0)
@@ -202,7 +201,7 @@
            (try (Instant/parse s)
                 (catch DateTimeParseException _
                   (throw (ex-info (str "Invalid format for deployment-activation-time: " s)
-                                          {:type :deploy/bad-request}))))))))
+                                  {:type :deploy/bad-request}))))))))
 
 (defn- create-handler
   [svc prefix]
@@ -235,8 +234,8 @@
     (authz/scoped
      {:entity :deployment :style :compat
       :filter (into {} (filter (fn [[k _]] (names k))) qp)
-     :sort-by (get qp "sortBy") :sort-order (get qp "sortOrder")
-     :first-result (num "firstResult") :max-results (num "maxResults")})))
+      :sort-by (get qp "sortBy") :sort-order (get qp "sortOrder")
+      :first-result (num "firstResult") :max-results (num "maxResults")})))
 
 (defn- list-handler
   [{:keys [ds engine]}]
@@ -376,7 +375,7 @@
       ["/create" {:post {:middleware [#(multipart/wrap-multipart-params % {:store (byte-array-store/byte-array-store)})]
                          :handler (create-handler svc prefix)}}]
       ["/{id}" {:get {:handler (get-handler svc)}
-               :delete {:handler (delete-handler svc)}}]
+                :delete {:handler (delete-handler svc)}}]
       ["/{id}/redeploy" {:post {:handler (redeploy-handler svc prefix)}}]
       ["/{id}/resources" {:get {:handler (resources-handler svc)}}]
       ["/{id}/resources/{rid}" {:get {:handler (resource-handler svc false)}}]

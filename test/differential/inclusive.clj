@@ -18,8 +18,7 @@
             [clojure.string :as str]
             [hato.client :as http]
             [unit.wf.engine.support :as s]
-            [wf.engine.driver :as d])
-  (:import (java.nio.file Files)))
+            [wf.engine.driver :as d]))
 
 (def base (str (or (System/getenv "CAMUNDA_URL") "http://localhost:8080") "/engine-rest"))
 (def dir "test/models/engine/inclusive/")
@@ -260,14 +259,14 @@
                      (if (empty? bad)
                        "None.\n"
                        (str/join "\n" (for [{:keys [c cam]} bad]
-                                         (str "- `" (name (:id c)) "` (" (:model c) "): " (diagnoses (:id c) "undiagnosed")
-                                              " Camunda path (history order within a millisecond is unreliable): " (p (:path cam)) ".")))))
+                                        (str "- `" (name (:id c)) "` (" (:model c) "): " (diagnoses (:id c) "undiagnosed")
+                                             " Camunda path (history order within a millisecond is unreliable): " (p (:path cam)) ".")))))
                    "\n\n## Documented divergences (incident instead of Camunda exception)\n\n"
-                   (str/join "\n" (for [{:keys [c cam token-diffs]} (filter #(= :documented-divergence (:v %)) rows)]
-                                     (str "- `" (name (:id c)) "`: Camunda confirmed the :note. "
-                                          (if (:start-error cam)
-                                            (str "Start fails with `" (first (str/split-lines (:start-error cam))) "`; nothing persisted.")
-                                            (str "Completing b fails with ENGINE-02004 (no outgoing flow of the join selected) and rolls back; b stays open and a stays parked at the join.")))))
+                   (str/join "\n" (for [{:keys [c cam]} (filter #(= :documented-divergence (:v %)) rows)]
+                                    (str "- `" (name (:id c)) "`: Camunda confirmed the :note. "
+                                         (if (:start-error cam)
+                                           (str "Start fails with `" (first (str/split-lines (:start-error cam))) "`; nothing persisted.")
+                                           (str "Completing b fails with ENGINE-02004 (no outgoing flow of the join selected) and rolls back; b stays open and a stays parked at the join.")))))
                    "\n\n## Notes\n\n"
                    "- " (count cases) " cases (expectations.edn), not 37.\n"
                    "- Expectations corrected to Camunda: none; every expectation matched Camunda or was an engine defect.\n"

@@ -17,7 +17,6 @@
 
    Not provided: tenants, `deleteReason` of a historic batch, per-type job priorities."
   (:require [charred.api :as c]
-            [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.batch :as batch]
             [wf.http.dto :as dto]
@@ -89,7 +88,7 @@
   [svc]
   (fn [req]
     (dto/ok (batch->dto (or (row svc :batch (path-id req))
-                            (no-batch req "Batch with id '") )))))
+                            (no-batch req "Batch with id '"))))))
 
 (defn- list-handler
   [svc entity allowed ->dto]
@@ -345,7 +344,7 @@
       (create! svc "historic-instance-deletion" (texts ids) {:deleteReason deleteReason} req))))
 
 (defn- decision-ids
-  [{:keys [ds engine] :as svc} {:keys [historicDecisionInstanceIds historicDecisionInstanceQuery]}]
+  [svc {:keys [historicDecisionInstanceIds historicDecisionInstanceQuery]}]
   (distinct (concat historicDecisionInstanceIds
                     (when (map? historicDecisionInstanceQuery)
                       (map :id (dto/fetch svc (authz/scoped {:entity :history-decision-instance
@@ -521,7 +520,7 @@
 
 (defn routes
   "Route data below `prefix`; `svc` needs :ds :kind :command."
-  [{:keys [ds kind command] :as base}]
+  [{:keys [kind command] :as base}]
   (let [svc (assoc (select-keys base [:ds :kind :command])
                    :engine (q/engine kind)
                    :batches {:command command}
@@ -541,7 +540,7 @@
      ["/batch/{id}" {:get {:handler (get-handler svc)} :delete {:handler (delete-handler svc)}}]
      ["/batch/{id}/suspended" {:put {:handler (suspend-handler svc)}}]
      ["/process-instance/delete" {:post {:handler (run-batch svc "instance-deletion"
-                                                              "processInstanceIds is empty" delete-config)}}]
+                                                             "processInstanceIds is empty" delete-config)}}]
      ["/process-instance/delete-historic-query-based"
       {:post {:handler (run-batch svc "instance-deletion" "processInstanceIds is empty" delete-config)}}]
      ["/process-instance/suspended-async" {:post {:handler (suspension svc)}}]
@@ -571,12 +570,12 @@
      ["/decision-instance/delete" {:post {:handler (decision-delete svc)}}]
      ["/process-instance/set-removal-time"
       {:post {:handler (removal-batch svc "process-set-removal-time" process-removal-ids
-                                     "historicProcessInstances is empty")}}]
+                                      "historicProcessInstances is empty")}}]
      ["/decision-instance/set-removal-time"
       {:post {:handler (removal-batch svc "decision-set-removal-time" decision-removal-ids
-                                     "historicDecisionInstances is empty")}}]
+                                      "historicDecisionInstances is empty")}}]
      ["/batch/set-removal-time"
       {:post {:handler (removal-batch svc "batch-set-removal-time" batch-removal-ids
-                                     "historicBatches is empty")}}]
+                                      "historicBatches is empty")}}]
      ["/batch/{id}" {:get {:handler (get-history-handler svc)}
                      :delete {:handler (delete-history-handler svc)}}]]))

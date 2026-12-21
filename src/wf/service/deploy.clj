@@ -36,10 +36,8 @@
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
-            [wf.job-definition :as jobdef]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
-            [wf.service.identity :as identity]
             [wf.bpmn.multi-instance :as mi]
             [wf.bpmn.parse :as bpmn]
             [wf.bpmn.validate :as validate]
@@ -47,10 +45,12 @@
             [wf.engine.expr :as expr]
             [wf.engine.timer :as timer]
             [wf.id :as id]
+            [wf.job-definition :as jobdef]
             [wf.lang :as lang]
             [wf.projection :as proj]
             [wf.schema.event :as ev]
             [wf.service.command :as cmd]
+            [wf.service.identity :as identity]
             [wf.store.dialect :as dialect]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
@@ -59,8 +59,7 @@
             [wf.xml :as xml])
   (:import (java.sql SQLException)
            (java.time Instant LocalDate ZoneOffset)
-           (java.time.temporal ChronoUnit)
-           (java.util Arrays)))
+           (java.time.temporal ChronoUnit)))
 
 (def base-period
   "Period of deployment and definition streams and of deployed files; never archived."
@@ -360,7 +359,7 @@
 
 (defn- check-start-names!
   "`changes` are the pending definition events; the obsolete subscriptions are still present."
-  [{:keys [kind] :as svc} tx changes]
+  [{:keys [kind]} tx changes]
   (let [dropped (set (for [[d e] changes :when (= :definition/unsubscribed (:type e))] d))
         added (for [[d e] changes, s (get-in e [:data :subscriptions])] (assoc s :definition-id d))
         sq {:stmts (statements kind)}]

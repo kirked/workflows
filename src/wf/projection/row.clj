@@ -184,7 +184,7 @@
      [:set-run-start-step {:run-id (:run-id ctx) :period (:period ctx) :process-step process-step}]]))
 
 (defn- end-step
-  [ctx {:keys [data at]} status task-status task-reason incident-status]
+  [_ctx {:keys [data at]} status task-status task-reason incident-status]
   (let [id (:step-id data)]
     [[:close-step {:step-id id :status status :ended-at at}]
      [:close-step-task-variables {:step-id id}]
@@ -245,7 +245,7 @@
           (concat (map #(cand :user %) candidate-users)
                   (map #(cand :group %) candidate-groups)))))
 
-(defmethod project-event :task/assigned [ctx {:keys [data at actor seq] :as e}]
+(defmethod project-event :task/assigned [_ctx {:keys [data at actor seq] :as e}]
   (let [{:keys [task-id assignee action]} data
         p {:participant-id (derived-id "assignee" (:stream/id e) seq) :task-id task-id
            :assignee assignee :at at :by actor}]

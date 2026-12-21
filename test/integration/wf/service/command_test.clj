@@ -15,6 +15,7 @@
             [wf.audit.chain :as chain]
             [wf.bpmn.parse :as parse]
             [wf.engine.driver :as d]
+            [wf.engine.evolve :as evolve]
             [wf.service.command :as cmd]
             [wf.store.datasource :as datasource]
             [wf.store.events :as events]
@@ -133,7 +134,7 @@
          (let [es (assert-stream! env run-id)]
            (is (= :run/ended (:type (peek es))))
            (is (= "ann" (:actor (first (filter #(= (:op-id r3) (:op-id %)) es)))))
-           (is (= [(:state r4)] [(reduce wf.engine.evolve/evolve nil es)]))
+           (is (= [(:state r4)] [(reduce evolve/evolve nil es)]))
            (testing "recorded-at and root-id are hashed"
              (is (not (:ok (chain/verify-stream (update-in es [1 :recorded-at] #(.plusSeconds ^java.time.Instant % 1))))))
              (is (not (:ok (chain/verify-stream (assoc-in es [1 :root-id] (random-uuid))))))))
@@ -225,10 +226,10 @@
            _ (cmd/execute! ((:svc env) {}) run-id {:type :step/complete :step-id a})
            in-tx (promise) release (promise)
            holder (fn [tx m]
-                   (project! tx m)
-                   (when (some #(= :run/ended (:type %)) (:events m))
-                     (deliver in-tx true)
-                     @release))
+                    (project! tx m)
+                    (when (some #(= :run/ended (:type %)) (:events m))
+                      (deliver in-tx true)
+                      @release))
            ender (future (try (cmd/execute! ((:svc env) {:project! holder}) run-id
                                             {:type :run/cancel})
                               (catch Throwable t t)))
@@ -246,7 +247,7 @@
   (run-kinds
    (fn [env]
      (let [calls (atom [])
-           handler (fn [{:keys [bean method args]} _]
+           handler (fn [{:keys [method args]} _]
                      (swap! calls conj [method args])
                      (case method "discount" (* 2 (first args)) "vip" true))
            opts {:load-model (fn [_ _] (load-model "bean"))

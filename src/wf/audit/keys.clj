@@ -16,7 +16,7 @@
             [clojure.string :as str])
   (:import (java.security KeyFactory KeyPair KeyPairGenerator PrivateKey PublicKey Signature)
            (java.security.spec PKCS8EncodedKeySpec X509EncodedKeySpec)
-                      (java.util Base64)))
+           (java.util Base64)))
 
 (set! *warn-on-reflection* true)
 

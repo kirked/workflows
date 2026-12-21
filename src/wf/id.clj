@@ -8,7 +8,6 @@
 
 (ns wf.id
   "Identifiers (DESIGN 6.8): UUIDv7 generation and API text <-> UUID conversion."
-  (:require [clojure.string :as str])
   (:import (java.nio ByteBuffer)
            (java.nio.charset StandardCharsets)
            (java.security MessageDigest SecureRandom)

@@ -55,8 +55,8 @@
   (let [drv (start-model (model (str "<startEvent id=\"s\"/><parallelGateway id=\"f\"/>
     <userTask id=\"a\" camunda:asyncAfter=\"true\"/><userTask id=\"b\" camunda:asyncAfter=\"true\"/>
     <parallelGateway id=\"j\" camunda:asyncBefore=\"true\"/><endEvent id=\"e\"/>"
-                                (flow "s" "f") (flow "f" "a") (flow "f" "b") (flow "a" "j")
-                                (flow "b" "j") (flow "j" "e"))))]
+                                     (flow "s" "f") (flow "f" "a") (flow "f" "b") (flow "a" "j")
+                                     (flow "b" "j") (flow "j" "e"))))]
     (d/complete! drv (first (d/waiting drv "a")))
     (d/complete! drv (first (d/waiting drv "b")))
     (execute! drv "a")

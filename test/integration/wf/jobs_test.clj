@@ -160,206 +160,206 @@
 
 (deftest async-continuations
   (each-kind env
-    (let [seen (atom [])
-          _ (reset! (:probe env) (fn [_ n] (swap! seen conj n) true))
-          d (deploy! env "p" (str "<startEvent id=\"s\" camunda:asyncBefore=\"true\"/>"
-                                  (flow "s" "a")
-                                  (step "a" "camunda:asyncBefore=\"true\"" "b")
-                                  (step "b" "camunda:asyncAfter=\"true\"" "e")
-                                  "<endEvent id=\"e\"/>"))
+             (let [seen (atom [])
+                   _ (reset! (:probe env) (fn [_ n] (swap! seen conj n) true))
+                   d (deploy! env "p" (str "<startEvent id=\"s\" camunda:asyncBefore=\"true\"/>"
+                                           (flow "s" "a")
+                                           (step "a" "camunda:asyncBefore=\"true\"" "b")
+                                           (step "b" "camunda:asyncAfter=\"true\"" "e")
+                                           "<endEvent id=\"e\"/>"))
           ;; a long poll: progress comes from notifications
-          _ (with-executor env {:poll-ms 30000}
-              (fn [_]
-                (let [r (start! env d)]
-                  (is (await-true #(= "completed" (status env r))))
-                  (is (= ["a" "b"] @seen))
-                  (is (= 3 (count (completions env))))
-                  (is (empty? (job-rows env))))))])))
+                   _ (with-executor env {:poll-ms 30000}
+                       (fn [_]
+                         (let [r (start! env d)]
+                           (is (await-true #(= "completed" (status env r))))
+                           (is (= ["a" "b"] @seen))
+                           (is (= 3 (count (completions env))))
+                           (is (empty? (job-rows env))))))])))
 
 (deftest retries-and-incidents
   (each-kind env
-    (let [ok (atom false)
-          calls (atom 0)
-          _ (reset! (:probe env) (fn [_ _] (swap! calls inc) (when-not @ok (throw (ex-info "boom" {}))) true))
-          d (deploy! env "p" (str "<startEvent id=\"s\"/>" (flow "s" "a")
-                                  (step "a" "camunda:asyncBefore=\"true\"" "e") "<endEvent id=\"e\"/>"))]
-      (with-executor env {}
-        (fn [_]
-          (let [r (start! env d)
-                _ (is (await-true #(seq (open-incidents env))))
-                [j] (job-rows env r)
-                id (:job_id j)]
-            (is (= [0 3] [(:retries j) @calls]))
-            (is (= "boom" (:error_message j)))
-            (is (= "a" (:process_step_id (first (open-incidents env)))))
-            (is (re-find #"boom" (job/stacktrace (:jobs env) id)))
-            (is (thrown? Exception (job/execute-now! (:jobs env) id)))
-            (reset! ok true)
-            (job/set-retries! (:jobs env) id 1 {})
-            (is (await-true #(= "completed" (status env r))))
-            (is (empty? (open-incidents env))))))
-      (testing "retry cycle delays the next attempt"
-        (reset! ok false)
-        (let [d (deploy! env "c" (str "<startEvent id=\"s\"/>" (flow "s" "a")
-                                      (step "a" "camunda:asyncBefore=\"true\"" "e" (cycle-ext "R3/PT1H"))
-                                      "<endEvent id=\"e\"/>"))
-              r (start! env d)]
-          (with-executor env {}
-            (fn [_]
-              (is (await-true #(= 2 (:retries (first (job-rows env r))))))
-              (let [j (first (job-rows env r))]
-                (is (.isAfter ^Instant (instant (:due_at j)) (.plusSeconds (Instant/now) 3500)))
-                (is (nil? (:lock_owner j))))))
-          (testing "set due date makes it run now"
-            (reset! ok true)
-            (job/set-due-date! (:jobs env) (:job_id (first (job-rows env r))) (Instant/now) {})
-            (with-executor env {}
-              (fn [_] (is (await-true #(= "completed" (status env r))))))))))))
+             (let [ok (atom false)
+                   calls (atom 0)
+                   _ (reset! (:probe env) (fn [_ _] (swap! calls inc) (when-not @ok (throw (ex-info "boom" {}))) true))
+                   d (deploy! env "p" (str "<startEvent id=\"s\"/>" (flow "s" "a")
+                                           (step "a" "camunda:asyncBefore=\"true\"" "e") "<endEvent id=\"e\"/>"))]
+               (with-executor env {}
+                 (fn [_]
+                   (let [r (start! env d)
+                         _ (is (await-true #(seq (open-incidents env))))
+                         [j] (job-rows env r)
+                         id (:job_id j)]
+                     (is (= [0 3] [(:retries j) @calls]))
+                     (is (= "boom" (:error_message j)))
+                     (is (= "a" (:process_step_id (first (open-incidents env)))))
+                     (is (re-find #"boom" (job/stacktrace (:jobs env) id)))
+                     (is (thrown? Exception (job/execute-now! (:jobs env) id)))
+                     (reset! ok true)
+                     (job/set-retries! (:jobs env) id 1 {})
+                     (is (await-true #(= "completed" (status env r))))
+                     (is (empty? (open-incidents env))))))
+               (testing "retry cycle delays the next attempt"
+                 (reset! ok false)
+                 (let [d (deploy! env "c" (str "<startEvent id=\"s\"/>" (flow "s" "a")
+                                               (step "a" "camunda:asyncBefore=\"true\"" "e" (cycle-ext "R3/PT1H"))
+                                               "<endEvent id=\"e\"/>"))
+                       r (start! env d)]
+                   (with-executor env {}
+                     (fn [_]
+                       (is (await-true #(= 2 (:retries (first (job-rows env r))))))
+                       (let [j (first (job-rows env r))]
+                         (is (.isAfter ^Instant (instant (:due_at j)) (.plusSeconds (Instant/now) 3500)))
+                         (is (nil? (:lock_owner j))))))
+                   (testing "set due date makes it run now"
+                     (reset! ok true)
+                     (job/set-due-date! (:jobs env) (:job_id (first (job-rows env r))) (Instant/now) {})
+                     (with-executor env {}
+                       (fn [_] (is (await-true #(= "completed" (status env r))))))))))))
 
 (deftest priorities-and-exclusive
   (each-kind env
-    (let [seen (atom [])
-          _ (reset! (:probe env) (fn [_ n] (swap! seen conj n) true))
-          pri (fn [id n] (step id (str "camunda:asyncBefore=\"true\" camunda:jobPriority=\"" n "\"") "j"))
-          d (deploy! env "p" (str "<startEvent id=\"s\"/><parallelGateway id=\"f\"/>" (flow "s" "f")
-                                  (flow "f" "a") (flow "f" "b") (flow "f" "c")
-                                  (pri "a" 1) (pri "b" 30) (pri "c" 20)
-                                  "<parallelGateway id=\"j\"/><endEvent id=\"e\"/>" (flow "j" "e")))
-          r (start! env d)]
-      (testing "exclusive: one job of an instance is claimed at a time"
-        (let [ex {:command (:command env) :owner "x" :lock-ms 200}]
-          (is (= 1 (count (#'jobs/claim! ex 3))))
-          (is (= 0 (count (#'jobs/claim! ex 3))))))
-      (testing "highest priority first"
-        (Thread/sleep 250)
-        (with-executor env {:concurrency 1}
-          (fn [_]
-            (is (await-true #(= "completed" (status env r))))
-            (is (= ["b" "c" "a"] @seen))))))))
+             (let [seen (atom [])
+                   _ (reset! (:probe env) (fn [_ n] (swap! seen conj n) true))
+                   pri (fn [id n] (step id (str "camunda:asyncBefore=\"true\" camunda:jobPriority=\"" n "\"") "j"))
+                   d (deploy! env "p" (str "<startEvent id=\"s\"/><parallelGateway id=\"f\"/>" (flow "s" "f")
+                                           (flow "f" "a") (flow "f" "b") (flow "f" "c")
+                                           (pri "a" 1) (pri "b" 30) (pri "c" 20)
+                                           "<parallelGateway id=\"j\"/><endEvent id=\"e\"/>" (flow "j" "e")))
+                   r (start! env d)]
+               (testing "exclusive: one job of an instance is claimed at a time"
+                 (let [ex {:command (:command env) :owner "x" :lock-ms 200}]
+                   (is (= 1 (count (#'jobs/claim! ex 3))))
+                   (is (= 0 (count (#'jobs/claim! ex 3))))))
+               (testing "highest priority first"
+                 (Thread/sleep 250)
+                 (with-executor env {:concurrency 1}
+                   (fn [_]
+                     (is (await-true #(= "completed" (status env r))))
+                     (is (= ["b" "c" "a"] @seen))))))))
 
 (deftest timers-fire
   (each-kind env
-    (let [d (deploy! env "p" (str "<startEvent id=\"s\"/><intermediateCatchEvent id=\"w\">"
-                                  (timer-event "timeDuration" "PT1S") "</intermediateCatchEvent>"
-                                  "<userTask id=\"u\"/>"
-                                  "<boundaryEvent id=\"t\" attachedToRef=\"u\" cancelActivity=\"false\">"
-                                  (timer-event "timeCycle" "R2/PT1S") "</boundaryEvent>"
-                                  "<endEvent id=\"e\"/><endEvent id=\"e2\"/>"
-                                  (flow "s" "w") (flow "w" "u") (flow "u" "e") (flow "t" "e2")))]
-      (with-executor env {}
-        (fn [_]
-          (let [r (start! env d)]
-            (is (await-true #(= 3 (count (completions env)))))
-            (is (empty? (job-rows env r)))
-            (is (= "active" (status env r)))))))))
+             (let [d (deploy! env "p" (str "<startEvent id=\"s\"/><intermediateCatchEvent id=\"w\">"
+                                           (timer-event "timeDuration" "PT1S") "</intermediateCatchEvent>"
+                                           "<userTask id=\"u\"/>"
+                                           "<boundaryEvent id=\"t\" attachedToRef=\"u\" cancelActivity=\"false\">"
+                                           (timer-event "timeCycle" "R2/PT1S") "</boundaryEvent>"
+                                           "<endEvent id=\"e\"/><endEvent id=\"e2\"/>"
+                                           (flow "s" "w") (flow "w" "u") (flow "u" "e") (flow "t" "e2")))]
+               (with-executor env {}
+                 (fn [_]
+                   (let [r (start! env d)]
+                     (is (await-true #(= 3 (count (completions env)))))
+                     (is (empty? (job-rows env r)))
+                     (is (= "active" (status env r)))))))))
 
 (deftest suspended-jobs-do-not-fire
   (each-kind env
-    (let [d (deploy! env "p" (str "<startEvent id=\"s\"/><intermediateCatchEvent id=\"w\">"
-                                  (timer-event "timeDuration" "PT0.5S") "</intermediateCatchEvent>"
-                                  "<endEvent id=\"e\"/>" (flow "s" "w") (flow "w" "e")))
-          by-run (start! env d)
-          by-job (start! env d)
-          id (:job_id (first (job-rows env by-job)))]
-      (cmd/execute! (:command env) by-run {:type :run/suspend})
-      (job/set-suspended! (:jobs env) id true {})
-      (with-executor env {}
-        (fn [_]
-          (Thread/sleep 1500)
-          (is (= 2 (count (job-rows env))))
-          (cmd/execute! (:command env) by-run {:type :run/activate})
-          (job/set-suspended! (:jobs env) id false {})
-          (is (await-true #(empty? (job-rows env)))))))))
+             (let [d (deploy! env "p" (str "<startEvent id=\"s\"/><intermediateCatchEvent id=\"w\">"
+                                           (timer-event "timeDuration" "PT0.5S") "</intermediateCatchEvent>"
+                                           "<endEvent id=\"e\"/>" (flow "s" "w") (flow "w" "e")))
+                   by-run (start! env d)
+                   by-job (start! env d)
+                   id (:job_id (first (job-rows env by-job)))]
+               (cmd/execute! (:command env) by-run {:type :run/suspend})
+               (job/set-suspended! (:jobs env) id true {})
+               (with-executor env {}
+                 (fn [_]
+                   (Thread/sleep 1500)
+                   (is (= 2 (count (job-rows env))))
+                   (cmd/execute! (:command env) by-run {:type :run/activate})
+                   (job/set-suspended! (:jobs env) id false {})
+                   (is (await-true #(empty? (job-rows env)))))))))
 
 (deftest timer-start-events
   (each-kind env
-    (let [start (fn [cycle] (str "<startEvent id=\"s\">" (timer-event "timeCycle" cycle) "</startEvent>"
-                                 "<userTask id=\"u\"/><intermediateCatchEvent id=\"w\">"
-                                 (timer-event "timeDuration" "PT1H") "</intermediateCatchEvent>"
-                                 "<endEvent id=\"e\"/>" (flow "s" "u") (flow "u" "w") (flow "w" "e")))
-          runs #(q (:admin env) "SELECT run_id, definition_id FROM wf.runs")
-          d1 (deploy! env "p" (start "R2/PT1H"))
-          [j1] (job-rows env)]
-      (is (= [d1 nil "s" "timer"] ((juxt :definition_id :run_id :process_step_id :kind) j1)))
-      (testing "executing the start job starts a run and arms the next cycle"
-        (job/execute-now! (:jobs env) (:job_id j1))
-        (is (= [d1] (map :definition_id (runs))))
-        (let [[j2] (job-rows env)]
-          (is (not= (:job_id j1) (:job_id j2)))
-          (is (= d1 (:definition_id j2)))))
-      (testing "a new version supersedes the start timers, not the jobs of runs"
-        (let [r (:run_id (first (runs)))
-              _ (cmd/execute! (:command env) r
-                              {:type :step/complete
-                               :step-id (:step_id (first (q (:admin env) "SELECT step_id FROM wf.tasks WHERE open")))})
-              [old] (job-rows env r)
-              d2 (deploy! env "p" (start "R2/PT1S"))]
-          (is (= #{[r d1] [nil d2]} (set (map (juxt :run_id :definition_id) (job-rows env)))))
-          (is (= old (first (job-rows env r))))
-          (testing "not while the definition is suspended"
-            (definition/set-suspended! (:definitions env) [(definition/latest (:definitions env) "p")] true {})
-            (with-executor env {}
-              (fn [_]
-                (Thread/sleep 1500)
-                (is (= 1 (count (runs))))
-                (definition/set-suspended! (:definitions env) [(definition/latest (:definitions env) "p")] false {})
-                (is (await-true #(= 3 (count (runs)))))
+             (let [start (fn [cycle] (str "<startEvent id=\"s\">" (timer-event "timeCycle" cycle) "</startEvent>"
+                                          "<userTask id=\"u\"/><intermediateCatchEvent id=\"w\">"
+                                          (timer-event "timeDuration" "PT1H") "</intermediateCatchEvent>"
+                                          "<endEvent id=\"e\"/>" (flow "s" "u") (flow "u" "w") (flow "w" "e")))
+                   runs #(q (:admin env) "SELECT run_id, definition_id FROM wf.runs")
+                   d1 (deploy! env "p" (start "R2/PT1H"))
+                   [j1] (job-rows env)]
+               (is (= [d1 nil "s" "timer"] ((juxt :definition_id :run_id :process_step_id :kind) j1)))
+               (testing "executing the start job starts a run and arms the next cycle"
+                 (job/execute-now! (:jobs env) (:job_id j1))
+                 (is (= [d1] (map :definition_id (runs))))
+                 (let [[j2] (job-rows env)]
+                   (is (not= (:job_id j1) (:job_id j2)))
+                   (is (= d1 (:definition_id j2)))))
+               (testing "a new version supersedes the start timers, not the jobs of runs"
+                 (let [r (:run_id (first (runs)))
+                       _ (cmd/execute! (:command env) r
+                                       {:type :step/complete
+                                        :step-id (:step_id (first (q (:admin env) "SELECT step_id FROM wf.tasks WHERE open")))})
+                       [old] (job-rows env r)
+                       d2 (deploy! env "p" (start "R2/PT1S"))]
+                   (is (= #{[r d1] [nil d2]} (set (map (juxt :run_id :definition_id) (job-rows env)))))
+                   (is (= old (first (job-rows env r))))
+                   (testing "not while the definition is suspended"
+                     (definition/set-suspended! (:definitions env) [(definition/latest (:definitions env) "p")] true {})
+                     (with-executor env {}
+                       (fn [_]
+                         (Thread/sleep 1500)
+                         (is (= 1 (count (runs))))
+                         (definition/set-suspended! (:definitions env) [(definition/latest (:definitions env) "p")] false {})
+                         (is (await-true #(= 3 (count (runs)))))
 
-                (is (await-true #(= 1 (count (job-rows env)))))))))))))
+                         (is (await-true #(= 1 (count (job-rows env)))))))))))))
 
 (deftest a-stalled-job-cannot-commit
   (each-kind env
-    (let [calls (atom 0)
-          _ (reset! (:probe env) (fn [_ _] (when (= 1 (swap! calls inc)) (Thread/sleep 1500)) true))
-          d (deploy! env "p" (str "<startEvent id=\"s\"/>" (flow "s" "a")
-                                  (step "a" "camunda:asyncBefore=\"true\"" "e") "<endEvent id=\"e\"/>"))
-          r (start! env d)]
-      (with-executor env {:lock-ms 500}
-        (fn [_]
-          (is (await-true #(= 1 @calls)))
-          (with-executor env {:lock-ms 5000}
-            (fn [_]
-              (is (await-true #(= "completed" (status env r))))))))
-      (is (= 2 @calls))
-      (is (= [1] (vals (completions env))))
-      (is (empty? (open-incidents env))))))
+             (let [calls (atom 0)
+                   _ (reset! (:probe env) (fn [_ _] (when (= 1 (swap! calls inc)) (Thread/sleep 1500)) true))
+                   d (deploy! env "p" (str "<startEvent id=\"s\"/>" (flow "s" "a")
+                                           (step "a" "camunda:asyncBefore=\"true\"" "e") "<endEvent id=\"e\"/>"))
+                   r (start! env d)]
+               (with-executor env {:lock-ms 500}
+                 (fn [_]
+                   (is (await-true #(= 1 @calls)))
+                   (with-executor env {:lock-ms 5000}
+                     (fn [_]
+                       (is (await-true #(= "completed" (status env r))))))))
+               (is (= 2 @calls))
+               (is (= [1] (vals (completions env))))
+               (is (empty? (open-incidents env))))))
 
 (deftest nodes-die-without-losing-or-repeating-jobs
   (each-kind env
-    (let [_ (reset! (:probe env) (fn [_ _] (Thread/sleep (long (rand-int 40))) true))
-          a "camunda:asyncBefore=\"true\""
-          d (deploy! env "p" (str "<startEvent id=\"s\"/><parallelGateway id=\"f\"/>" (flow "s" "f")
-                                  (flow "f" "a") (flow "f" "b") (step "a" a "j") (step "b" a "j")
-                                  "<parallelGateway id=\"j\"/>" (flow "j" "c")
-                                  (step "c" (str a " camunda:exclusive=\"false\"") "e")
-                                  "<endEvent id=\"e\"/>"))
-          runs (vec (repeatedly 40 #(start! env d)))
-          node (fn [] (let [ds (pool (:cfg env))]
-                        {:ds ds :ex (jobs/start! (command-service env ds)
-                                                 {:poll-ms 50 :lock-ms 3000 :concurrency 3
-                                                  :listen (:cfg env)})}))
-          nodes (atom (vec (repeatedly 3 node)))
-          kill! (fn [i]
-                  (let [{:keys [ds ex]} (nth @nodes i)]
-                    (jobs/kill! ex)
-                    (.close ^HikariDataSource ds)))]
-      (try
-        (dotimes [_ 3]
-          (Thread/sleep (long (+ 100 (rand-int 300))))
-          (let [i (rand-int 3)]
-            (kill! i)
-            (swap! nodes assoc i (node))))
-        (is (await-true #(every? (fn [r] (= "completed" (status env r))) runs))
-            (pr-str (frequencies (map #(status env %) runs)) (take 3 (job-rows env))))
-        (is (empty? (job-rows env)))
-        (is (empty? (open-incidents env)))
-        (let [done (completions env)]
-          (is (= 120 (count done)))
-          (is (every? #{1} (vals done))))
-        (finally
-          (doseq [{:keys [ds ex]} @nodes]
-            (jobs/stop! ex)
-            (.close ^HikariDataSource ds)))))))
+             (let [_ (reset! (:probe env) (fn [_ _] (Thread/sleep (long (rand-int 40))) true))
+                   a "camunda:asyncBefore=\"true\""
+                   d (deploy! env "p" (str "<startEvent id=\"s\"/><parallelGateway id=\"f\"/>" (flow "s" "f")
+                                           (flow "f" "a") (flow "f" "b") (step "a" a "j") (step "b" a "j")
+                                           "<parallelGateway id=\"j\"/>" (flow "j" "c")
+                                           (step "c" (str a " camunda:exclusive=\"false\"") "e")
+                                           "<endEvent id=\"e\"/>"))
+                   runs (vec (repeatedly 40 #(start! env d)))
+                   node (fn [] (let [ds (pool (:cfg env))]
+                                 {:ds ds :ex (jobs/start! (command-service env ds)
+                                                          {:poll-ms 50 :lock-ms 3000 :concurrency 3
+                                                           :listen (:cfg env)})}))
+                   nodes (atom (vec (repeatedly 3 node)))
+                   kill! (fn [i]
+                           (let [{:keys [ds ex]} (nth @nodes i)]
+                             (jobs/kill! ex)
+                             (.close ^HikariDataSource ds)))]
+               (try
+                 (dotimes [_ 3]
+                   (Thread/sleep (long (+ 100 (rand-int 300))))
+                   (let [i (rand-int 3)]
+                     (kill! i)
+                     (swap! nodes assoc i (node))))
+                 (is (await-true #(every? (fn [r] (= "completed" (status env r))) runs))
+                     (pr-str (frequencies (map #(status env %) runs)) (take 3 (job-rows env))))
+                 (is (empty? (job-rows env)))
+                 (is (empty? (open-incidents env)))
+                 (let [done (completions env)]
+                   (is (= 120 (count done)))
+                   (is (every? #{1} (vals done))))
+                 (finally
+                   (doseq [{:keys [ds ex]} @nodes]
+                     (jobs/stop! ex)
+                     (.close ^HikariDataSource ds)))))))
 
 (def calls (atom []))
 
@@ -374,56 +374,56 @@
 
 (deftest detached-handlers
   (each-kind env
-    (reset! calls [])
-    (let [command (cmd/service {:ds (:ds env) :kind (:kind env) :handlers registry
-                                :load-model (deploy/model-loader (:kind env))
-                                :project! @(requiring-resolve 'wf.projection/project!)})
-          env (assoc env :command command
-                     :deploy (deploy/service {:ds (:ds env) :kind (:kind env) :command command
-                                              :handlers registry}))
-          task (fn [attrs] (str "<startEvent id=\"s\"/>" (flow "s" "a")
-                                "<serviceTask id=\"a\" camunda:class=\"slow\" " attrs "/>"
-                                (flow "a" "u") "<userTask id=\"u\"/>"))]
-      (testing "only on an asyncBefore activity"
-        (is (= :deploy/invalid
-               (try (deploy! env "bad" (task "")) nil
-                    (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
-      (let [d (deploy! env "p" (task "camunda:asyncBefore=\"true\""))]
-        (with-executor env {}
-          (fn [_]
-            (let [r (start! env d)]
-              (is (await-true #(seq (q (:admin env) "SELECT 1 FROM wf.tasks WHERE run_id = ?" r))))
-              (is (= [:detached :detached] @calls) "failed once, then retried")
-              (is (empty? (job-rows env r)))
-              (is (= ["done"] (map :name (q (:admin env) "SELECT name FROM wf.variables WHERE run_id = ?" r))))))))
-      (testing "an external send task keeps its activity type"
-        (let [d (deploy! env "x" (str "<startEvent id=\"s\"/>" (flow "s" "t")
-                                      "<sendTask id=\"t\" camunda:type=\"external\" camunda:topic=\"x\"/>"))
-              r (start! env d)]
-          (is (= ["sendTask"]
-                 (map :step_type (q (:admin env) "SELECT step_type FROM wf.steps WHERE run_id = ? AND process_step_id = 't'" r)))))))))
+             (reset! calls [])
+             (let [command (cmd/service {:ds (:ds env) :kind (:kind env) :handlers registry
+                                         :load-model (deploy/model-loader (:kind env))
+                                         :project! @(requiring-resolve 'wf.projection/project!)})
+                   env (assoc env :command command
+                              :deploy (deploy/service {:ds (:ds env) :kind (:kind env) :command command
+                                                       :handlers registry}))
+                   task (fn [attrs] (str "<startEvent id=\"s\"/>" (flow "s" "a")
+                                         "<serviceTask id=\"a\" camunda:class=\"slow\" " attrs "/>"
+                                         (flow "a" "u") "<userTask id=\"u\"/>"))]
+               (testing "only on an asyncBefore activity"
+                 (is (= :deploy/invalid
+                        (try (deploy! env "bad" (task "")) nil
+                             (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+               (let [d (deploy! env "p" (task "camunda:asyncBefore=\"true\""))]
+                 (with-executor env {}
+                   (fn [_]
+                     (let [r (start! env d)]
+                       (is (await-true #(seq (q (:admin env) "SELECT 1 FROM wf.tasks WHERE run_id = ?" r))))
+                       (is (= [:detached :detached] @calls) "failed once, then retried")
+                       (is (empty? (job-rows env r)))
+                       (is (= ["done"] (map :name (q (:admin env) "SELECT name FROM wf.variables WHERE run_id = ?" r))))))))
+               (testing "an external send task keeps its activity type"
+                 (let [d (deploy! env "x" (str "<startEvent id=\"s\"/>" (flow "s" "t")
+                                               "<sendTask id=\"t\" camunda:type=\"external\" camunda:topic=\"x\"/>"))
+                       r (start! env d)]
+                   (is (= ["sendTask"]
+                          (map :step_type (q (:admin env) "SELECT step_type FROM wf.steps WHERE run_id = ? AND process_step_id = 't'" r)))))))))
 
 (deftest async-connector-calls-outside-the-transaction
   (each-kind env
-    (let [run (promise)
+             (let [run (promise)
           ;; writing to the run from inside the request needs its lock to be free
-          server (stub/serve (fn [_]
-                               (cmd/execute! (:command env) @run
-                                             {:type :variables/set :variables {"during" {:type :boolean :value true}}})
-                               {:body "ok"}))]
-      (try
-        (let [d (deploy! env "http" (str "<startEvent id=\"s\"/>
+                   server (stub/serve (fn [_]
+                                        (cmd/execute! (:command env) @run
+                                                      {:type :variables/set :variables {"during" {:type :boolean :value true}}})
+                                        {:body "ok"}))]
+               (try
+                 (let [d (deploy! env "http" (str "<startEvent id=\"s\"/>
 <serviceTask id=\"a\" camunda:asyncBefore=\"true\"><extensionElements><camunda:connector>
 <camunda:inputOutput><camunda:inputParameter name=\"url\">" (:url server) "</camunda:inputParameter>
 <camunda:inputParameter name=\"method\">GET</camunda:inputParameter>
 <camunda:outputParameter name=\"body\">${response}</camunda:outputParameter></camunda:inputOutput>
 <camunda:connectorId>http-connector</camunda:connectorId></camunda:connector></extensionElements></serviceTask>
 <userTask id=\"u\"/>" (flow "s" "a") (flow "a" "u")))
-              id (start! env d)]
-          (deliver run id)
-          (jobs/execute-now! (:command env) (:job_id (first (job-rows env id))))
-          (is (= 1 (count @(:requests server))))
-          (is (empty? (job-rows env id)))
-          (is (= #{"during" "body"}
-                 (set (map :name (q (:admin env) "SELECT name FROM wf.variables WHERE run_id = ?" id))))))
-        (finally ((:stop server)))))))
+                       id (start! env d)]
+                   (deliver run id)
+                   (jobs/execute-now! (:command env) (:job_id (first (job-rows env id))))
+                   (is (= 1 (count @(:requests server))))
+                   (is (empty? (job-rows env id)))
+                   (is (= #{"during" "body"}
+                          (set (map :name (q (:admin env) "SELECT name FROM wf.variables WHERE run_id = ?" id))))))
+                 (finally ((:stop server)))))))

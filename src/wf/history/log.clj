@@ -15,8 +15,8 @@
    processDefinitionId and processDefinitionKey. Each entry has :at (java.time.Instant) for sorting."
   (:require [charred.api :as c]
             [wf.id :as id]
-            [wf.query.coerce :as coerce]
-            [wf.projection.row :as row]))
+            [wf.projection.row :as row]
+            [wf.query.coerce :as coerce]))
 
 (def ^:private default-retries 3)
 
@@ -104,7 +104,7 @@
 (def ^:private variable-only #{:variable/set :variable/removed :task/updated})
 
 (defn- task-operation
-  [e action old new]
+  [_e action old new]
   (case action
     :claim {:type "Claim" :property "assignee" :org old :new new}
     :unclaim {:type "Claim" :property "assignee" :org old :new new}

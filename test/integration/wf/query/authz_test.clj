@@ -9,7 +9,8 @@
 (ns wf.query.authz-test
   "Authorization predicates: for random rule sets, what wf.query returns on H2 and
    PostgreSQL equals the unfiltered rows that wf.authz/authorized? admits."
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [clojure.test.check.generators :as gen]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -173,7 +174,7 @@
                                  :authz {:principal principal :rules rules}}
                           (not= :any open) (assoc :open open)
                           (= :any open) (assoc :open :any))
-               k        (keyword (clojure.string/replace (name (pk entity)) "_" "-"))
+               k        (keyword (str/replace (name (pk entity)) "_" "-"))
                got      (into #{} (map (comp str k)) (:items (q/fetch! ds eng spec)))
                n        (q/count! ds eng spec)]
          :when (not (and (= expected got) (= (count expected) n)))]

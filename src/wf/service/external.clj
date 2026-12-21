@@ -95,7 +95,7 @@
 (defn- task
   "The external task's job, or 404."
   ([svc db id] (task svc db id :job-by-id))
-  ([{:keys [command] :as svc} db id statement]
+  ([{:keys [command]} db id statement]
    (let [j (when (uuid? id) (jobs/job command db id statement))]
      (if (= "external" (:kind j))
        j

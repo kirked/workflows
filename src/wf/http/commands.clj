@@ -701,7 +701,7 @@
   (done (job/recalculate-due-date! jobs job-id {:actor actor :creation-based? (not (false? creation-based?))})))
 (defmethod perform :incident/create [{:keys [instances]} {:keys [run-id step-id] :as c} actor]
   (if-let [incident-id (instance/create-incident! instances (or step-id run-id)
-                                                   (select-keys c [:incident-type :configuration :message]) actor)]
+                                                  (select-keys c [:incident-type :configuration :message]) actor)]
     {:incident-id incident-id}
     (fmt/fail 404 :command/not-found "No such run or step")))
 (defmethod perform :operation/annotate [{:keys [history]} {:keys [op-id annotation]} actor]

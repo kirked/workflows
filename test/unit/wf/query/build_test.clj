@@ -10,6 +10,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [wf.query :as q]
+            [wf.query.build :as build]
             [wf.query.cursor :as cursor]
             [wf.query.error :as err]
             [wf.query.registry :as reg])
@@ -153,7 +154,7 @@
     (is (= :bad-value (code #(q/select-sqlvec pg {:entity :deployment :style :native :limit 0}))))
     (is (= :bad-value (code #(q/select-sqlvec pg {:entity :deployment :style :native :limit 5000}))))
     (is (= :too-many-values (code #(q/select-sqlvec pg {:entity :process-instance
-                                                         :filter {"processInstanceIds" (repeat 1001 "1")}}))))))
+                                                        :filter {"processInstanceIds" (repeat 1001 "1")}}))))))
 
 (deftest injection-never-reaches-sql
   (let [evil "x'); DROP TABLE wf.runs; --"
@@ -171,9 +172,9 @@
       (is (= :unknown-filter (code #(q/select-sqlvec pg {:entity :process-instance :filter {bad 1}}))))
       (is (= :unknown-sort (code #(q/select-sqlvec pg {:entity :process-instance :sort [{:by bad :order "asc"}]})))))
     (is (= :bad-sort-order (code #(q/select-sqlvec pg {:entity :process-instance :sort-by "instanceId"
-                                                        :sort-order "asc; DROP TABLE x"}))))
+                                                       :sort-order "asc; DROP TABLE x"}))))
     (is (= :bad-variable (code #(q/select-sqlvec pg {:entity :process-instance
-                                                      :filter {"variables" [{:name "a" :operator "eq OR 1=1" :value 1}]}})))))
+                                                     :filter {"variables" [{:name "a" :operator "eq OR 1=1" :value 1}]}})))))
   (testing "list values stay bound"
     (is (= ["SELECT COUNT(*) AS total FROM wf.definitions d WHERE d.kind = 'process' AND NOT d.hidden AND d.model_key IN (?,?)"
             "a" "b') --"]
@@ -185,7 +186,7 @@
         tok (cursor/encode [:instant :uuid] [ts id])
         spec {:entity :process-instance :style :native :limit 20 :after tok
               :filter {"business-key" "k" "started-at-to" "2027-01-01T00:00:00Z"}}
-        {[sql & params] :sqlvec limit :limit} (#'wf.query.build/select pg spec)]
+        {[sql & params] :sqlvec limit :limit} (#'build/select pg spec)]
     (is (= 20 limit))
     (is (str/includes?
          sql (str " FROM wf.runs r WHERE r.open AND r.business_key = ? AND r.started_at < ?"
@@ -211,7 +212,7 @@
        :order [[:id :asc]]}})
 
 (deftest registry-validation
-  (is (reg/build base))
+  (is (map? (reg/build base)))
   (testing "bad definitions are refused at load"
     (doseq [[what f] {"mixed order directions" #(assoc-in % [:t :order] [[:name :asc] [:id :desc]])
                       "hidden order column" #(assoc-in % [:t :order] [[:hid :asc]])

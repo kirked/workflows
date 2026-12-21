@@ -244,7 +244,7 @@
 (defn variable-instances
   [{:keys [instances] :as svc} rows]
   (let [info (instance/definition-info
-              instances (map #(some-> (:definitionId %) id/text->uuid) rows))]
+               instances (map #(some-> (:definitionId %) id/text->uuid) rows))]
     (mapv (fn [v r]
             (-> v
                 (dissoc :batchId)
@@ -421,8 +421,8 @@
      ["/count" {:get {:handler count-handler} :post {:handler count-handler}}]
      (when id-filter
        (into ["/{id}" ["" (cond-> {:get {:handler get-handler}}
-                           delete-handler (assoc :delete {:handler delete-handler}))]]
-            by-id))]))
+                            delete-handler (assoc :delete {:handler delete-handler}))]]
+             by-id))]))
 
 (defn- flag
   [req k]
@@ -435,8 +435,8 @@
              {:entity :history-process-instance :or? true :id-filter "processInstanceId"
               :what "process instance" :delete delete-run
               :by-id [["/variable-instances" {:delete {:handler (fn [req]
-                                                                    (delete-run-variables svc req)
-                                                                    dto/no-content)}}]]
+                                                                  (delete-run-variables svc req)
+                                                                  dto/no-content)}}]]
               :dto-fn (fn [svc rows _] (process-instances svc rows))})
    (resource svc "/activity-instance"
              {:entity :history-activity-instance :id-filter "activityInstanceId"

@@ -95,7 +95,7 @@
   (get-in (call env :post "/process-definition/key/bat/start" {}) [:body "id"]))
 
 (defn- jobs-of
-  [env batch-id]
+  [env _batch-id]
   (:body (call env :get (str "/job?" "sortBy=jobId&sortOrder=asc"))))
 
 (defn- run-job!
@@ -222,13 +222,13 @@
     (fn [env]
       (deploy/deploy! (:deploy env) {:name "m" :resources [{:name "bat.bpmn" :bytes (.getBytes ^String model)}]})
       (let [id (get-in (call env :post "/process-instance/suspended-async"
-                          {:processInstanceIds [(start env)] :suspended true})
+                             {:processInstanceIds [(start env)] :suspended true})
                        [:body "id"])]
         (run-job! env (first (by-definition env id :seed)))
         (run-job! env (first (by-definition env id :batch)))
         (let [st (events/store :h2)
               b (jdbc/execute-one! (:ds env) ["SELECT period FROM wf.batches WHERE batch_id = ?" (java.util.UUID/fromString id)]
-                                 {:builder-fn rs/as-unqualified-lower-maps})
+                                   {:builder-fn rs/as-unqualified-lower-maps})
               es (events/stream-events st (:ds env) (events/->date (:period b)) (java.util.UUID/fromString id))]
           (is (= [:batch/created :batch/seeded :batch/executed] (mapv :type es)))
           (is (:ok (chain/verify-stream es))))))))
@@ -266,7 +266,7 @@
             (is (= {"count" 1} (:body (call env :get "/history/batch/cleanable-batch-report/count")))))
           (testing "clearing it"
             (let [c (get-in (call env :post "/history/process-instance/set-removal-time"
-                               {:historicProcessInstanceIds [pi] :clearedRemovalTime true})
+                                  {:historicProcessInstanceIds [pi] :clearedRemovalTime true})
                             [:body "id"])]
               (drain! env c)
               (is (nil? (get-in (call env :get (str "/history/process-instance/" pi)) [:body "removalTime"])))))
@@ -318,7 +318,7 @@
       :modify
       (if async?
         (let [id (get-in (call env :post "/modification/executeAsync"
-                              {:processDefinitionId pd :processInstanceIds ids :instructions ins})
+                               {:processDefinitionId pd :processInstanceIds ids :instructions ins})
                          [:body "id"])]
           (drain! env id))
         (doseq [i ids] (call env :post (str "/process-instance/" i "/modification") {:instructions ins})))
@@ -326,14 +326,14 @@
       (let [plan {:sourceProcessDefinitionId pd :targetProcessDefinitionId pd :instructions ins}]
         (if async?
           (drain! env (get-in (call env :post "/migration/executeAsync"
-                                   {:migrationPlan plan :processInstanceIds ids})
+                                    {:migrationPlan plan :processInstanceIds ids})
                               [:body "id"]))
           (call env :post "/migration/execute" {:migrationPlan plan :processInstanceIds ids})))
       :restart
       (do (doseq [i ids] (call env :delete (str "/process-instance/" i)))
           (if async?
             (drain! env (get-in (call env :post (str "/process-definition/" pd "/restart-async")
-                                     {:processInstanceIds ids :instructions ins})
+                                      {:processInstanceIds ids :instructions ins})
                                 [:body "id"]))
             (call env :post (str "/process-definition/" pd "/restart")
                   {:processInstanceIds ids :instructions ins}))))))

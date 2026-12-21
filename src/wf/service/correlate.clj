@@ -25,8 +25,7 @@
      {:type :start :run-id :definition-id :key :version :business-key :ended? :variables}
    Failures are ex-info with :type :correlate/mismatch (Camunda's 400 text in the message) or
    :correlate/invalid."
-  (:require [clojure.string :as str]
-            [next.jdbc :as jdbc]
+  (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [wf.authz.context :as authz]
             [wf.engine.evolve :as evolve]
@@ -102,7 +101,7 @@
                   (seq variables) (assoc :variables variables))))
 
 (defn start-result
-  [{:keys [key version definition-id] :as target} business-key r]
+  [{:keys [key version definition-id]} business-key r]
   {:type :start :run-id (:run-id r) :op-id (:op-id r) :definition-id definition-id :key key :version version
    :business-key business-key
    :ended? (boolean (#{:completed :canceled :failed} (:run/status (:state r))))})

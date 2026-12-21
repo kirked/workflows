@@ -10,8 +10,6 @@
   "Invariants over a driver and the model it runs. Each check returns nil or a violation map
    {:invariant kw ...}; `check-all` returns the first violation."
   (:require [clojure.edn :as edn]
-            [clojure.set :as set]
-            [clojure.string :as str]
             [wf.engine.driver :as d]
             [wf.engine.evolve :as evo]
             [wf.schema.event :as ev]
@@ -62,19 +60,19 @@
      (when-not (= root (:run/id s)) {:invariant :scopes :why :root})
      (when-let [id (first (remove #(or (= root %) (contains? tokens %)) (keys scopes)))]
        {:invariant :scopes :why :scope-without-token :scope id})
-     (when-let [[id sc] (first (remove (fn [[id sc]]
-                                         (or (nil? (:parent sc)) (scope-ok (:parent sc))))
-                                       scopes))]
+     (when-let [[id _] (first (remove (fn [[_ sc]]
+                                        (or (nil? (:parent sc)) (scope-ok (:parent sc))))
+                                      scopes))]
        {:invariant :scopes :why :parent-missing :scope id})
      (when-let [[id t] (first (remove (fn [[_ t]] (scope-ok (:scope t))) tokens))]
        {:invariant :scopes :why :token-scope-missing :token id :step (:process-step t)})
      (when-let [id (first (remove #(contains? tokens %) (keys joins)))]
        {:invariant :scopes :why :join-without-token :join id})
      ;; scope parent is the scope of the holder token; no cycles
-     (when-let [[id sc] (first (remove (fn [[id sc]]
-                                         (or (= id root)
-                                             (= (:parent sc) (get-in tokens [id :scope]))))
-                                       scopes))]
+     (when-let [[id _] (first (remove (fn [[id sc]]
+                                        (or (= id root)
+                                            (= (:parent sc) (get-in tokens [id :scope]))))
+                                      scopes))]
        {:invariant :scopes :why :parent-not-holder-scope :scope id})
      (when-let [[id t] (first (filter (fn [[_ t]]
                                         (let [e (get-in model [:elements (:process-step t)])
@@ -154,10 +152,6 @@
                                          :when (not= value (get-in by-seq [seq :data :value]))]
                                      [sc n]))]
             {:invariant :variables :why :stale :scope sc :name n})))))
-
-(defn- marker?
-  [x]
-  (and (string? x) (str/starts-with? x "val-")))
 
 (defn no-value-leaks
   "Only :variable/set (and decision inputs/outputs) carry variable values: no other event may

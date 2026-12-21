@@ -78,7 +78,7 @@
 
 (defn- incident->dto
   [{:keys [id]
-  :as r}]
+    :as r}]
   (assoc (select-keys r [:id :processInstanceId :executionId :incidentTimestamp :incidentType
                          :activityId :configuration :jobDefinitionId :incidentMessage :annotation])
          :processDefinitionId (definition-text r)
@@ -232,7 +232,7 @@
 
 (defn- set-retries
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (on-job svc #(no-job % 500 "ENGINE-13053 No job found with id '" "'.'")
           (fn
             [job-id {:keys [retries dueDate]} o]
@@ -242,7 +242,7 @@
 
 (defn- set-due-date
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (on-job svc #(no-job % 500 "No job found with id '" "'.")
           (fn
             [job-id {:keys [duedate]} o]
@@ -250,7 +250,7 @@
 
 (defn- set-priority
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (on-job svc #(no-job % 404 "No job found with id '" "': job is null")
           (fn
             [job-id {:keys [priority]} o]
@@ -261,13 +261,13 @@
 
 (defn- set-suspended
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (on-job svc (constantly nil)
           (fn [job-id b o] (job/set-suspended! jobs job-id (:suspended b) o))))
 
 (defn- execute
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (on-job svc #(no-job % 404 "ENGINE-14026 No job found with id '" "'")
           (fn
             [job-id _ _]
@@ -283,7 +283,7 @@
 
 (defn- stacktrace
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (fn
     [req]
     (let [job-id (path-id req)]
@@ -315,7 +315,7 @@
 
 (defn- suspend-jobs
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (fn
     [req]
     (let [{:keys [jobId jobDefinitionId processInstanceId suspended] :as b}
@@ -368,7 +368,7 @@
 
 (defn- suspend-job-definitions
   [{:keys [jobs]
-  :as svc}]
+    :as svc}]
   (fn
     [req]
     (let [{:keys [jobDefinitionId] :as b}

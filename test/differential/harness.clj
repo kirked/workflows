@@ -217,11 +217,11 @@
     (when-not (or (:camunda-url cfg) (docker-available?))
       (println "Docker is not available and CAMUNDA_URL is not set") (System/exit 2))
     (let [camunda (start-camunda cfg)
-          target (start-target cfg)]
-      (let [ok? (try
-                  (let [res (run (read-scenarios) (:url camunda) target)]
-                    (doseq [[id d] res] (println id (if d (pr-str d) "ok")))
-                    (every? nil? (vals res)))
-                  (finally ((:stop target)) ((:stop camunda))))]
-        (shutdown-agents)
-        (System/exit (if ok? 0 1))))))
+          target (start-target cfg)
+          ok? (try
+                (let [res (run (read-scenarios) (:url camunda) target)]
+                  (doseq [[id d] res] (println id (if d (pr-str d) "ok")))
+                  (every? nil? (vals res)))
+                (finally ((:stop target)) ((:stop camunda))))]
+      (shutdown-agents)
+      (System/exit (if ok? 0 1)))))

@@ -40,10 +40,10 @@
 (defn- in-scope?
   [path]
   (boolean (re-find (re-pattern (str "^/(history|metrics)|/history-time-to-live$|^/job/\\{id\\}$"
-                         "|/duedate/recalculate$|^/process-definition/statistics$"
-                         "|static-called-process-definitions$|^/task/report/candidate-group-count$"
-                         "|/redeploy$|^/deployment/registered$|^/schema/log$|/messageSubscriptions"
-                         "|^/execution/\\{id\\}/(signal|create-incident)$"))
+                                     "|/duedate/recalculate$|^/process-definition/statistics$"
+                                     "|static-called-process-definitions$|^/task/report/candidate-group-count$"
+                                     "|/redeploy$|^/deployment/registered$|^/schema/log$|/messageSubscriptions"
+                                     "|^/execution/\\{id\\}/(signal|create-incident)$"))
                     path)))
 
 (def ^:private scope
@@ -163,8 +163,7 @@
                                       "UTF-8")
                            "application/json"]
                      :else [nil nil])]
-    (let [resp (transport method (str "/engine-rest" uri) (not-empty qs) bytes ct)]
-      (assoc resp :uri uri))))
+    (assoc (transport method (str "/engine-rest" uri) (not-empty qs) bytes ct) :uri uri)))
 
 ;;; Validation
 
@@ -261,7 +260,7 @@
           {:type "File" :value file-b64 :valueInfo {:filename "g.txt" :mimeType "text/plain"}})
      (req :put "/process-instance/${b}/variables/obj"
           {:type "Object" :value "{\"k\":1}" :valueInfo {:objectTypeName "java.util.HashMap"
-                                                          :serializationDataFormat "application/json"}})
+                                                         :serializationDataFormat "application/json"}})
      (req :put "/process-instance/${b}/variables/js" {:type "Json" :value "{\"a\":[1,2]}"})
      (req :put "/process-instance/${b}/variables/dbl" {:type "Double" :value 1.5})
      (req :put "/process-instance/${b}/variables/flag" {:type "Boolean" :value true})
@@ -312,7 +311,7 @@
      (req :get "/history/process-instance?processInstanceId=${b}")
      (req :get "/history/process-instance?finished=true&sortBy=endTime&sortOrder=desc&maxResults=2")
      (req :post "/history/process-instance" {:processInstanceIds ["${a}" "${b}"]
-                                              :sorting [{:sortBy "startTime" :sortOrder "desc"}]})
+                                             :sorting [{:sortBy "startTime" :sortOrder "desc"}]})
      (req :post "/history/process-instance/count" {:unfinished true})]
     ;; decisions
     (list-count "/history/decision-instance" {} "evaluationTime")
@@ -451,9 +450,9 @@
         (recur more vars
                (cond-> calls in? (conj [(:id op) (:status resp)]))
                (cond-> problems problem
-                 (conj (assoc problem :scenario id :step (str (name (:method step)) " " (:uri resp)
-                                                              (when-let [b (:body step)] (str " " (pr-str b))))
-                              :status (:status resp)))))))))
+                       (conj (assoc problem :scenario id :step (str (name (:method step)) " " (:uri resp)
+                                                                    (when-let [b (:body step)] (str " " (pr-str b))))
+                                    :status (:status resp)))))))))
 
 (defn- run-all
   "Runs every scenario; only operations in `implemented` (all when nil) are checked."

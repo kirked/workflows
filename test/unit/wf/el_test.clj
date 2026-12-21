@@ -232,45 +232,45 @@
 
 (defspec arithmetic-matches-clojure 200
   (prop/for-all [a gen-small b gen-small c gen-small]
-    (let [ctx {:vars {"a" a "b" b "c" c}}]
-      (and (= (+ a (* b c)) (val-of "${a + b * c}" ctx))
-           (= (- (- a b) c) (val-of "${a - b - c}" ctx))
-           (= (* (+ a b) c) (val-of "${(a + b) * c}" ctx))
-           (= (< a b) (val-of "${a < b}" ctx))
-           (= (not (< a b)) (val-of "${a ge b}" ctx))))))
+                (let [ctx {:vars {"a" a "b" b "c" c}}]
+                  (and (= (+ a (* b c)) (val-of "${a + b * c}" ctx))
+                       (= (- (- a b) c) (val-of "${a - b - c}" ctx))
+                       (= (* (+ a b) c) (val-of "${(a + b) * c}" ctx))
+                       (= (< a b) (val-of "${a < b}" ctx))
+                       (= (not (< a b)) (val-of "${a ge b}" ctx))))))
 
 (defspec numeric-strings-coerce 200
   (prop/for-all [a gen-small b gen-small]
-    (and (= (+ a b) (val-of "${x + y}" {:vars {"x" (str a) "y" b}}))
-         (= (= a b) (val-of "${x == y}" {:vars {"x" (str a) "y" b}})))))
+                (and (= (+ a b) (val-of "${x + y}" {:vars {"x" (str a) "y" b}}))
+                     (= (= a b) (val-of "${x == y}" {:vars {"x" (str a) "y" b}})))))
 
 (defspec division-and-modulo 200
   (prop/for-all [a gen-small b (gen/such-that (complement zero?) gen-small)]
-    (let [ctx {:vars {"a" a "b" b}}]
-      (and (= (/ (double a) (double b)) (val-of "${a / b}" ctx))
-           (= (rem a b) (val-of "${a % b}" ctx))))))
+                (let [ctx {:vars {"a" a "b" b}}]
+                  (and (= (/ (double a) (double b)) (val-of "${a / b}" ctx))
+                       (= (rem a b) (val-of "${a % b}" ctx))))))
 
 (defspec literal-text-is-identity 200
   (prop/for-all [s (gen/fmap #(apply str %) (gen/vector (gen/elements (seq "abc 12$#{}.-_")) 0 20))]
-    (let [s (str/replace s #"[$#]\{" "x")]
-      (= s (val-of s {})))))
+                (let [s (str/replace s #"[$#]\{" "x")]
+                  (= s (val-of s {})))))
 
 (defspec ternary-and-logic 200
   (prop/for-all [p gen/boolean q gen/boolean]
-    (let [ctx {:vars {"p" p "q" q}}]
-      (and (= (if p 1 2) (val-of "${p ? 1 : 2}" ctx))
-           (= (and p q) (val-of "${p && q}" ctx))
-           (= (or p q) (val-of "${p or q}" ctx))
-           (= (not p) (val-of "${!p}" ctx))))))
+                (let [ctx {:vars {"p" p "q" q}}]
+                  (and (= (if p 1 2) (val-of "${p ? 1 : 2}" ctx))
+                       (= (and p q) (val-of "${p && q}" ctx))
+                       (= (or p q) (val-of "${p or q}" ctx))
+                       (= (not p) (val-of "${!p}" ctx))))))
 
 (defspec equality-is-symmetric 200
   (prop/for-all [a (gen/one-of [gen-small (gen/fmap str gen-small) gen/boolean (gen/return nil)])
                  b (gen/one-of [gen-small (gen/fmap str gen-small) gen/boolean (gen/return nil)])]
-    (let [ctx {:vars {"a" a "b" b}}
-          run #(try (val-of % ctx) (catch clojure.lang.ExceptionInfo _ ::err))]
-      (and (= (run "${a == b}") (run "${b == a}"))
-           (let [e (run "${a == b}")] (or (= e ::err) (= (not e) (run "${a != b}"))))))))
+                (let [ctx {:vars {"a" a "b" b}}
+                      run #(try (val-of % ctx) (catch clojure.lang.ExceptionInfo _ ::err))]
+                  (and (= (run "${a == b}") (run "${b == a}"))
+                       (let [e (run "${a == b}")] (or (= e ::err) (= (not e) (run "${a != b}"))))))))
 
 (defspec concat-stringifies 200
   (prop/for-all [a gen-small b (gen/fmap str gen/string-alphanumeric)]
-    (= (str "x" a "-" b) (val-of "x${a}-${b}" {:vars {"a" a "b" b}}))))
+                (= (str "x" a "-" b) (val-of "x${a}-${b}" {:vars {"a" a "b" b}}))))

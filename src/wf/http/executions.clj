@@ -83,9 +83,9 @@
           exec (dto/path req :id)]
       (when-not incidentType (dto/bad-request "incidentType is null"))
       (let [incident-id (try (instance/create-incident! instances (dto/path-uuid req :id)
-                                                         {:incident-type incidentType
-                                                          :configuration configuration :message message}
-                                                         (dto/actor req))
+                                                        {:incident-type incidentType
+                                                         :configuration configuration :message message}
+                                                        (dto/actor req))
                              (catch clojure.lang.ExceptionInfo e
                                (if (= :instance/no-activity (:type (ex-data e)))
                                  (dto/bad-request "Execution must be related to an activity: activity is null")

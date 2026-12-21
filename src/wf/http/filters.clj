@@ -16,7 +16,6 @@
             [wf.http.dto :as dto]
             [wf.http.taskquery :as taskquery]
             [wf.http.tasks :as tasks]
-            [wf.id :as id]
             [wf.service.identity :as identity]))
 
 (def ^:private sorts #{"filterId" "resourceType" "name" "owner"})

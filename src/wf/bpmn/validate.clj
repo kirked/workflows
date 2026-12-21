@@ -70,8 +70,6 @@
 
 ;;; expressions
 
-(def ^:private external-java-call lang/external-java-call)
-
 (defn- check-feel
   [owner text]
   (cond
@@ -85,8 +83,8 @@
               :position (:position e) :text text)]
         (for [{call :name} (lang/check feel (:ok r))]
           (err :expr/feel-external-function owner
-                (str "calls to external Java functions are not allowed: " call " in " (at owner))
-                :text text))))))
+               (str "calls to external Java functions are not allowed: " call " in " (at owner))
+               :text text))))))
 
 (defn- check-juel
   [owner text]
@@ -562,15 +560,15 @@
          (loop-findings e)
          (decision-findings e)
          (case (:type e)
-          (:service-task :send-task :business-rule-task)
-          (when (nil? (:impl e))
-            [(err :task/no-implementation e
-                  (str (name (:type e)) " " (at e) " needs class, delegateExpression, expression, type or decisionRef"))])
-          :call-activity (call-findings e)
-          :receive-task
-          (when (and (:message e) (nil? (get-in e [:message :name])))
-            [(err :event/message-ref e (str "message reference of " (at e) " does not resolve to a message"))])
-          nil))]
+           (:service-task :send-task :business-rule-task)
+           (when (nil? (:impl e))
+             [(err :task/no-implementation e
+                   (str (name (:type e)) " " (at e) " needs class, delegateExpression, expression, type or decisionRef"))])
+           :call-activity (call-findings e)
+           :receive-task
+           (when (and (:message e) (nil? (get-in e [:message :name])))
+             [(err :event/message-ref e (str "message reference of " (at e) " does not resolve to a message"))])
+           nil))]
     finding))
 
 (defn- tag

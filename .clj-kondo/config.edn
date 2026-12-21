@@ -9,7 +9,9 @@
 
  ;; Jetty and servlet classes are checked by dev/check_jetty_confinement.clj
  :config-in-ns
- {wf.http.jetty {:linters {:discouraged-namespace {:level :off}}}}
+ {wf.http.jetty {:linters {:discouraged-namespace {:level :off}}}
+  ;; test issuer serves JWKS over a local Jetty
+  unit.wf.auth.support {:linters {:discouraged-namespace {:level :off}}}}
 
  ;; layout rules in .clj-kondo/hooks/style.clj
  :hooks
@@ -18,7 +20,13 @@
                  clojure.core/defmulti hooks.style/check
                  clojure.core/defn hooks.style/check
                  clojure.core/defn- hooks.style/check
-                 clojure.core/ns hooks.style/check}}
+                 clojure.core/ns hooks.style/check
+                 integration.wf.http.adapter-suite/with-server hooks.macros/bind-first
+                 wf.jobs-test/each-kind hooks.macros/bind-argument
+                 wf.projection-test/with-db hooks.macros/bind-first
+                 wf.service.identity-test/with-db hooks.macros/bind-first
+                 wf.store.migrate-test/with-db hooks.macros/bind-first-and-third
+                 wf.store.schema-test/with-migrated hooks.macros/bind-first}}
 
  :lint-as {mount.core/defstate clojure.core/def
            unit.wf.connectors-test/with-server clojure.core/let

@@ -135,7 +135,7 @@
 
 (defn failure
   "Events recording a failure of job `j`: fewer retries, and an incident once none is left."
-  [{:keys [ids]} {:keys [job-id retries]} batch-id message details open-incidents?]
+  [{:keys [ids]} {:keys [job-id retries]} _batch-id message details open-incidents?]
   (let [left (max 0 (dec (or retries 3)))]
     (cond-> [(ev/decided :job/failed {:job-id job-id :retries left :message message :details details}
                          job-id)]

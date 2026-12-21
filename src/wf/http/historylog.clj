@@ -59,7 +59,7 @@
   [{:keys [command ds instances]} runs]
   (let [store (:store command)
         infos (instance/definition-info
-               instances (map #(some-> (:processDefinitionId %) id/text->uuid) runs))]
+                instances (map #(some-> (:processDefinitionId %) id/text->uuid) runs))]
     (into []
           (mapcat (fn [r]
                     (let [def-id (id/text->uuid (:processDefinitionId r))
@@ -192,10 +192,6 @@
    (when (or (flag? p "formFields") (get p "caseInstanceId") (get p "caseExecutionId"))
      (constantly false))
    (date-cmp p "occurredBefore" :at <=) (date-cmp p "occurredAfter" :at >=)])
-
-(defn- sort-key
-  [m k]
-  (get m k))
 
 ;;; Output
 

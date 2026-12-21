@@ -15,7 +15,7 @@
             [wf.id :as id]
             [wf.store.events :as events]
             [wf.store.sql :as sql])
-  (:import (java.util Arrays HexFormat)))
+  (:import (java.util HexFormat)))
 
 (set! *warn-on-reflection* true)
 

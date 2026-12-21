@@ -12,7 +12,6 @@
             [clojure.test :refer [is]]
             [wf.bpmn.parse :as p]
             [wf.engine.driver :as d]
-            [wf.schema.command :as cmd]
             [wf.schema.event :as ev]
             [wf.schema.model :as model]
             [wf.schema.state :as state]))

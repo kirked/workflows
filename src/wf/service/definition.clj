@@ -163,7 +163,7 @@
 
 (defn diagram
   "{:name :media-type :content} of the definition's diagram, or nil."
-  [{:keys [ds] :as svc} {:keys [deployment-id resource model-key] :as d}]
+  [{:keys [ds] :as svc} {:keys [deployment-id resource model-key]}]
   (let [files (mapv kebab (q svc ds :deployment-file-names {:deployment-id deployment-id :period base}))]
     (when-let [n (diagram-name resource model-key (map :name files))]
       (let [f (first (filter #(= n (:name %)) files))]
