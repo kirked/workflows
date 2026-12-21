@@ -63,7 +63,7 @@
                                       :load-model (deploy/model-loader kind)})
                 dsvc (deploy/service {:ds ds :kind kind :command command})]
             (f {:kind kind :ds ds :admin admin :command command :deploy dsvc
-                :handler (routes/handler {:deploy dsvc})}))))
+                :handler (routes/handler {:compat? true :deploy dsvc})}))))
       (finally (stop)))))
 
 (defn- send!

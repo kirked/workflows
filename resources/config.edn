@@ -16,6 +16,8 @@
         :port    #profile {:test    0
                            :default #long #or [#env WF_HTTP_PORT 8080]}
         ;; largest request body; a larger one is refused with 413
+        ;; mount the Camunda-compatible /engine-rest API; opt-in
+        :compat? #boolean #or [#env WF_COMPAT_API false]
         :max-body-bytes #long #or [#env WF_MAX_BODY_BYTES 52428800]
         :options {}}
 

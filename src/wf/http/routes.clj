@@ -14,6 +14,8 @@
     :identity      wf.service.identity service; mounts the identity endpoints and enforces
                    authorization (wf.http.authz) on authenticated requests
     :authorize?    false turns enforcement off
+    :compat?       mount the Camunda-compatible /engine-rest API (default false, as in the
+                   service config :http :compat?)
     :extra-routes  reitit route data appended to the compatible API
     :external      wf.service.external/poller waking fetches; by default they only poll
     :sealer        wf.audit.sealer handle behind /api/status/seals; nil when off
@@ -93,9 +95,10 @@
 (def ^:private engine-prefixes ["/engine-rest" "/engine-rest/engine/default"])
 
 (defn routes
-  [{:keys [ready? extra-routes deploy sealer] identity-svc :identity poller :external
-    :or {ready? (constantly true)}}]
-  (let [poller (or poller (external-tasks/poller))]
+  [{:keys [ready? extra-routes deploy sealer compat?] identity-svc :identity poller :external
+    :or {ready? (constantly true) compat? false}}]
+  (let [poller   (or poller (external-tasks/poller))
+        prefixes (if compat? engine-prefixes [])]
     [["/api/status/live"  {:get {:responses {200 {:body status-body}}
                                  :handler   (fn [_] {:status 200 :body {:status "UP"}})}}]
      ["/api/status/ready" {:get {:responses {200 {:body status-body} 503 {:body status-body}}
@@ -105,17 +108,16 @@
      (seals/routes sealer)
      (when deploy (importstatus/routes deploy))
      (when (:command deploy) (native/routes deploy identity-svc poller))
-     (compat-routes "/engine-rest")
-     (compat-routes "/engine-rest/engine/default")
-     (when deploy (mapv #(deployments/routes deploy %) engine-prefixes))
-     (when (:command deploy) (mapv #(messages/routes deploy %) engine-prefixes))
-     (when (:command deploy) (mapv #(signals/routes deploy %) engine-prefixes))
-     (when (:command deploy) (mapv #(conditions/routes deploy %) engine-prefixes))
-     (when deploy (mapv #(subscriptions/routes deploy %) engine-prefixes))
-     (when (:command deploy) (mapv #(runtime/routes deploy %) engine-prefixes))
-     (when (:command deploy) (mapv #(external/routes deploy poller %) engine-prefixes))
-     (when (:command deploy) (mapv #(jobs/routes deploy %) engine-prefixes))
-     (when identity-svc (mapv #(identity/routes identity-svc %) engine-prefixes))
+     (mapv compat-routes prefixes)
+     (when deploy (mapv #(deployments/routes deploy %) prefixes))
+     (when (:command deploy) (mapv #(messages/routes deploy %) prefixes))
+     (when (:command deploy) (mapv #(signals/routes deploy %) prefixes))
+     (when (:command deploy) (mapv #(conditions/routes deploy %) prefixes))
+     (when deploy (mapv #(subscriptions/routes deploy %) prefixes))
+     (when (:command deploy) (mapv #(runtime/routes deploy %) prefixes))
+     (when (:command deploy) (mapv #(external/routes deploy poller %) prefixes))
+     (when (:command deploy) (mapv #(jobs/routes deploy %) prefixes))
+     (when identity-svc (mapv #(identity/routes identity-svc %) prefixes))
      extra-routes]))
 
 (defn- policy-env

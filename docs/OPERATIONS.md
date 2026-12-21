@@ -58,6 +58,7 @@ Configuration is `resources/config.edn` (aero), read from the classpath. Environ
 | `WF_DB_POOL_SIZE` | `:db/pool :max-size` | 10 |
 | `WF_HTTP_HOST` | `:http :host` | `0.0.0.0` (`127.0.0.1` for local and test) |
 | `WF_HTTP_PORT` | `:http :port` | 8080 |
+| `WF_COMPAT_API` | `:http :compat?` | false |
 | `WF_MAX_BODY_BYTES` | `:http :max-body-bytes` | 52428800 |
 | `WF_AUTH_MODE` | `:auth/mode` (`direct` or `upstream`) | `direct` |
 | `WF_AUTHORIZATION_ENABLED` | `:authorization/enabled` | `true` |
@@ -180,7 +181,7 @@ Run it with the service stopped. Everything is rebuilt in one transaction, so a 
 | `GET /api/status/import` | `system/read` | Import progress |
 | `GET /api/status/cleanup` | authenticated | History cleanup state: enabled, window, last run |
 
-The service has no Prometheus endpoint; metrics are exported as OTLP (next section). `/engine-rest/metrics` is Camunda's metrics API.
+The service has no Prometheus endpoint; metrics are exported as OTLP (next section). `/engine-rest/metrics` is Camunda's metrics API (needs `WF_COMPAT_API=true`).
 
 Logs are JSON through mu-log, SLF4J and Logback, with run, definition, step and operation ids as context. A logged exception shows its class, message, top stack frames and causes, and only the keys of its `ex-info` data, never the values (request and variable content). On shutdown readiness fails first and waiting long polls are answered with empty lists so that workers reconnect elsewhere.
 

@@ -206,6 +206,7 @@
                         {:ready? ready? :deploy deploy :auth auth :identity identity
                          :external external-poller
                          :sealer sealer
+                         :compat? (boolean (get-in cfg [:http :compat?]))
                          :max-body-bytes (get-in cfg [:http :max-body-bytes])
                          :authorize? (:authorization/enabled cfg true)})]
            ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))

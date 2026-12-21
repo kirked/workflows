@@ -36,7 +36,7 @@
         (is (every? #(= 200 (.statusCode (.get %))) rs))))))
 
 (deftest serves-the-ring-handler
-  (let [h    (routes/handler {})
+  (let [h    (routes/handler {:compat? true})
         stop (adapter/start h {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})
         port (:port (meta stop))]
     (try

@@ -32,7 +32,7 @@
     (is (= 200 (:status (call h :get "/api/status/live"))))))
 
 (deftest camunda-shapes
-  (let [h (routes/handler {})]
+  (let [h (routes/handler {:compat? true})]
     (doseq [prefix ["/engine-rest" "/engine-rest/engine/default"]]
       (testing prefix
         (let [r (call h :get (str prefix "/version"))]
@@ -41,8 +41,15 @@
           (is (= {"version" "7.24.0"} (:body r))))
         (is (= [{"name" "default"}] (:body (call h :get (str prefix "/engine")))))))))
 
+(deftest compat-api-is-optional
+  (doseq [h [(routes/handler {}) (routes/handler {:compat? false})]]
+    (is (= 404 (:status (call h :get "/engine-rest/version"))))
+    (is (= 404 (:status (call h :get "/engine-rest/engine/default/engine"))))
+    (is (= 200 (:status (call h :get "/api/status/live"))))))
+
 (deftest error-format
-  (let [h (routes/handler {:extra-routes
+  (let [h (routes/handler {:compat? true
+                           :extra-routes
                            [["/boom" {:get {:handler (fn [_] (throw (errors/http-error 404 "NotFoundException" "gone" 7)))}}]
                             ["/crash" {:get {:handler (fn [_] (throw (RuntimeException. "secret")))}}]
                             ["/in" {:post {:parameters {:body [:map [:n :int]]}

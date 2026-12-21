@@ -180,7 +180,7 @@
         svc (deploy/service {:ds ds :kind :postgres :command command})
         poller (external/poller :listen (select-keys cfg [:db/kind :db/url :db/user :db/password]))
         ready (atom true)
-        stop-http (adapter/start (routes/handler {:deploy svc :external poller :ready? #(deref ready)})
+        stop-http (adapter/start (routes/handler {:compat? true :deploy svc :external poller :ready? #(deref ready)})
                                  {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port port})]
     {:port (:port (meta stop-http))
      :ready ready

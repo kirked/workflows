@@ -28,6 +28,7 @@
            [:adapter qualified-symbol?]
            [:host :string]
            [:port [:int {:min 0 :max 65535}]]
+           [:compat? {:optional true} :boolean]
            [:max-body-bytes {:optional true} [:int {:min 1}]]
            [:options {:optional true} :map]]]
    [:auth/mode [:enum :direct :upstream]]

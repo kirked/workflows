@@ -98,7 +98,7 @@
               ;; a long poll interval: only notifications can wake a fetch in time
               poller (external/poller :listen (select-keys cfg [:db/kind :db/url :db/user :db/password])
                                       :poll-ms 60000)
-              stop-http (adapter/start (routes/handler {:deploy svc :external poller})
+              stop-http (adapter/start (routes/handler {:compat? true :deploy svc :external poller})
                                        {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})]
           (try
             (let [env {:port (:port (meta stop-http)) :poller poller

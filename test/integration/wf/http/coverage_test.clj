@@ -85,7 +85,8 @@
         (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 4}))]
           (let [command (cmd/service {:ds ds :kind :h2 :project! proj/project!
                                       :load-model (deploy/model-loader :h2)})
-                deps {:deploy (deploy/service {:ds ds :kind :h2 :command command})
+                deps {:compat? true
+                      :deploy (deploy/service {:ds ds :kind :h2 :command command})
                       :identity (identity/service {:ds ds :kind :h2})}]
             (f (routes/router deps)))))
       (finally (stop)))))

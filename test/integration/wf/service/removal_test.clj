@@ -82,7 +82,7 @@
                                       :load-model (deploy/model-loader kind)
                                       :clock #(deref clock)})
                 svc (deploy/service {:ds ds :kind kind :command command :history-mode mode})]
-            (f {:handler (routes/handler {:deploy svc}) :admin admin :ds ds :maint maint :kind kind
+            (f {:handler (routes/handler {:compat? true :deploy svc}) :admin admin :ds ds :maint maint :kind kind
                 :mode mode :clock clock :ring (keys/from-pair "k1" (keys/generate))
                 :history (history/service {:ds ds :kind kind :history-mode mode})
                 :removal (removal/service {:ds maint :kind kind :seals? true :retry-ms 0})}))))

@@ -69,7 +69,7 @@
           (let [command (cmd/service {:ds ds :kind kind :project! proj/project!
                                       :load-model (deploy/model-loader kind)})
                 idn (identity/service {:ds ds :kind kind})
-                deps {:deploy (deploy/service {:ds ds :kind kind :command command}) :identity idn}
+                deps {:compat? true :deploy (deploy/service {:ds ds :kind kind :command command}) :identity idn}
                 app (fn [config]
                       (routes/handler (assoc deps :auth (auth/authenticator config (accounts idn)))))
                 direct (app {:auth/mode :direct

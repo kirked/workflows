@@ -59,7 +59,7 @@
                                       :load-model (deploy/model-loader kind)})
                 dsvc (deploy/service {:ds ds :kind kind :command command :history-mode mode})]
             (f {:kind kind :ds ds :admin admin :mode mode
-                :handler (routes/handler {:deploy dsvc})
+                :handler (routes/handler {:compat? true :deploy dsvc})
                 :ring (keys/from-pair "k1" (keys/generate))
                 :history (history/service {:ds ds :kind kind :history-mode mode})
                 :removal (removal/service {:ds maint :kind kind :seals? true :retry-ms 0})}))))

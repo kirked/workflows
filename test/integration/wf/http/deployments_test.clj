@@ -104,7 +104,7 @@
               command (cmd/service {:ds ds :kind kind :project! proj/project!
                                     :load-model (deploy/model-loader kind)})
               svc (deploy/service {:ds ds :kind kind :command command})
-              stop-http (adapter/start (routes/handler {:deploy svc})
+              stop-http (adapter/start (routes/handler {:compat? true :deploy svc})
                                        {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})]
           (try
             (f {:port (:port (meta stop-http)) :svc svc :command command :admin admin})

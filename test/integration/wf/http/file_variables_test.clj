@@ -105,7 +105,7 @@
                                     :max-binary-bytes limit})
               svc (deploy/service {:ds ds :kind kind :command command})
               poller (external/poller)
-              stop-http (adapter/start (routes/handler {:deploy svc :external poller})
+              stop-http (adapter/start (routes/handler {:compat? true :deploy svc :external poller})
                                        {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})
               env {:port (:port (meta stop-http)) :ds ds :admin admin}]
           (try

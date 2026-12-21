@@ -3,7 +3,7 @@
 A standalone workflow management service, written in Clojure. For compatibility, it executes Camunda 7 BPMN and DMN models. It stores all state as an insert-only, hash-chained event log in PostgreSQL (H2 for local use).
 
 - **Native API** under `/api`, with its own model and terms.
-- **Camunda 7.24 compatible REST API** under `/engine-rest` for existing clients.
+- **Camunda 7.24 compatible REST API** under `/engine-rest` for existing clients (opt-in: set `WF_COMPAT_API=true`).
 - **Event sourced:** events are the truth; queryable tables are derived and can be rebuilt. Sealed, signed hash chains make tampering detectable (`verify`).
 - **Camunda import:** moves definitions, identity and running instances from a Camunda 7 database, with history imported in the background.
 - **Operations:** job executor, external tasks, HTTP connector with SSRF protection, OIDC or upstream authentication, OTLP metrics export, archive and restore.

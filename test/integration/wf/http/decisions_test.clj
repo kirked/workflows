@@ -64,7 +64,7 @@
           (let [command (cmd/service {:ds ds :kind kind :project! proj/project!
                                       :load-model (deploy/model-loader kind)})
                 svc (deploy/service {:ds ds :kind kind :command command})]
-            (f {:handler (routes/handler {:deploy svc}) :admin admin}))))
+            (f {:handler (routes/handler {:compat? true :deploy svc}) :admin admin}))))
       (finally (stop)))))
 
 (defn- send!

@@ -25,7 +25,7 @@
     [(.statusCode resp) (some-> (not-empty (.body resp)) json/read-json)]))
 
 (deftest local-profile-serves-camunda-endpoints
-  (let [port (system/start {:profile :local :http {:port 0}})]
+  (let [port (system/start {:profile :local :http {:port 0 :compat? true}})]
     (try
       (is (pos? port))
       (is (= 401 (first (get-url port "/engine-rest/version"))))

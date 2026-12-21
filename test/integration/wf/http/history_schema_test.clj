@@ -101,7 +101,7 @@
           (let [command (cmd/service {:ds ds :kind kind :project! proj/project!
                                       :load-model (deploy/model-loader kind)})
                 svc (deploy/service {:ds ds :kind kind :command command})
-                deps {:deploy svc}]
+                deps {:compat? true :deploy svc}]
             (f {:handler (routes/handler deps) :router (routes/router deps)}))))
       (finally (stop)))))
 

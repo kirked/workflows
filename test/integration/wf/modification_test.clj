@@ -60,7 +60,7 @@
         (let [command (cmd/service {:ds ds :kind kind :project! proj/project!
                                     :load-model (deploy/model-loader kind)})
               deploy (deploy/service {:ds ds :kind kind :command command})]
-          (f {:ds ds :deploy deploy :handler (routes/handler {:deploy deploy})})))
+          (f {:ds ds :deploy deploy :handler (routes/handler {:compat? true :deploy deploy})})))
       (finally (stop)))))
 
 (defn- call

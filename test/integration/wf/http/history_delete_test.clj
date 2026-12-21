@@ -53,7 +53,7 @@
                                       :load-model (deploy/model-loader kind)})
                 svc (deploy/service {:ds ds :kind kind :command command})
                 clock (atom (Instant/now))]
-            (f {:handler (routes/handler {:deploy svc}) :admin admin :ds ds :kind kind :clock clock
+            (f {:handler (routes/handler {:compat? true :deploy svc}) :admin admin :ds ds :kind kind :clock clock
                 :command command :deploy svc}))))
       (finally (stop)))))
 

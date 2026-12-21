@@ -50,7 +50,7 @@
                                     :load-model (deploy/model-loader kind)
                                     :batch-runner (batch/runner {:kind kind})})
               deploy (deploy/service {:ds ds :kind kind :command command})]
-          (f {:ds ds :deploy deploy :handler (routes/handler {:deploy deploy})})))
+          (f {:ds ds :deploy deploy :handler (routes/handler {:compat? true :deploy deploy})})))
       (finally (stop)))))
 
 (defn- call

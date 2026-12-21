@@ -36,7 +36,7 @@
         command (cmd/service {:ds ds :kind :h2 :project! proj/project!
                               :load-model (deploy/model-loader :h2)
                               :batch-runner (batch/runner {:kind :h2})})
-        stop (adapter/start (routes/handler {:deploy (deploy/service {:ds ds :kind :h2 :command command})})
+        stop (adapter/start (routes/handler {:compat? true :deploy (deploy/service {:ds ds :kind :h2 :command command})})
                             {:adapter 'wf.http.jetty/start :host "127.0.0.1" :port 0})]
     {:url (str "http://127.0.0.1:" (:port (meta stop)))
      :stop (fn [] (stop) (.close ^java.io.Closeable ds))}))

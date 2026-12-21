@@ -78,7 +78,7 @@
                                       :clock #(deref clock)})
                 svc (deploy/service {:ds ds :kind :postgres :command command :history-mode mode})
                 arch (archive/service {:ds owner :kind :postgres :dir dir :ring ring :cache-ms 0})]
-            (f {:handler (routes/handler {:deploy svc}) :admin admin :ds ds :maint maint :kind :postgres
+            (f {:handler (routes/handler {:compat? true :deploy svc}) :admin admin :ds ds :maint maint :kind :postgres
                 :mode mode :clock clock :ring ring :dir dir :archive arch
                 :history (history/service {:ds ds :kind :postgres :history-mode mode})
                 :removal (removal/service {:ds maint :kind :postgres :seals? true :retry-ms 0
