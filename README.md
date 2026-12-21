@@ -21,6 +21,17 @@ Production build (no H2 in the jar):
 
 Other subcommands: `migrate-db`, `create-admin`, `verify`, `clean`, `redact`, `archive`, `import`, `rebuild`.
 
+## Deploying with the scripts
+
+A host needs only Java, not the Clojure CLI. Put `wf.jar` in `bin/` beside the scripts and copy `bin/wf.env.example` to `bin/wf.env` (mode 600).
+
+    bin/wf-migrate                 # as the owner login
+    bin/wf-create-admin alice      # password on stdin
+    bin/wf-serve                   # foreground; run under a supervisor
+    bin/wf-health ready
+
+Each script runs its subcommand with the matching database login (service, owner or maintenance) from `wf.env`: `wf-serve`, `wf-migrate`, `wf-create-admin`, `wf-verify`, `wf-rebuild`, `wf-import`, `wf-archive`, `wf-clean`, `wf-redact`, or `bin/wf <subcommand>` for any. `wf-keygen` creates seal keys. Details are in [OPERATIONS.md](docs/OPERATIONS.md#scripts).
+
 ## Tests
 
     clojure -M:dev:local:test -m kaocha.runner unit integration

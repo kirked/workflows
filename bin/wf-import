@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Imports from Camunda 7; see docs/IMPORT-RUNBOOK.md.
+set -euo pipefail
+# shellcheck source=wf-env.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wf-env.sh"
+wf_run SERVICE import "$@"

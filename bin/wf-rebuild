@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Rebuilds derived tables from events; stop every node first.
+set -euo pipefail
+# shellcheck source=wf-env.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wf-env.sh"
+wf_run SERVICE rebuild "$@"

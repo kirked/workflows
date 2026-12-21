@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs any subcommand as its usual database role: wf <subcommand> [args].
+set -euo pipefail
+# shellcheck source=wf-env.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wf-env.sh"
+case "${1:-}" in
+  serve | rebuild | verify | create-admin | import) role=SERVICE ;;
+  migrate-db | archive) role=OWNER ;;
+  clean | redact) role=MAINTENANCE ;;
+  *)
+    echo "usage: wf <serve|migrate-db|create-admin|verify|clean|redact|archive|import|rebuild> [args]" >&2
+    exit 64
+    ;;
+esac
+wf_run "$role" "$@"

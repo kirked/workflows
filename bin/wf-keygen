@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Creates an Ed25519 seal key pair: wf-keygen <key-id> [keys-dir] (default: keys/ here).
+# Writes <dir>/private/<id>.pem (mode 600) and <dir>/trusted/<id>.pem; keep every public key.
+set -euo pipefail
+id="${1:?usage: wf-keygen <key-id> [keys-dir]}"
+[[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "wf: key id must be letters, digits, . _ -" >&2; exit 64; }
+dir="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/keys}"
+command -v openssl > /dev/null || { echo "wf: openssl not found" >&2; exit 78; }
+priv="$dir/private/$id.pem"
+pub="$dir/trusted/$id.pem"
+[[ -e "$priv" || -e "$pub" ]] && { echo "wf: $id already exists in $dir" >&2; exit 1; }
+mkdir -p "$dir/private" "$dir/trusted"
+chmod 700 "$dir/private"
+(umask 077 && openssl genpkey -algorithm ED25519 -out "$priv")
+openssl pkey -in "$priv" -pubout -out "$pub"
+cat << MSG
+created $priv and $pub
+set in wf.env:
+  WF_SEAL_KEY_ID=$id
+  WF_SEAL_PRIVATE_KEY_FILE=$priv
+  WF_SEAL_TRUSTED_KEYS_DIR=$dir/trusted
+MSG

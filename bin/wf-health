@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Probes the local node: wf-health [live|ready]. Exit 0 on HTTP 200, else 1.
+set -euo pipefail
+# shellcheck source=wf-env.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wf-env.sh"
+wf_load_env
+host="${WF_HTTP_HOST:-127.0.0.1}"
+[[ "$host" == 0.0.0.0 ]] && host=127.0.0.1
+command -v curl > /dev/null || wf_die "curl not found"
+curl -fsS --max-time 5 "http://$host:${WF_HTTP_PORT:-8080}/api/status/${1:-ready}"
+echo

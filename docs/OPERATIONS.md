@@ -11,6 +11,26 @@ Below, `wf <command>` stands for `java -jar target/wf.jar <command>`. The jar's 
 
 For development: `clojure -M:local -m wf.main serve` runs H2 in memory on `127.0.0.1:8080` and logs a warning that H2 is not for production.
 
+## Scripts
+
+`bin/` holds bash wrappers for a host with only Java (no `clojure` CLI). Put `wf.jar` (the production uberjar) next to them and copy `wf.env.example` to `wf.env` (mode 600). Real environment variables override `wf.env`; `WF_PROFILE` defaults to `prod`, `WF_JAR` and `WF_ENV_FILE` relocate the jar and file, `WF_JAVA_OPTS` sets JVM options (default `-XX:+ExitOnOutOfMemoryError`), and a `conf/` directory beside the scripts goes ahead of the jar on the classpath for your own `config.edn`.
+
+| Script | Runs | Database login |
+| --- | --- | --- |
+| `wf-serve` | `serve` in the foreground | service |
+| `wf-migrate` | `migrate-db` | owner |
+| `wf-create-admin` | `create-admin` | service |
+| `wf-verify`, `wf-rebuild`, `wf-import` | `verify`, `rebuild`, `import` | service |
+| `wf-archive` | `archive` | owner |
+| `wf-clean`, `wf-redact` | `clean`, `redact` | maintenance |
+| `wf <subcommand>` | any subcommand, with its usual login | by subcommand |
+| `wf-health [live\|ready]` | HTTP probe of this node (needs `curl`) | none |
+| `wf-keygen <key-id> [dir]` | Ed25519 seal key pair (needs `openssl`) | none |
+
+Logins come from `WF_SERVICE_DB_USER`, `WF_OWNER_DB_USER` and `WF_MAINTENANCE_DB_USER`, each with `..._DB_PASSWORD` or `..._DB_PASSWORD_FILE`. The service login falls back to `WF_DB_USER`; the others are required and a script refuses to run without them, so the service never holds the maintenance or owner login. Arguments and exit codes pass through; `wf-serve` and `wf-create-admin` keep stdin.
+
+`wf-serve` execs Java, so a supervisor's SIGTERM starts the drain (readiness fails, then the service stops). The JVM exits with 143 after SIGTERM; tell systemd `SuccessExitStatus=143`, and keep its stop timeout longer than the drain wait.
+
 ## Profiles
 
 `WF_PROFILE` picks `local` (default), `test` or `prod`.
