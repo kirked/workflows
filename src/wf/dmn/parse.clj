@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.dmn.parse
   "DMN XML to EDN (DESIGN 4.1, 4.3); no evaluation. Constructs the engine
-  will not run are recorded under :unsupported and problems under :errors,
-  both lists of {:kind :id :loc ...}; neither throws. Only hostile or
-  non-DMN input throws (see wf.xml). FEEL and JUEL cells are pre-parsed to
-  surface syntax errors; parsed forms are not kept, so the result is plain EDN."
+   will not run are recorded under :unsupported and problems under :errors,
+   both lists of {:kind :id :loc ...}; neither throws. Only hostile or
+   non-DMN input throws (see wf.xml). FEEL and JUEL cells are pre-parsed to
+   surface syntax errors; parsed forms are not kept, so the result is plain EDN."
   (:require [clojure.string :as str]
             [wf.el :as el]
             [wf.feel :as feel]
@@ -30,13 +38,27 @@
 
 ;;; node access
 
-(defn- dmn? [n] (contains? dmn-nss (first (:tag n))))
-(defn- lname [n] (second (:tag n)))
-(defn- kids [n local] (filter #(and (dmn? %) (= local (lname %))) (:content n)))
-(defn- kid [n local] (first (kids n local)))
-(defn- attr [n local] (get (:attrs n) ["" local]))
-(defn- cattr [n local] (some #(get (:attrs n) [% local]) camunda-nss))
-(defn- text [n] (some-> n :text str/trim not-empty))
+(defn- dmn?
+  [n]
+  (contains? dmn-nss (first (:tag n))))
+(defn- lname
+  [n]
+  (second (:tag n)))
+(defn- kids
+  [n local]
+  (filter #(and (dmn? %) (= local (lname %))) (:content n)))
+(defn- kid
+  [n local]
+  (first (kids n local)))
+(defn- attr
+  [n local]
+  (get (:attrs n) ["" local]))
+(defn- cattr
+  [n local]
+  (some #(get (:attrs n) [% local]) camunda-nss))
+(defn- text
+  [n]
+  (some-> n :text str/trim not-empty))
 
 (defn- type-ref
   "typeRef is an attribute on most elements and a child element on itemDefinition."
@@ -45,13 +67,18 @@
 
 ;;; context
 
-(defn- push! [ctx k kind node detail]
+(defn- push!
+  [ctx k kind node detail]
   (swap! (get ctx k) conj
          (cond-> {:kind kind :id (attr node "id") :loc (:loc node)}
            (seq detail) (merge detail))))
 
-(defn- err! [ctx kind node & {:as detail}] (push! ctx :errors kind node detail))
-(defn- unsup! [ctx kind node & {:as detail}] (push! ctx :unsupported kind node detail))
+(defn- err!
+  [ctx kind node & {:as detail}]
+  (push! ctx :errors kind node detail))
+(defn- unsup!
+  [ctx kind node & {:as detail}]
+  (push! ctx :unsupported kind node detail))
 
 ;;; expressions
 
@@ -64,7 +91,8 @@
       (= "juel" l) [:juel raw]
       :else [:other raw])))
 
-(defn- check-cell! [ctx node cell kind]
+(defn- check-cell!
+  [ctx node cell kind]
   (let [{:keys [lang text]} cell]
     (when text
       (case lang
@@ -83,7 +111,7 @@
 
 (defn- cell
   "Expression cell from an element holding a <text> child. `owner` carries
-  expressionLanguage; `dflt` is the definitions-level default."
+   expressionLanguage; `dflt` is the definitions-level default."
   [ctx owner dflt kind]
   (let [t (kid owner "text")
         [lang raw] (lang-kw (or (attr owner "expressionLanguage") dflt))
@@ -94,7 +122,8 @@
 
 ;;; item definitions
 
-(defn- item-definition [ctx n]
+(defn- item-definition
+  [ctx n]
   (cond-> {:name (attr n "name") :id (attr n "id") :loc (:loc n)
            :collection? (= "true" (attr n "isCollection"))}
     (type-ref n) (assoc :type-ref (type-ref n))
@@ -103,14 +132,17 @@
 
 ;;; decision table
 
-(defn- allowed [n tag]
+(defn- allowed
+  [n tag]
   (some-> (kid n tag) (kid "text") text))
 
-(defn- require-id! [ctx n]
+(defn- require-id!
+  [ctx n]
   (when (str/blank? (attr n "id"))
     (err! ctx :missing-id n :element (lname n))))
 
-(defn- parse-input [ctx dflt n]
+(defn- parse-input
+  [ctx dflt n]
   (require-id! ctx n)
   (let [ie (kid n "inputExpression")]
     (cond-> {:id (attr n "id") :label (attr n "label") :loc (:loc n)
@@ -119,20 +151,23 @@
       (allowed n "inputValues") (assoc :allowed-values (allowed n "inputValues"))
       (not-empty (cattr n "inputVariable")) (assoc :input-variable (cattr n "inputVariable")))))
 
-(defn- parse-output [ctx n]
+(defn- parse-output
+  [ctx n]
   (require-id! ctx n)
   (cond-> {:id (attr n "id") :label (attr n "label") :name (attr n "name") :loc (:loc n)}
     (type-ref n) (assoc :type-ref (type-ref n))
     (allowed n "outputValues") (assoc :allowed-values (allowed n "outputValues"))))
 
-(defn- parse-rule [ctx dflt n]
+(defn- parse-rule
+  [ctx dflt n]
   (require-id! ctx n)
   {:id (attr n "id") :loc (:loc n)
    :description (text (kid n "description"))
    :inputs (mapv #(cell ctx % dflt :tests) (kids n "inputEntry"))
    :outputs (mapv #(cell ctx % dflt :expr) (kids n "outputEntry"))})
 
-(defn- parse-table [ctx dflt dn n]
+(defn- parse-table
+  [ctx dflt dn n]
   (let [raw (or (attr n "hitPolicy") "UNIQUE")
         hp (get hit-policies (str/upper-case (str/trim raw)))
         agg-raw (attr n "aggregation")
@@ -157,9 +192,12 @@
 
 ;;; decisions
 
-(defn- href-id [n] (some-> (attr n "href") (str/replace-first #"^#" "")))
+(defn- href-id
+  [n]
+  (some-> (attr n "href") (str/replace-first #"^#" "")))
 
-(defn- requirements [n]
+(defn- requirements
+  [n]
   (let [ir (kids n "informationRequirement")]
     {:decisions (vec (keep #(some-> (kid % "requiredDecision") href-id) ir))
      :inputs (vec (keep #(some-> (kid % "requiredInput") href-id) ir))
@@ -168,7 +206,8 @@
 (def ^:private other-logic
   ["context" "relation" "list" "invocation" "functionDefinition" "conditional" "filter" "for" "some" "every"])
 
-(defn- parse-decision [ctx dflt n]
+(defn- parse-decision
+  [ctx dflt n]
   (require-id! ctx n)
   (let [tbl (kid n "decisionTable")
         lit (kid n "literalExpression")
@@ -191,7 +230,8 @@
       :else (do (err! ctx :no-decision-logic n)
                 (assoc base :kind :none)))))
 
-(defn- parse-input-data [n]
+(defn- parse-input-data
+  [n]
   (let [v (kid n "variable")]
     (cond-> {:id (attr n "id") :name (attr n "name") :loc (:loc n)}
       v (assoc :variable (cond-> {:name (attr v "name")}
@@ -199,7 +239,8 @@
 
 ;;; graph checks
 
-(defn- check-graph! [ctx decisions input-data nodes]
+(defn- check-graph!
+  [ctx decisions input-data nodes]
   (let [by-id (into {} (map (juxt :id identity)) decisions)
         ins (set (map :id input-data))]
     (doseq [d decisions :let [n (get nodes (:id d))]]
@@ -218,17 +259,18 @@
                     (vswap! state assoc id :done))))]
         (run! #(visit (:id %) []) decisions)))))
 
-(defn- dup-ids! [ctx root]
+(defn- dup-ids!
+  [ctx root]
   (let [all (remove #(nil? (attr % "id")) (tree-seq map? :content root))]
     (doseq [[id ns] (group-by #(attr % "id") all) :when (> (count ns) 1)]
       (err! ctx :duplicate-id (second ns) :ref id))))
 
 (defn parse
   "Parse DMN XML (bytes or InputStream) into one model map:
-  {:dmn/version \"1.3\" :id :name :namespace :item-definitions {name def}
-   :input-data [..] :decisions {id decision} :unsupported [..] :errors [..]}
-  Throws on hostile or ill-formed XML (see wf.xml) and when the root is not
-  a DMN definitions element."
+   {:dmn/version \"1.3\" :id :name :namespace :item-definitions {name def}
+    :input-data [..] :decisions {id decision} :unsupported [..] :errors [..]}
+   Throws on hostile or ill-formed XML (see wf.xml) and when the root is not
+   a DMN definitions element."
   ([src] (parse src nil))
   ([src opts]
    (let [root (xml/parse src opts)

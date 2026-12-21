@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.external-test
   "External tasks over both APIs on H2 and, with Docker, PostgreSQL. Expected statuses and
-  messages are those recorded from Camunda 7.24."
+   messages are those recorded from Camunda 7.24."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -43,7 +51,8 @@
   </process>
 </definitions>")
 
-(defn- send! [port method path {:keys [body content-type]}]
+(defn- send!
+  [port method path {:keys [body content-type]}]
   (let [req (-> (HttpRequest/newBuilder (URI. (str "http://127.0.0.1:" port path)))
                 (.method (str/upper-case (name method))
                          (if body
@@ -62,7 +71,8 @@
    (send! (:port env) method (str "/engine-rest" path)
           {:body (json/write-json-str body) :content-type "application/json"})))
 
-(defn- deploy! [env]
+(defn- deploy!
+  [env]
   (let [b "xxBOUNDARYxx"
         part (str "--" b "\r\nContent-Disposition: form-data; name=\"a\"; filename=\"ext.bpmn\"\r\n"
                   "Content-Type: application/octet-stream\r\n\r\n" model "\r\n--" b "--\r\n")
@@ -70,7 +80,8 @@
                          {:body part :content-type (str "multipart/form-data; boundary=" b)})]
     (assert (= 200 st) (pr-str body))))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -98,7 +109,8 @@
             (finally (external/close! poller) (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
@@ -117,21 +129,29 @@
                  :topics [(merge {:topicName "t1" :lockDuration 100000} topic)]}
                 (dissoc opts :worker :topic)))))
 
-(defn- one! [env & [variables]]
+(defn- one!
+  [env & [variables]]
   (let [pi (if variables (start! env variables) (start! env))
         [_ [t]] (fetch env)]
     [pi (get t "id")]))
 
-(defn- op [env id op body] (call env :post (str "/external-task/" id "/" op) body))
+(defn- op
+  [env id op body]
+  (call env :post (str "/external-task/" id "/" op) body))
 
-(defn- task-count [env query] (get (second (call env :get (str "/external-task/count" query))) "count"))
+(defn- task-count
+  [env query]
+  (get (second (call env :get (str "/external-task/count" query))) "count"))
 
-(defn- activities [env pi]
+(defn- activities
+  [env pi]
   (mapv #(get % "activityId")
         (get (second (call env :get (str "/process-instance/" pi "/activity-instances")))
              "childActivityInstances")))
 
-(defn- error [[st b]] [st (get b "type") (get b "message")])
+(defn- error
+  [[st b]]
+  [st (get b "type") (get b "message")])
 
 (deftest fetch-lock-and-list
   (run-kinds
@@ -246,7 +266,8 @@
          (is (= 204 (first (op env id "unlock" nil))))
          (is (not (some #{id} (map #(get % "id") (second (fetch env)))))))))))
 
-(defn- waiting [env opts]
+(defn- waiting
+  [env opts]
   (let [started (System/nanoTime)
         f (future (fetch env (merge {:asyncResponseTimeout 30000} opts)))]
     (Thread/sleep 500)

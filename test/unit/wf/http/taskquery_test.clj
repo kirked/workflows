@@ -1,16 +1,28 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.taskquery-test
   (:require [clojure.test :refer [deftest is testing]]
             [wf.http.taskquery :as tq]))
 
-(defn- failure [f]
+(defn- failure
+  [f]
   (try (f) nil
        (catch clojure.lang.ExceptionInfo e
          (select-keys (ex-data e) [:wf.http.dto/status :wf.http.dto/type]))))
 
-(defn- message [f]
+(defn- message
+  [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-message e))))
 
-(defn- from-get [m] (tq/from-get {:query-params m}))
+(defn- from-get
+  [m]
+  (tq/from-get {:query-params m}))
 
 (deftest get-values
   (is (= {"priority" 3 "assigned" true "taskIdIn" ["a" "b"] "name" "x"

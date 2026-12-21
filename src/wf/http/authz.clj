@@ -1,14 +1,22 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.authz
   "Authorization of HTTP requests (DESIGN 9.2). `policy` has one entry per route and method, and a
-  route without one is refused. An entry is a check run before the handler, returning nil or the
-  response to send instead, or a keyword saying why none is needed:
-    :open           no login
-    :authenticated  any principal
-    :filtered       the handler restricts its query (wf.authz.context/scoped)
-    :service        the service it calls checks (wf.authz.context/check!)
-    :handler        the handler checks
-  Writes are also checked by their services. Where Camunda reads the object through an authorized
-  query first, a hidden one is reported as missing."
+   route without one is refused. An entry is a check run before the handler, returning nil or the
+   response to send instead, or a keyword saying why none is needed:
+     :open           no login
+     :authenticated  any principal
+     :filtered       the handler restricts its query (wf.authz.context/scoped)
+     :service        the service it calls checks (wf.authz.context/check!)
+     :handler        the handler checks
+   Writes are also checked by their services. Where Camunda reads the object through an authorized
+   query first, a hidden one is reported as missing."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [reitit.ring :as ring]
@@ -23,7 +31,9 @@
 
 (def ^:private prefixes #"^/engine-rest(/engine/default)?")
 
-(defn- path [req k] (get-in req [:path-params k]))
+(defn- path
+  [req k]
+  (get-in req [:path-params k]))
 
 (defn- not-found
   ([message] (not-found "InvalidRequestException" message nil))
@@ -32,14 +42,18 @@
 
 ;;; Definitions
 
-(defn- definition-of [{:keys [definitions]} req]
+(defn- definition-of
+  [{:keys [definitions]} req]
   (if-let [k (path req :key)]
     (definition/latest definitions k)
     (definition/get-definition definitions (path req :id))))
 
-(defn- readable? [d] (authz/permitted? :process-definition/read {:definition-key (:model-key d)}))
+(defn- readable?
+  [d]
+  (authz/permitted? :process-definition/read {:definition-key (:model-key d)}))
 
-(defn- hidden-definition [req]
+(defn- hidden-definition
+  [req]
   (if-let [k (path req :key)]
     (not-found "RestException" (str "No matching process definition with key: " k " and no tenant-id") nil)
     (not-found "InvalidRequestException" (str "No matching definition with id " (path req :id)) 0)))
@@ -67,14 +81,15 @@
                      (and (path req :key) (not (readable? d))) (hidden-definition req)
                      :else (authz/check! :run/start {:definition-key (:model-key d)})))))
 
-(defn- on-definition [command]
+(defn- on-definition
+  [command]
   (by-definition (fn [_ _ d] (authz/check! command {:definition-key (:model-key d)}))))
 
 ;;; Decisions
 
 (defn- on-decision
   "Policy for a \"decision\" or \"requirements\" definition. By key, one the caller may not read
-  is missing; `command`, when given, is checked too, and is all that the id form needs."
+   is missing; `command`, when given, is checked too, and is all that the id form needs."
   [kind command]
   (let [[read-command noun] ({"decision" [:decision-definition/read "decision definition"]
                               "requirements" [:decision-requirements/read
@@ -117,10 +132,12 @@
 
 ;;; Runs and executions
 
-(defn- execution-of [{:keys [instances]} req]
+(defn- execution-of
+  [{:keys [instances]} req]
   (instance/execution instances (id/text->uuid (path req :id))))
 
-(defn- run-ids [{:keys [ds]} run-id]
+(defn- run-ids
+  [{:keys [ds]} run-id]
   (assoc (authz/run-ids ds run-id) :run-id (id/uuid->text run-id)))
 
 (defn- on-execution
@@ -130,7 +147,8 @@
     (when-let [x (execution-of env req)]
       (authz/check! command (run-ids env (:run-id x))))))
 
-(defn- visible-execution [label]
+(defn- visible-execution
+  [label]
   (fn [env req]
     (when-let [x (execution-of env req)]
       (when-not (authz/permitted? :run/read (run-ids env (:run-id x)))
@@ -163,7 +181,8 @@
     (when-let [t (task/lookup env (id/text->uuid (path req :id)))]
       (authz/check! command {:task-id (:id t) :definition-key (:definition-key t)}))))
 
-(defn- visible-variable [{:keys [instances] :as env} req]
+(defn- visible-variable
+  [{:keys [instances] :as env} req]
   (when-let [v (instance/variable instances (id/text->uuid (path req :id)))]
     (when-not (or (authz/permitted? :variables/read (run-ids env (:run-id v)))
                   (and (:task-id v)
@@ -172,14 +191,18 @@
 
 ;;; Deployments and files
 
-(defn- deployment-id [req] (id/uuid->text (id/text->uuid (path req :id))))
+(defn- deployment-id
+  [req]
+  (id/uuid->text (id/text->uuid (path req :id))))
 
-(defn- deployment-visible [message]
+(defn- deployment-visible
+  [message]
   (fn [_ req]
     (when-not (authz/permitted? :deployment/read {:deployment-id (deployment-id req)})
       (not-found (message (path req :id))))))
 
-(defn- deployment-content [_ req]
+(defn- deployment-content
+  [_ req]
   (authz/check! :deployment/read {:deployment-id (deployment-id req)}))
 
 (defn- readable-attachment?
@@ -190,7 +213,8 @@
     (when-let [t (task/find-any env task-id)]
       (authz/permitted? :task/read {:task-id (:id t) :definition-key (:definition-key t)}))))
 
-(defn- file [{:keys [ds] :as env} req]
+(defn- file
+  [{:keys [ds] :as env} req]
   (when-let [u (parse-uuid (path req :id))]
     (when-let [owner (:owner-id (jdbc/execute-one! ds ["SELECT owner_id FROM wf.files WHERE file_id = ?" u]
                                                    {:builder-fn rs/as-unqualified-kebab-maps}))]
@@ -201,7 +225,8 @@
                 (authz/check! :task/read {:task-id (:id t) :definition-key (:definition-key t)})
                 (authz/check! :deployment/read {:deployment-id (id/uuid->text owner)}))))))
 
-(defn- run-events [{:keys [ds] :as env} req]
+(defn- run-events
+  [{:keys [ds] :as env} req]
   (when-let [u (parse-uuid (path req :id))]
     (when-let [{:keys [open]} (authz/run-info ds u)]
       (authz/check! (if open :run/read :history/read) (run-ids env u)))))
@@ -229,17 +254,20 @@
 
 ;;; Identity
 
-(defn- hidden-user [{:keys [identity]} req]
+(defn- hidden-user
+  [{:keys [identity]} req]
   (let [u (path req :id)]
     (when-not (and (identity/user-exists? identity u) (authz/permitted? :user/read {:user-id u}))
       (not-found (str "User with id " u " does not exist")))))
 
-(defn- hidden-group [{:keys [identity]} req]
+(defn- hidden-group
+  [{:keys [identity]} req]
   (let [g (path req :id)]
     (when-not (and (identity/get-group identity g) (authz/permitted? :group/read {:group-id g}))
       (not-found (str "Group with id " g " does not exist")))))
 
-(defn- hidden-rule [{:keys [identity]} req]
+(defn- hidden-rule
+  [{:keys [identity]} req]
   (let [r (parse-uuid (path req :id))]
     (when-not (and r (identity/get-rule identity r)
                    (authz/permitted? :authorization/read {:authorization-id (str r)}))
@@ -247,7 +275,8 @@
 
 ;;; Policy
 
-(defn- variables [base]
+(defn- variables
+  [base]
   {(str base) {:get (on-execution :variables/read) :post (on-execution :variables/set)}
    (str base "/{name}") {:get (on-execution :variables/read) :put (on-execution :variables/set)
                          :delete (on-execution :variables/set)}
@@ -526,7 +555,9 @@
     "/tenant/count" {:get :authenticated}
     "/tenant/{id}" {:get :authenticated}}))
 
-(defn- system-read [_ _] (authz/check! :system/read {:any "*"}))
+(defn- system-read
+  [_ _]
+  (authz/check! :system/read {:any "*"}))
 
 (def ^:private native
   {"/api/status/live" {:get :open}
@@ -560,7 +591,8 @@
   (get-in (if (re-find prefixes template) compatible native)
           [(clojure.string/replace template prefixes "") method]))
 
-(defn- denied [req e]
+(defn- denied
+  [req e]
   (if (.startsWith ^String (:uri req) "/api/")
     (fmt/response req 403 {:error :authorization/denied :message (ex-message e)})
     (errors/denied e)))

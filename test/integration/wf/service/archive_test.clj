@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.archive-test
   "Archiving a month (DESIGN 6.6) on PostgreSQL: export, detach, drop and restore under concurrent
-  writers with `verify` passing at every stage, `--move-open`, erasure and purge reaching an
-  export, and the refusal on H2."
+   writers with `verify` passing at every stage, `--move-open`, erasure and purge reaching an
+   export, and the refusal on H2."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -42,17 +50,19 @@
 (def ^:private user-task @#'rt/user-task)
 (def ^:private waiting @#'rt/waiting)
 
-(defn- hikari [cfg role size]
+(defn- hikari
+  [cfg role size]
   (doto (com.zaxxer.hikari.HikariDataSource.)
     (.setJdbcUrl (:db/url cfg)) (.setUsername (:db/user cfg)) (.setPassword (:db/password cfg))
     (.setMaximumPoolSize size) (.setConnectionInitSql (str "SET ROLE " role))))
 
-(defn- temp-dir []
+(defn- temp-dir
+  []
   (str (Files/createTempDirectory "wf-archive" (make-array java.nio.file.attribute.FileAttribute 0))))
 
 (defn- with-env
   "Runs (f env) on a fresh PostgreSQL database: the HTTP service as wf_service, `clean` as
-  wf_maintenance, `archive` as wf_owner."
+   wf_maintenance, `archive` as wf_owner."
   [mode f]
   (let [[cfg stop] (test-db/fresh-db :postgres)
         dir (temp-dir)]
@@ -76,10 +86,12 @@
                                            :archive {:dir dir :ring ring :cache-ms 0}})}))))
       (finally (stop)))))
 
-(defn- seal! [{:keys [admin kind ring]}]
+(defn- seal!
+  [{:keys [admin kind ring]}]
   (seal/seal-once! {:ds admin :kind kind :ring ring :wait-ms 2000}))
 
-(defn- verify-result [{:keys [admin kind ring archive]}]
+(defn- verify-result
+  [{:keys [admin kind ring archive]}]
   (verify/verify (merge {:ds admin :kind kind :ring ring} (archive/verify-opts archive)) {}))
 
 (defn- verify-errors
@@ -89,7 +101,9 @@
                  (map #(update-vals % (fn [v] (let [t (str v)] (subs t 0 (min 60 (count t))))))))
         (:findings (verify-result env))))
 
-(defn- exists? [env table] (some? (scalar (:admin env) "SELECT to_regclass(?)" table)))
+(defn- exists?
+  [env table]
+  (some? (scalar (:admin env) "SELECT to_regclass(?)" table)))
 
 (defn- partition-state
   "Per table of the month: :attached, :detached or :gone."
@@ -102,20 +116,24 @@
                     :else :detached)))
           export/table-names)))
 
-(defn- month-at [ym] (Instant/parse (str ym "-15T10:00:00Z")))
+(defn- month-at
+  [ym]
+  (Instant/parse (str ym "-15T10:00:00Z")))
 
 ;;; Looking in exports
 
-(defn- gunzip ^String [^java.io.File f]
+(defn- gunzip
+  ^String [^java.io.File f]
   (with-open [in (GZIPInputStream. (io/input-stream f))]
     (String. (.readAllBytes in) StandardCharsets/ISO_8859_1)))
 
-(defn- hex-of [^String s]
+(defn- hex-of
+  [^String s]
   (str "\\x" (.formatHex (java.util.HexFormat/of) (.getBytes s StandardCharsets/UTF_8))))
 
 (defn export-traces
   "[file sentinel] for every file of the exports under `dir` that holds a sentinel, as text or as
-  the hex of bytea content."
+   the hex of bytea content."
   [dir sentinels]
   (vec (for [^java.io.File f (file-seq (io/file dir))
              :when (and (.isFile f) (str/ends-with? (.getName f) ".gz"))
@@ -155,7 +173,7 @@
 
 (defn- checked
   "Seals and verifies everything with the writers paused; verify reads the whole log, and seals
-  are only exact over a quiet window."
+   are only exact over a quiet window."
   [env w]
   ((:pause! w))
   (try (seal! env) (verify-errors env)
@@ -290,7 +308,8 @@
             (export/remove! (:dir env) "2020-02")
             (is (some #(= :archive-missing (:type %)) (:findings (verify-result env))))))))))
 
-(defn- erasure-after-archive [mode]
+(defn- erasure-after-archive
+  [mode]
   (with-env mode
     (fn [env]
       (let [admin (:admin env)

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.decisions-test
   "Decision definition and decision requirements endpoints, decision history rows and their
-  rebuild, on H2 and, with Docker, PostgreSQL. Authorization is checked with wf.authz.context."
+   rebuild, on H2 and, with Docker, PostgreSQL. Authorization is checked with wf.authz.context."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -15,7 +23,8 @@
             [wf.store.test-db :as test-db])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- decision [id attrs body]
+(defn- decision
+  [id attrs body]
   (str "<decision id=\"" id "\" name=\"D " id "\" camunda:historyTimeToLive=\"5\"" attrs ">" body "</decision>"))
 
 (def ^:private graph
@@ -40,7 +49,8 @@
        "<sequenceFlow id=\"f2\" sourceRef=\"rule\" targetRef=\"wait\"/>"
        "<receiveTask id=\"wait\"/></process></definitions>"))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -57,7 +67,8 @@
             (f {:handler (routes/handler {:deploy svc}) :admin admin}))))
       (finally (stop)))))
 
-(defn- send! [{:keys [handler]} method uri & [body content-type]]
+(defn- send!
+  [{:keys [handler]} method uri & [body content-type]]
   (let [[uri query] (str/split uri #"\?" 2)
         text (cond (string? body) body body (json/write-json-str body))
         resp (handler {:request-method method :uri uri :query-string query :scheme :http
@@ -68,7 +79,8 @@
         b (if (instance? java.io.InputStream b) (slurp b) b)]
     [(:status resp) (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b) b)]))
 
-(defn- deploy! [env files]
+(defn- deploy!
+  [env files]
   (let [b "xxBOUNDARYxx"
         body (str (str/join (for [[n content] files]
                               (str "--" b "\r\nContent-Disposition: form-data; name=\"" n
@@ -79,7 +91,8 @@
     (assert (= 200 status) (pr-str r))
     r))
 
-(defn- rows [{:keys [admin]}]
+(defn- rows
+  [{:keys [admin]}]
   (jdbc/execute! admin [(str "SELECT period, decision_id, parent_id, run_id, definition_id, step_id,"
                              " process_step_id, stream_id, seq, user_id, evaluated_at"
                              " FROM wf.decisions ORDER BY decision_id")]

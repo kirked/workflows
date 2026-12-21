@@ -1,11 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.coverage-test
   "Phase 10 exit: every operation of the Camunda 7.24 OpenAPI document against the mounted routes.
-  Derivation of D8.1 (399 operations): operations tagged Tenant or Telemetry are not provided (17,
-  with the OPTIONS operations); the 15 start form operations (path contains form-variables,
-  rendered-form, startForm, deployed-start-form or submit-form under /process-definition) and
-  the 5 task form operations (/task/{id}/{form,deployed-form,rendered-form,form-variables,
-  submit-form}) are deferred (20); everything else is the MVP (362). The table is kept in
-  test/integration/wf/http/api-coverage.tsv; regenerate with (write-table!)."
+   Derivation of D8.1 (399 operations): operations tagged Tenant or Telemetry are not provided (17,
+   with the OPTIONS operations); the 15 start form operations (path contains form-variables,
+   rendered-form, startForm, deployed-start-form or submit-form under /process-definition) and
+   the 5 task form operations (/task/{id}/{form,deployed-form,rendered-form,form-variables,
+   submit-form}) are deferred (20); everything else is the MVP (362). The table is kept in
+   test/integration/wf/http/api-coverage.tsv; regenerate with (write-table!)."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -24,10 +32,12 @@
 
 (def ^:private doc (delay (openapi/read-doc)))
 
-(defn- shape [p]
+(defn- shape
+  [p]
   (-> p (str/replace #"\{[^}]+\}" "{}") (str/replace #":[A-Za-z-]+" "{}")))
 
-(defn- form? [tag path]
+(defn- form?
+  [tag path]
   (or (and (= tag "Process Definition")
            (re-find #"/(form-variables|rendered-form|startForm|deployed-start-form|submit-form)$" path))
       (and (= tag "Task")
@@ -46,7 +56,8 @@
                            (form? tag path) :deferred
                            :else :mvp)})))
 
-(defn- mounted [router]
+(defn- mounted
+  [router]
   (into #{}
         (for [[path data] (r/routes router)
               m (keys data) :when (#{:get :post :put :delete :options :head :patch} m)
@@ -65,7 +76,8 @@
                           :deferred :deferred
                           :not-provided :not-provided)))))
 
-(defn with-router [f]
+(defn with-router
+  [f]
   (let [[cfg stop] (test-db/fresh-db :h2)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -78,12 +90,14 @@
             (f (routes/router deps)))))
       (finally (stop)))))
 
-(defn- render [rows]
+(defn- render
+  [rows]
   (str "operation\tmethod\tpath\tstatus\n"
        (str/join (for [{:keys [id method path status]} rows]
                    (str id "\t" (str/upper-case (name method)) "\t" path "\t" (name status) "\n")))))
 
-(defn write-table! []
+(defn write-table!
+  []
   (with-router #(spit table-file (render (table %)))))
 
 (deftest every-mvp-operation-is-mounted

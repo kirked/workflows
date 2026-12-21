@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.subscriptions
   "GET /event-subscription and /event-subscription/count (Camunda 7.24) over wf.query.
-  Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind.
-  Query errors are Camunda's. createdAfter and createdBefore do not exist in 7.24 and are ignored,
-  as it ignores them."
+   Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind.
+   Query errors are Camunda's. createdAfter and createdBefore do not exist in 7.24 and are ignored,
+   as it ignores them."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]
@@ -17,10 +25,12 @@
   ([status type message]
    (throw (ex-info message {::status status ::type type}))))
 
-(defn- bad-value [k v & [why]]
+(defn- bad-value
+  [k v & [why]]
   (fail (str "Cannot set query parameter '" k "' to value '" v "'" (when why (str ": " why)))))
 
-(defn- wrap-errors [handler]
+(defn- wrap-errors
+  [handler]
   (fn [req]
     (try
       (handler req)
@@ -30,13 +40,15 @@
                 (= :wf.query/invalid t) (errors/error-response 400 "InvalidRequestException" (ex-message e) nil)
                 :else (throw e)))))))
 
-(defn- paging [qp k]
+(defn- paging
+  [qp k]
   (when-let [v (get qp k)]
     ;; Camunda answers 404 for a number it cannot convert
     (or (when (re-matches #"-?\d{1,9}" v) (parse-long v))
         (fail 404 "QueryParamException" "HTTP 404 Not Found"))))
 
-(defn- sorting [qp]
+(defn- sorting
+  [qp]
   (let [by (get qp "sortBy") order (get qp "sortOrder")]
     (when (and by (not (sorts by))) (bad-value "sortBy" by))
     (when (and order (not (#{"asc" "desc"} order))) (bad-value "sortOrder" order))
@@ -44,7 +56,8 @@
       (fail "Only a single sorting parameter specified. sortBy and sortOrder required"))
     (when by [{:by by :order order}])))
 
-(defn- filters [engine qp]
+(defn- filters
+  [engine qp]
   (let [names (set (q/filter-names engine :event-subscription :compat))
         _ (doseq [k bool-params
                   :let [v (get qp k)]
@@ -59,14 +72,18 @@
       ;; no subscription has a tenant, so this asks for all of them
       (= "true" (get qp "includeEventSubscriptionsWithoutTenantId")) (dissoc "tenantIdIn"))))
 
-(defn- dto [r]
+(defn- dto
+  [r]
   (-> (select-keys r [:id :eventType :eventName :executionId :processInstanceId :activityId
                       :createdDate :tenantId])
       (update :eventType #(case % "condition" "conditional" "compensation" "compensate" %))))
 
-(defn- ok [body] {:status 200 :headers {"Cache-Control" "no-cache"} :body body})
+(defn- ok
+  [body]
+  {:status 200 :headers {"Cache-Control" "no-cache"} :body body})
 
-(defn- list-handler [{:keys [ds engine]}]
+(defn- list-handler
+  [{:keys [ds engine]}]
   (fn [{qp :query-params}]
     (let [spec {:entity :event-subscription :filter (filters engine qp) :sort (sorting qp)}
           first-result (paging qp "firstResult")
@@ -79,7 +96,8 @@
                                                 :first-result (some-> first-result (max 0))
                                                 :max-results max-results))))))))))
 
-(defn- count-handler [{:keys [ds engine]}]
+(defn- count-handler
+  [{:keys [ds engine]}]
   (fn [{qp :query-params}]
     (sorting qp)
     (ok {:count (q/count! ds engine (authz/scoped {:entity :event-subscription

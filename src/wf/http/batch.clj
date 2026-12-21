@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.batch
   "/batch, /history/batch and every asynchronous endpoint that creates a batch (Camunda 7.24),
-  over wf.service.batch. `routes` goes below an engine prefix, `history-routes` below /history.
+   over wf.service.batch. `routes` goes below an engine prefix, `history-routes` below /history.
 
-  The creating endpoints validate as the synchronous ones do, store their request body as the
-  batch's JSON configuration and the ids it names as its items; the work itself is `runner`,
-  called by the job executor with one execution job's items. Items that no longer exist are
-  skipped, as in Camunda.
+   The creating endpoints validate as the synchronous ones do, store their request body as the
+   batch's JSON configuration and the ids it names as its items; the work itself is `runner`,
+   called by the job executor with one execution job's items. Items that no longer exist are
+   skipped, as in Camunda.
 
-  Not provided: tenants, `deleteReason` of a historic batch, per-type job priorities."
+   Not provided: tenants, `deleteReason` of a historic batch, per-type job priorities."
   (:require [charred.api :as c]
             [clojure.string :as str]
             [wf.authz.context :as authz]
@@ -31,7 +39,9 @@
 
 ;;; DTOs
 
-(defn- ->uuid [x] (if (uuid? x) x (id/text->uuid x)))
+(defn- ->uuid
+  [x]
+  (if (uuid? x) x (id/text->uuid x)))
 
 (defn- batch->dto
   [{:keys [id] :as r}]
@@ -62,14 +72,17 @@
 (def ^:private sorts #{"batchId" "tenantId"})
 (def ^:private history-sorts #{"batchId" "tenantId" "startTime" "endTime"})
 
-(defn- path-id [req] (or (dto/path-uuid req :id) (java.util.UUID. 0 0)))
+(defn- path-id
+  [req]
+  (or (dto/path-uuid req :id) (java.util.UUID. 0 0)))
 
 (defn- row
   [{:keys [ds engine]} entity id]
   (first (:items (q/fetch! ds engine (authz/scoped {:entity entity :filter {"batchId" id}
                                                     :style :compat})))))
 
-(defn- no-batch [req prefix]
+(defn- no-batch
+  [req prefix]
   (dto/fail 404 "InvalidRequestException" (str prefix (dto/path req :id) "' does not exist")))
 
 (defn- get-handler
@@ -86,7 +99,9 @@
   [svc entity allowed]
   (fn [req] (dto/ok (dto/count-rows svc entity allowed req))))
 
-(defn- opts [req] {:actor (dto/actor req)})
+(defn- opts
+  [req]
+  {:actor (dto/actor req)})
 
 (defn- missing
   "A batch that is not there (or not running) is a 400 whose text names the failed `what`."
@@ -124,7 +139,9 @@
 
 ;;; Creation
 
-(defn- config [x] (c/write-json-str x))
+(defn- config
+  [x]
+  (c/write-json-str x))
 (defn- parse
   [s]
   (c/read-json (str s) :key-fn keyword))
@@ -140,7 +157,9 @@
                                    {:entity :batch :filter {"batchId" (:batch-id b)} :style :compat})))]
     (dto/ok (batch->dto r))))
 
-(defn- texts [ids] (map id/uuid->text ids))
+(defn- texts
+  [ids]
+  (map id/uuid->text ids))
 
 (defn- selected-runs
   "Distinct run ids named by ids, query and historic query of a body; nil when none is given."
@@ -154,7 +173,7 @@
 
 (defn- run-batch
   "A handler of the common shape: runs of the body become items of a batch of `type`; `empty`
-  is the 400 message when none are named, `cfg` the configuration of the body."
+   is the 400 message when none are named, `cfg` the configuration of the body."
   [svc type empty cfg]
   (fn [req]
     (let [b (dto/body req)
@@ -357,7 +376,7 @@
 
 (defn- removal-batch
   "Handler of a set-removal-time endpoint: `ids-of` names the existing items of a body (nil when
-  it names none at all), `type` the batch; `none` is Camunda's 400 text when none exist."
+   it names none at all), `type` the batch; `none` is Camunda's 400 text when none exist."
   [svc type ids-of none]
   (fn [req]
     (let [b (dto/body req)
@@ -492,7 +511,7 @@
 
 (defn runner
   "The command service's :batch-runner: (fn [command tx batch items]). `cfg` is
-  {:kind :history-mode :history-ttl}."
+   {:kind :history-mode :history-ttl}."
   [cfg]
   (fn [command tx {:keys [type config]} items]
     (let [cmd (assoc command :ds tx)]

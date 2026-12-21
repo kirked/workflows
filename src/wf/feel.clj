@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.feel
   "Adapter over camunda feel-engine (scala-shaded): parse, evaluate, and
-  boolean conditions. Clojure data in and out (see wf.feel.value); no Scala
-  types leak. Parsed handles are immutable and thread-safe.
+   boolean conditions. Clojure data in and out (see wf.feel.value); no Scala
+   types leak. Parsed handles are immutable and thread-safe.
 
-  Failure policy: the engine turns many errors (type mismatch, unknown
-  variable, bad function arguments) into null and records them as suppressed
-  failures. By default any suppressed failure makes the call return
-  {:error {:kind :evaluation ...}} so a caller can tell a real null from a
-  failure; {:lenient true} instead returns {:ok v :suppressed [...]}.
-  External function calls are disabled in the engine; they fail at parse or
-  evaluation."
+   Failure policy: the engine turns many errors (type mismatch, unknown
+   variable, bad function arguments) into null and records them as suppressed
+   failures. By default any suppressed failure makes the call return
+   {:error {:kind :evaluation ...}} so a caller can tell a real null from a
+   failure; {:lenient true} instead returns {:ok v :suppressed [...]}.
+   External function calls are disabled in the engine; they fail at parse or
+   evaluation."
   (:require [clojure.string :as str]
             [wf.feel.value :as value])
   (:import (camundajar.impl.scala.collection Iterator)
@@ -22,14 +30,16 @@
   (delay
     (.build (.withEnabledExternalFunctions (FeelEngineBuilder/forJava) false))))
 
-(defn- failure->error [^String text ^String msg]
+(defn- failure->error
+  [^String text ^String msg]
   ;; engine messages end the expectation clause with ":line:col, found ..."
   (let [[_ l c] (re-find #":(\d+):(\d+)(?:,|$)" msg)]
     {:message  msg
      :position (when l {:line (parse-long l) :column (parse-long c)})
      :text     text}))
 
-(defn- parse* [parse-fn s]
+(defn- parse*
+  [parse-fn s]
   (cond
     (not (string? s))
     {:error {:message "expression must be a string" :position nil :text s}}
@@ -55,10 +65,12 @@
   [s]
   (parse* (fn [^FeelEngineApi a s] (.parseUnaryTests a ^String s)) s))
 
-(defn- scala-seq [^Iterator it]
+(defn- scala-seq
+  [^Iterator it]
   (loop [acc []] (if (.hasNext it) (recur (conj acc (.next it))) acc)))
 
-(defn- walk-refs [x acc]
+(defn- walk-refs
+  [x acc]
   (cond
     (instance? Ref x) (conj acc (first (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable (.names ^Ref x)))))
     (instance? camundajar.impl.scala.Product x)
@@ -69,19 +81,21 @@
 
 (defn referenced-names
   "Set of root variable names a parsed handle refers to. A superset: names
-  bound inside the expression (for, some, function params) are included."
+   bound inside the expression (for, some, function params) are included."
   [parsed]
   (set (walk-refs (.expression ^org.camunda.feel.syntaxtree.ParsedExpression parsed) [])))
 
 ;; ---- evaluation ----
 
-(defn- failures [^org.camunda.feel.api.EvaluationResult r]
+(defn- failures
+  [^org.camunda.feel.api.EvaluationResult r]
   (mapv (fn [^org.camunda.feel.api.EvaluationFailure f]
           {:type    (keyword (str/lower-case (str/replace (str (.failureType f)) "_" "-")))
            :message (.failureMessage f)})
         (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable (.suppressedFailures r)))))
 
-(defn- eval-error [kind msg & {:as more}]
+(defn- eval-error
+  [kind msg & {:as more}]
   {:error (merge {:kind kind :message msg} more)})
 
 (defn- run
@@ -105,7 +119,8 @@
 (def ^:private cache-limit 10000)
 (def ^:private caches {:expression (ConcurrentHashMap.) :unary (ConcurrentHashMap.)})
 
-(defn- cached-parse [kind parse-fn s]
+(defn- cached-parse
+  [kind parse-fn s]
   (let [^ConcurrentHashMap c (caches kind)]
     (if-let [p (and (string? s) (.get c s))]
       {:ok p}
@@ -123,7 +138,8 @@
   "Cached parse-unary-tests keyed by text."
   [s] (cached-parse :unary parse-unary-tests s))
 
-(defn- resolve-handle [compile-fn x]
+(defn- resolve-handle
+  [compile-fn x]
   (if (string? x)
     (let [r (compile-fn x)]
       (if (:error r) {:error (assoc (:error r) :kind :parse)} r))
@@ -131,8 +147,8 @@
 
 (defn evaluate
   "Evaluate `expr` (text or a parsed handle) against Clojure vars (map, string
-  or keyword keys). Returns {:ok value} or {:error {:kind :message ...}};
-  see the ns doc for the failure policy. opts: {:lenient true}."
+   or keyword keys). Returns {:ok value} or {:error {:kind :message ...}};
+   see the ns doc for the failure policy. opts: {:lenient true}."
   ([expr vars] (evaluate expr vars nil))
   ([expr vars opts]
    (let [{:keys [ok error] :as h} (resolve-handle compile-expression expr)]
@@ -144,9 +160,9 @@
 
 (defn evaluate-unary-tests
   "Does `input` satisfy the unary tests (text or handle from
-  parse-unary-tests)? {:ok boolean} or {:error ...}. A non-boolean result is
-  an error (kind :not-boolean). In lenient mode a suppressed failure counts
-  as no match."
+   parse-unary-tests)? {:ok boolean} or {:error ...}. A non-boolean result is
+   an error (kind :not-boolean). In lenient mode a suppressed failure counts
+   as no match."
   ([tests input vars] (evaluate-unary-tests tests input vars nil))
   ([tests input vars opts]
    (let [{:keys [ok error] :as h} (resolve-handle compile-unary-tests tests)]
@@ -165,7 +181,7 @@
 
 (defn evaluate-condition
   "Boolean result for a BPMN condition. A null or non-boolean result is an
-  error (kind :not-boolean), never silently false."
+   error (kind :not-boolean), never silently false."
   ([expr vars] (evaluate-condition expr vars nil))
   ([expr vars opts]
    (let [r (evaluate expr vars opts)]

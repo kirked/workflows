@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.authz
   "Records Camunda 7.24's allow/deny for differential.authz-matrix.
 
-  Needs CAMUNDA_URL: Camunda Run with camunda.bpm.authorization.enabled and
-  camunda.bpm.run.auth.enabled set to true, a fresh database and admin demo/demo.
+   Needs CAMUNDA_URL: Camunda Run with camunda.bpm.authorization.enabled and
+   camunda.bpm.run.auth.enabled set to true, a fresh database and admin demo/demo.
 
-    CAMUNDA_URL=http://localhost:18089 clojure -M:dev:test -m differential.authz
+     CAMUNDA_URL=http://localhost:18089 clojure -M:dev:test -m differential.authz
 
-  Three decisions per combo, as that user: /authorization/check on the deployment id and on
-  \"*\", and whether GET /deployment lists it."
+   Three decisions per combo, as that user: /authorization/check on the deployment id and on
+   \"*\", and whether GET /deployment lists it."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [differential.authz-matrix :as m]
@@ -17,7 +25,8 @@
 (def ^:private base (str (System/getenv "CAMUNDA_URL") "/engine-rest"))
 (def ^:private client (delay (http/build-http-client {:version :http-1.1})))
 
-(defn- call [method path & {:keys [body user query multipart tries] :or {tries 3} :as opts}]
+(defn- call
+  [method path & {:keys [body user query multipart tries] :or {tries 3} :as opts}]
   (let [resp (http/request
               (cond-> {:method method :url (str base path) :http-client @client
                        :basic-auth {:user (or user "demo") :pass (if user "pw" "demo")}
@@ -30,18 +39,21 @@
       (and (= :get method) (< 1 tries)) (call method path (assoc opts :tries (dec tries)))
       :else (throw (ex-info (str method " " path " " (:status resp) " " (:body resp)) {})))))
 
-(defn- each! [f coll]
+(defn- each!
+  [f coll]
   (vec (mapcat (fn [chunk] (mapv deref (mapv #(future (f %)) chunk)))
                (partition-all 8 coll))))
 
-(defn- deploy! []
+(defn- deploy!
+  []
   (get (call :post "/deployment/create"
              :multipart [{:name "deployment-name" :content "authz"}
                          {:name "a.bpmn" :file-name "a.bpmn"
                           :content (slurp "test/differential/models/dep.bpmn")}])
        "id"))
 
-(defn- create-rule! [{:keys [type user-id group-id resource-id permissions]}]
+(defn- create-rule!
+  [{:keys [type user-id group-id resource-id permissions]}]
   (get (call :post "/authorization/create"
              :body (cond-> {:type ({:global 0 :grant 1 :revoke 2} type)
                             :resourceType m/resource-type
@@ -51,11 +63,13 @@
                      group-id (assoc :groupId group-id)))
        "id"))
 
-(defn- ids [matrix i]
+(defn- ids
+  [matrix i]
   (let [p (str (name matrix) i)]
     [(str "u" p) (str "g" p) (str "h" p)]))
 
-(defn- setup! [matrix deployment combos]
+(defn- setup!
+  [matrix deployment combos]
   (each! (fn [[i combo]]
            (let [[u g h] (ids matrix i)]
              (call :post "/user/create" :body {:profile {:id u :firstName u :lastName u}
@@ -66,11 +80,13 @@
              (run! create-rule! (m/rules combo [nil nil] deployment u g h))))
          (map-indexed vector combos)))
 
-(defn- set-up? [matrix combos]
+(defn- set-up?
+  [matrix combos]
   (let [[u] (ids matrix (dec (count combos)))]
     (= 1 (get (call :get "/user/count" :query {"id" u}) "count"))))
 
-(defn- decide-camunda [matrix deployment i]
+(defn- decide-camunda
+  [matrix deployment i]
   (let [[u] (ids matrix i)
         check (fn [rid]
                 (get (call :get "/authorization/check" :user u
@@ -81,9 +97,12 @@
      (check "*")
      (= 1 (get (call :get "/deployment/count" :user u :query {"id" deployment}) "count"))]))
 
-(defn- bits [xs] (apply str (map #(if % \1 \0) xs)))
+(defn- bits
+  [xs]
+  (apply str (map #(if % \1 \0) xs)))
 
-(defn -main [& _]
+(defn -main
+  [& _]
   ;; a rerun on the same database keeps the principals already created
   (let [deployment (or (get (first (call :get "/deployment" :query {"name" "authz"})) "id")
                        (deploy!))

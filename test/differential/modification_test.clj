@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.modification-test
   "Process instance modification against Camunda 7.24 and an in-process target on H2. Each
-  scenario is a function run on both sides; it returns what a caller sees (the status, type and
-  message of every modification, and a snapshot of the instance after it) with ids removed, and
-  the two lists must be equal. Camunda's job executor must be off, and its REST API needs a login
-  (CAMUNDA_USER and CAMUNDA_PASSWORD, default demo) for the user operation log. By design these
-  differ and are normalized or avoided:
-  - a local variable written for a start lands in the nearest enclosing scope of the started
-    activity, not on an execution of its own (DESIGN D8.2);
-  - an unknown or missing instruction type is a 400 whose body is Jackson's text in Camunda (JSON
-    here), so only the status is compared;
-  - ids in messages are replaced, so an unknown id may differ in its text."
+   scenario is a function run on both sides; it returns what a caller sees (the status, type and
+   message of every modification, and a snapshot of the instance after it) with ids removed, and
+   the two lists must be equal. Camunda's job executor must be off, and its REST API needs a login
+   (CAMUNDA_USER and CAMUNDA_PASSWORD, default demo) for the user operation log. By design these
+   differ and are normalized or avoided:
+   - a local variable written for a start lands in the nearest enclosing scope of the started
+     activity, not on an execution of its own (DESIGN D8.2);
+   - an unknown or missing instruction type is a 400 whose body is Jackson's text in Camunda (JSON
+     here), so only the status is compared;
+   - ids in messages are replaced, so an unknown id may differ in its text."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.harness :as h]
@@ -21,7 +29,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:mod" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -48,21 +57,24 @@
                         {})]
      (assoc r :ok? (< (:status r) 300)))))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (call method path body)]
     (when-not (:ok? r) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
 
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-(defn- clean [s]
+(defn- clean
+  [s]
   (-> (str s)
       (str/replace uuid-re "<id>")
       (str/replace #"(modmain|modcomp|modlisten):\d+:" "$1:N:")))
 
 ;;; deployment and starting
 
-(defn- deploy! [& models]
+(defn- deploy!
+  [& models]
   (let [r (h/send-step (str (:url *side*) "/engine-rest")
                        (cond-> {:method :post :path "/deployment/create"
                                 :multipart {:fields {:deployment-name "mod"}
@@ -74,19 +86,27 @@
     (assert (= 200 (:status r)) (pr-str r))
     (get-in r [:body "id"])))
 
-(defn- undeploy! [dep]
+(defn- undeploy!
+  [dep]
   (call :delete (str "/deployment/" dep "?cascade=true&skipCustomListeners=true")))
 
-(defn- start! [key & [vars]]
+(defn- start!
+  [key & [vars]]
   (get (ok! :post (str "/process-definition/key/" key "/start") {:variables (or vars {})}) "id"))
 
-(defn- var-value [v] (if (map? v) v {:value v :type (if (string? v) "String" "Integer")}))
+(defn- var-value
+  [v]
+  (if (map? v) v {:value v :type (if (string? v) "String" "Integer")}))
 
-(defn- vars [m] (into {} (map (fn [[k v]] [(name k) (var-value v)])) m))
+(defn- vars
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (var-value v)])) m))
 
 ;;; reading
 
-(defn- instance-tree [pi] (:body (call :get (str "/process-instance/" pi "/activity-instances"))))
+(defn- instance-tree
+  [pi]
+  (:body (call :get (str "/process-instance/" pi "/activity-instances"))))
 
 (defn- aids
   "Ids of the activity (or transition) instances of an activity, in a stable order."
@@ -99,7 +119,9 @@
       (walk (instance-tree pi)))
     @out))
 
-(defn- aid [pi activity] (or (first (aids pi activity)) (throw (ex-info (str "no instance of " activity) {}))))
+(defn- aid
+  [pi activity]
+  (or (first (aids pi activity)) (throw (ex-info (str "no instance of " activity) {}))))
 
 (defn- by-counter
   "Activity instance ids of an activity, ordered by their loopCounter."
@@ -109,7 +131,8 @@
                                (ok! :get (str "/variable-instance?processInstanceIdIn=" pi))))]
     (sort-by #(counters % 99) (aids pi activity))))
 
-(defn- tree [n]
+(defn- tree
+  [n]
   (let [process? (= "processDefinition" (get n "activityType"))]
     [(if process? "process" (get n "activityId"))
      (get n "activityType")
@@ -117,15 +140,18 @@
                                   (map (fn [t] ["transition" (get t "activityId") (get t "activityType")])
                                        (get n "childTransitionInstances")))))]))
 
-(defn- owner [pi v]
+(defn- owner
+  [pi v]
   (let [a (get v "activityInstanceId")]
     (if (= a pi) "process" (str/replace (str a) #":.*" ""))))
 
-(defn- job-defs [pd]
+(defn- job-defs
+  [pd]
   (into {} (map (fn [d] [(get d "id") [(get d "activityId") (get d "jobType") (get d "jobConfiguration")]]))
         (ok! :get (str "/job-definition?processDefinitionId=" pd))))
 
-(defn- snapshot [pi]
+(defn- snapshot
+  [pi]
   (let [at (call :get (str "/process-instance/" pi "/activity-instances"))
         hist (ok! :get (str "/history/process-instance/" pi))]
     (merge
@@ -148,14 +174,15 @@
 
 (defn- activities
   "Historic activity instances of tasks, scopes and events; gateways (one entry per arrival in
-  Camunda) and armed boundary events are left out."
+   Camunda) and armed boundary events are left out."
   [pi]
   (vec (sort-by pr-str
                 (for [a (ok! :get (str "/history/activity-instance?processInstanceId=" pi))
                       :when (not (re-find #"(?i)gateway|boundary|start" (get a "activityType")))]
                   [(get a "activityId") (get a "canceled") (some? (get a "endTime"))]))))
 
-(defn- operations [pi]
+(defn- operations
+  [pi]
   (vec (sort-by pr-str
                 (for [o (ok! :get (str "/history/user-operation?processInstanceId=" pi))]
                   [(get o "operationType") (get o "entityType") (get o "category") (get o "annotation")]))))
@@ -171,23 +198,38 @@
      [:mod (:status r) (some-> r :body (get "type")) (some-> r :body (get "message") clean)
       (when (:ok? r) (snapshot pi))])))
 
-(defn- task-of [pi activity]
+(defn- task-of
+  [pi activity]
   (get (first (ok! :get (str "/task?processInstanceId=" pi "&taskDefinitionKey=" activity))) "id"))
 
-(defn- complete! [pi activity]
+(defn- complete!
+  [pi activity]
   [:complete activity (:status (call :post (str "/task/" (task-of pi activity) "/complete") {}))
    (snapshot pi)])
 
-(defn- before [activity & [m]] (merge {:type "startBeforeActivity" :activityId activity} m))
-(defn- after [activity & [m]] (merge {:type "startAfterActivity" :activityId activity} m))
-(defn- transition [flow & [m]] (merge {:type "startTransition" :transitionId flow} m))
-(defn- cancel-instance [id] {:type "cancel" :activityInstanceId id})
-(defn- cancel-transition [id] {:type "cancel" :transitionInstanceId id})
-(defn- cancel-all [activity & [m]] (merge {:type "cancel" :activityId activity} m))
+(defn- before
+  [activity & [m]]
+  (merge {:type "startBeforeActivity" :activityId activity} m))
+(defn- after
+  [activity & [m]]
+  (merge {:type "startAfterActivity" :activityId activity} m))
+(defn- transition
+  [flow & [m]]
+  (merge {:type "startTransition" :transitionId flow} m))
+(defn- cancel-instance
+  [id]
+  {:type "cancel" :activityInstanceId id})
+(defn- cancel-transition
+  [id]
+  {:type "cancel" :transitionInstanceId id})
+(defn- cancel-all
+  [activity & [m]]
+  (merge {:type "cancel" :activityId activity} m))
 
 ;;; scenarios
 
-(defn- basic []
+(defn- basic
+  []
   (let [pi (start! "modmain")]
     [(snapshot pi)
      (mod! pi [(before "D")])
@@ -202,7 +244,8 @@
      (activities pi)
      (operations pi)]))
 
-(defn- order []
+(defn- order
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(cancel-all "A") (before "D")])
      (mod! pi [(before "C") (cancel-all "C")])
@@ -212,7 +255,8 @@
      (mod! pi [(cancel-all "B") (before "A")])
      (activities pi)]))
 
-(defn- errors []
+(defn- errors
+  []
   (let [pi (start! "modmain")
         sub (start! "modmain")]
     (mod! sub [(before "Y")])
@@ -247,13 +291,15 @@
      (mod! pi [(before "D" {:variables {"x" {:value "a" :type "Bogus"}}})])
      (mod! pi [(before "D" {:variables {"x" {:value "a" :type "Integer"}}})])]))
 
-(defn- suspended []
+(defn- suspended
+  []
   (let [pi (start! "modmain")]
     (ok! :put (str "/process-instance/" pi "/suspended") {:suspended true})
     [(mod! pi [(before "D")])
      (mod! pi [])]))
 
-(defn- scopes []
+(defn- scopes
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "Y")])
      (mod! pi [(before "Y" {:ancestorActivityInstanceId pi})])
@@ -269,7 +315,8 @@
      (mod! pi [(cancel-all "X")])
      (activities pi)]))
 
-(defn- scope-climb []
+(defn- scope-climb
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "Y")])
      (mod! pi [(cancel-instance (aid pi "Y"))])
@@ -279,7 +326,8 @@
      (activities pi)
      (operations pi)]))
 
-(defn- variables []
+(defn- variables
+  []
   (let [pi (start! "modmain" (vars {"a" 1}))
         typed (fn [v & [local]] (cond-> {:value v :type "String"} local (assoc :local true)))]
     [(mod! pi [(before "D" {:variables {"v" (typed "x") "a" {:value 5 :type "Integer"}}})])
@@ -290,13 +338,15 @@
      (mod! pi [(before "M#multiInstanceBody" {:variables {"m" (typed "mm")}})])
      (mod! pi [(cancel-all "D")])]))
 
-(defn- annotation []
+(defn- annotation
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "D")] {:annotation "first"})
      (mod! pi [(before "D")] {:skipCustomListeners true :skipIoMappings true})
      (operations pi)]))
 
-(defn- multi-instance []
+(defn- multi-instance
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "M#multiInstanceBody")])
      (mod! pi [(before "M")])
@@ -315,13 +365,15 @@
      (mod! pi [(cancel-instance (first (by-counter pi "M")))])
      (activities pi)]))
 
-(defn- fetch-external [pi]
+(defn- fetch-external
+  [pi]
   (let [ts (ok! :post "/external-task/fetchAndLock"
                 {:workerId "w" :maxTasks 10
                  :topics [{:topicName "modtopic" :lockDuration 100000 :processInstanceId pi}]})]
     (vec (sort (map #(get % "activityId") ts)))))
 
-(defn- async []
+(defn- async
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "AS")])
      (mod! pi [(cancel-transition (aid pi "AS"))])
@@ -335,7 +387,8 @@
      (mod! pi [(cancel-transition (aid pi "A"))])
      (activities pi)]))
 
-(defn- external []
+(defn- external
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "AS")])
      (let [job (get (first (ok! :get (str "/job?processInstanceId=" pi))) "id")]
@@ -345,7 +398,8 @@
      (mod! pi [(cancel-all "AS")])
      (snapshot pi)]))
 
-(defn- events []
+(defn- events
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "MC")])
      (mod! pi [(before "TC")])
@@ -364,7 +418,8 @@
      (mod! pi [(cancel-all "S")])
      (activities pi)]))
 
-(defn- messages []
+(defn- messages
+  []
   (let [pi (start! "modmain")
         correlate (fn [name] [:message name (:status (call :post "/message" {:messageName name :processInstanceId pi}))
                               (snapshot pi)])]
@@ -378,7 +433,8 @@
      (mod! pi [(before "TC")])
      (mod! pi [(cancel-all "TC")])]))
 
-(defn- call-activity []
+(defn- call-activity
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "CA")])
      (mod! pi [(before "CA")])
@@ -392,7 +448,8 @@
      (mod! pi [(cancel-all "CA")])
      (activities pi)]))
 
-(defn- compensation []
+(defn- compensation
+  []
   (let [pi (start! "modcomp")]
     [(complete! pi "U1")
      (mod! pi [(before "thr")])
@@ -405,7 +462,8 @@
      (mod! pi [(after "U3")])
      (activities pi)]))
 
-(defn- listeners []
+(defn- listeners
+  []
   (let [pi (start! "modlisten" (vars {"trace" ""}))]
     [(snapshot pi)
      (mod! pi [(before "LT")] {:skipCustomListeners true})
@@ -417,25 +475,29 @@
      (mod! pi [(cancel-all "LTI")])
      (mod! pi [(before "LTI")])]))
 
-(defn- ending []
+(defn- ending
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(cancel-all "A")])
      (activities pi)
      (operations pi)]))
 
-(defn- ending-completed []
+(defn- ending-completed
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(cancel-all "A") (before "e")])
      (activities pi)
      (operations pi)]))
 
-(defn- ending-by-cancel-last []
+(defn- ending-by-cancel-last
+  []
   (let [pi (start! "modmain")]
     [(mod! pi [(before "e") (cancel-all "A")])
      (activities pi)
      (operations pi)]))
 
-(defn- execute []
+(defn- execute
+  []
   (let [pd (get-in (ok! :get "/process-definition?key=modmain&latestVersion=true") [0 "id"])
         a (start! "modmain") b (start! "modmain")]
     [(:status (call :post "/modification/execute" {:processDefinitionId pd :processInstanceIds [a b]
@@ -476,11 +538,13 @@
    :ending-by-cancel-last [["mod-main" "mod-child"] ending-by-cancel-last]
    :execute [["mod-main" "mod-child"] execute]})
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 
-(defn- observe [side [models scenario]]
+(defn- observe
+  [side [models scenario]]
   (binding [*side* side]
     (let [dep (apply deploy! models)]
       (try (scenario)

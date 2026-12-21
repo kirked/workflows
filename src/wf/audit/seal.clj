@@ -1,12 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.seal
   "Signed seals over the event log (DESIGN 6.5).
-  A seal covers the events with ids in (previous last-event-id, last-event-id]. Its `heads` are,
-  for each stream with events in that range, the stream id, the highest seq and that event's
-  hash (52 bytes each, sorted by unsigned stream id); `root` is their Merkle root
-  (wf.audit.chain/merkle-root). Format 1, permanent:
-    hash = SHA-256('wf-seal-1' | seal-id: i64 | last-event-id: i64 | root: 32 | prev-hash: 32)
-  with 32 zero bytes for the first seal's prev-hash. The signature is Ed25519 over `hash`.
-  `created_at` and `key_id` are not hashed; the signature binds the key."
+   A seal covers the events with ids in (previous last-event-id, last-event-id]. Its `heads` are,
+   for each stream with events in that range, the stream id, the highest seq and that event's
+   hash (52 bytes each, sorted by unsigned stream id); `root` is their Merkle root
+   (wf.audit.chain/merkle-root). Format 1, permanent:
+     hash = SHA-256('wf-seal-1' | seal-id: i64 | last-event-id: i64 | root: 32 | prev-hash: 32)
+   with 32 zero bytes for the first seal's prev-hash. The signature is Ed25519 over `hash`.
+   `created_at` and `key_id` are not hashed; the signature binds the key."
   (:require [wf.audit.anchor :as anchor]
             [wf.audit.chain :as chain]
             [wf.audit.keys :as keys]
@@ -51,7 +59,9 @@
                 root
                 (or prev-hash chain/genesis)))
 
-(defn- now ^Instant [] (.truncatedTo (Instant/now) ChronoUnit/MICROS))
+(defn- now
+  ^Instant []
+  (.truncatedTo (Instant/now) ChronoUnit/MICROS))
 
 (defn build
   "A signed seal map from the previous seal ({:seal-id :hash} or nil), the new bound and heads."
@@ -68,8 +78,8 @@
 
 (defn seal-once!
   "Seals the events committed since the last seal. opts: :ds :kind :ring, :wait-ms (default 5000),
-  :clock (fn -> Instant). Returns {:status :sealed :seal s}, {:status :idle} (nothing new),
-  {:status :deferred :blocked n} (an older transaction is still open) or {:status :busy}."
+   :clock (fn -> Instant). Returns {:status :sealed :seal s}, {:status :idle} (nothing new),
+   {:status :deferred :blocked n} (an older transaction is still open) or {:status :busy}."
   [{:keys [ds kind ring wait-ms clock] :or {clock now}}]
   (let [st (events/store kind)]
     (store/call-in-window

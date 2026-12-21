@@ -39,7 +39,7 @@ A run that a call activity starts is a *called run*; the run at the top is the *
 | Camunda import | Operator picks the scope: definitions only, plus open runs, or plus history |
 | Cutover | Open runs move first and resume at once; a background task then imports the history the operator selected |
 | Java serialization | Never supported, at any boundary |
-| Licence | BSD; every dependency must allow use in a BSD-licensed product (section 3.3) |
+| Licence | EPL 2.0; every dependency must allow use in an EPL 2.0 product (section 3.3) |
 
 ### 1.2 Out of scope
 
@@ -166,7 +166,7 @@ Writing our own FEEL engine was rejected: the language is large and small differ
 
 ### 3.3 Licences
 
-The product is BSD-licensed. Dependencies are used as unmodified libraries and keep their own licences:
+The product is licensed under the Eclipse Public License 2.0. Dependencies are used as unmodified libraries and keep their own licences:
 
 | Licence | Dependencies |
 | --- | --- |

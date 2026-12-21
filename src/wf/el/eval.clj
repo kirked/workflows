@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.el.eval
   "Pure evaluator. Bean calls without a recorded result unwind via an ::invoke signal."
   (:require [clojure.string :as str]
@@ -27,7 +35,8 @@
 (def builtin-fns {"currentUser" #{0} "currentUserGroups" #{0} "now" #{0} "dateTime" #{0}
                   "S" #{1} "JSON" #{1} "XML" #{1}})
 
-(defn- kebab [^String p]
+(defn- kebab
+  [^String p]
   (keyword (str/lower-case (str/replace p #"([a-z0-9])([A-Z])" "$1-$2"))))
 
 (defn- lookup
@@ -37,7 +46,9 @@
         (contains? m (keyword k)) [true (get m (keyword k))]
         :else [false nil]))
 
-(defn- invoke! [req] (throw (ex-info "invoke" {::invoke req})))
+(defn- invoke!
+  [req]
+  (throw (ex-info "invoke" {::invoke req})))
 
 (defn- plain
   "Value as passed to beans: implicit objects become plain maps."
@@ -46,7 +57,8 @@
     (assoc (:data v) :variables (:vars ctx))
     v))
 
-(defn- resolve-ref [ctx n]
+(defn- resolve-ref
+  [ctx n]
   (let [k (implicit-ctx-key n)]
     (cond
       (and k (contains? ctx k)) (->Implicit n (get ctx k))
@@ -59,7 +71,8 @@
           (contains? (:beans ctx) n) (c/el-error (str "bean " n " used as a value") {:name n})
           :else (c/el-error (str "unresolved identifier " n) {:name n :kind :unresolved}))))))
 
-(defn- prop-get [base k]
+(defn- prop-get
+  [base k]
   (let [p (c/to-string k)]
     (cond
       (nil? base) nil
@@ -74,7 +87,8 @@
       (instance? java.util.Map base) (.get ^java.util.Map base p)
       :else (c/el-error (str "cannot read property " p) {:property p :base (class base)}))))
 
-(defn- index-get [base k]
+(defn- index-get
+  [base k]
   (cond
     (nil? base) nil
     (nil? k) nil
@@ -87,41 +101,51 @@
       (if (and (>= i 0) (< i (count v))) (nth v i) nil))
     :else (c/el-error "cannot index value" {:base (class base)})))
 
-(defn- ->coll [x] (cond (nil? x) [] (map? x) (vec (vals x)) (coll? x) x :else (vec x)))
+(defn- ->coll
+  [x]
+  (cond (nil? x) [] (map? x) (vec (vals x)) (coll? x) x :else (vec x)))
 
-(defn- ->instant ^Instant [x]
+(defn- ->instant
+  ^Instant [x]
   (cond (instance? Instant x) x
         (instance? Date x) (.toInstant ^Date x)
         :else (c/el-error "not a date" {:value x})))
 
-(defn- date-plus [unit sign]
+(defn- date-plus
+  [unit sign]
   (fn [d [n]] (.plus (->instant d) (Duration/ofSeconds (* sign (c/to-long n) unit)))))
 
-(defn- single-result [r]
+(defn- single-result
+  [r]
   (when (next (->coll r)) (c/el-error "more than one decision result" {}))
   (first (->coll r)))
 
-(defn- single-entry [r]
+(defn- single-entry
+  [r]
   (when r
     (let [m (if (map? r) r (single-result r))]
       (when (next m) (c/el-error "more than one entry in the decision result" {}))
       (some-> (first m) val))))
 
 ;; name -> {:arity #{..} :f (fn [recv args ctx])}. Receiver type is checked inside f.
-(defn- str-recv [r m]
+(defn- str-recv
+  [r m]
   (if (string? r) r (c/el-error (str m " needs a string") {:method m})))
 
-(defn- sized [r]
+(defn- sized
+  [r]
   (long (cond (string? r) (count r) (coll? r) (count r) (instance? java.util.Collection r) (.size ^java.util.Collection r)
         (instance? java.util.Map r) (.size ^java.util.Map r)
         :else (c/el-error "size of unsupported value" {}))))
 
 ;; Joda uses Y for year-of-era; java.time's Y is week-year
-(defn- joda-pattern [^String p]
+(defn- joda-pattern
+  [^String p]
   (apply str (map (fn [seg] (if (str/starts-with? seg "'") seg (str/replace seg \Y \y)))
                   (re-seq #"'[^']*'|[^']+" p))))
 
-(defn- format-date [d pattern]
+(defn- format-date
+  [d pattern]
   (.format (DateTimeFormatter/ofPattern (joda-pattern (c/to-string pattern))) (.atOffset (->instant d) ZoneOffset/UTC)))
 
 (defn- date-cal
@@ -129,7 +153,8 @@
   [d n f]
   (.toInstant ^java.time.ZonedDateTime (f (.atZone (->instant d) ZoneOffset/UTC) (c/to-long n))))
 
-(defn- parse-date ^Instant [s]
+(defn- parse-date
+  ^Instant [s]
   (let [s (c/to-string s)
         try-p (fn [f] (try (f) (catch java.time.format.DateTimeParseException _ nil)))]
     (or (try-p #(Instant/parse s))
@@ -140,7 +165,7 @@
 
 (defn- interruptible
   "s as a CharSequence that throws once the thread is interrupted, so a catastrophic regex
-  can be cancelled."
+   can be cancelled."
   ^CharSequence [^String s]
   (reify CharSequence
     (length [_] (.length s))
@@ -150,12 +175,14 @@
     (subSequence [_ a b] (.subSequence s a b))
     (toString [_] s)))
 
-(defn- regex [r]
+(defn- regex
+  [r]
   (try (Pattern/compile (c/to-string r))
        (catch java.util.regex.PatternSyntaxException e
          (c/el-error (str "bad regex: " (.getDescription e)) {:regex r}))))
 
-(defn- exec-recv [r m]
+(defn- exec-recv
+  [r m]
   (if (and (instance? Implicit r) (= "execution" (:kind r)))
     r
     (c/el-error (str m " needs the execution") {:method m})))
@@ -253,7 +280,8 @@
   (boolean (or (when-let [v (value-methods m)] (contains? (:arity v) n))
                (spin/method-names m))))
 
-(defn- getter [m]
+(defn- getter
+  [m]
   (when-let [[_ p] (re-matches #"(?:get|is)([A-Z]\w*)" m)]
     (when (not= p "Class") (str (str/lower-case (subs p 0 1)) (subs p 1)))))
 
@@ -265,7 +293,8 @@
        (spin/method-names m)
        (and (zero? n) (getter m)))))
 
-(defn- call-method [ctx recv m args]
+(defn- call-method
+  [ctx recv m args]
   (cond
     (instance? wf.el.spin.Spin recv)
     (if (contains? (spin/methods-by-kind (:kind recv)) m)
@@ -283,7 +312,8 @@
 
 (declare ev)
 
-(defn- call-fn [ctx f args]
+(defn- call-fn
+  [ctx f args]
   (when-not (contains? (get builtin-fns f) (count args))
     (c/el-error (str "unknown function or arity: " f) {:function f}))
   (case f
@@ -294,7 +324,8 @@
     "JSON" (spin/make :json (first args))
     "XML" (spin/make :xml (first args))))
 
-(defn- ev-method [ctx [_ target m args]]
+(defn- ev-method
+  [ctx [_ target m args]]
   (let [plain-ref (when (= :el/ref (first target)) (second target))
         resolvable? (fn [n] (let [k (implicit-ctx-key n)]
                               (or (and k (contains? ctx k))
@@ -311,7 +342,8 @@
       (let [recv (ev ctx target)]
         (call-method ctx recv m (mapv #(ev ctx %) args))))))
 
-(defn ev [ctx ast]
+(defn ev
+  [ctx ast]
   (when (.isInterrupted (Thread/currentThread)) (c/el-error "evaluation interrupted" {}))
   (case (first ast)
     :el/lit (second ast)

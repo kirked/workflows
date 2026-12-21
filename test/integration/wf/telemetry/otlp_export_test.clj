@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry.otlp-export-test
   "The OTLP/HTTP JSON exporter against an in-JVM receiver: request shape, cumulative values over
-  several exports, retry and drop behaviour, and the flush on close."
+   several exports, retry and drop behaviour, and the flush on close."
   (:require [charred.api :as c]
             [clojure.test :refer [deftest is testing]]
             [wf.telemetry :as t]

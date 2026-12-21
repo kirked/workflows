@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.seals
   "Database side of sealing (DESIGN 6.5): the window in which event ids up to a bound are known to
-  be final, seal rows, and the event scan used by verify."
+   be final, seal rows, and the event scan used by verify."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -20,16 +28,18 @@
 
 (def ^:private poll-ms 50)
 
-(defn- now-ms ^long [] (System/currentTimeMillis))
+(defn- now-ms
+  ^long []
+  (System/currentTimeMillis))
 
 (defn call-in-window
   "Runs (f tx bound) in a transaction where every event with id <= bound is committed or rolled
-  back for good, and returns its value. Else returns {:status :deferred :blocked n} or
-  {:status :busy}.
-  PostgreSQL: after taking the sealing lock, reads the sequence, then takes a transaction id of
-  its own and waits up to :wait-ms for older transactions to end. Commands take theirs before
-  drawing ids (wf.store.events/txid!), so any id <= bound belongs to an older transaction.
-  H2: holds the write side of the commit lock, so no command is mid-flight."
+   back for good, and returns its value. Else returns {:status :deferred :blocked n} or
+   {:status :busy}.
+   PostgreSQL: after taking the sealing lock, reads the sequence, then takes a transaction id of
+   its own and waits up to :wait-ms for older transactions to end. Commands take theirs before
+   drawing ids (wf.store.events/txid!), so any id <= bound belongs to an older transaction.
+   H2: holds the write side of the commit lock, so no command is mid-flight."
   [{:keys [kind stmts]} ds {:keys [wait-ms] :or {wait-ms 5000}} f]
   (if (dialect/single-node? kind)
     (let [l (.writeLock ^ReentrantReadWriteLock events/commit-lock)]
@@ -52,16 +62,20 @@
                 (< (now-ms) deadline) (do (Thread/sleep (long poll-ms)) (recur))
                 :else {:status :deferred :blocked n}))))))))
 
-(defn last-seal [{:keys [stmts]} db] (sql/call stmts :last-seal db {}))
+(defn last-seal
+  [{:keys [stmts]} db]
+  (sql/call stmts :last-seal db {}))
 
-(defn ->instant ^Instant [t]
+(defn ->instant
+  ^Instant [t]
   (cond (nil? t) nil
         (instance? Instant t) t
         (instance? Timestamp t) (.toInstant ^Timestamp t)
         (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
         :else (throw (ex-info "unexpected timestamp class" {:class (class t)}))))
 
-(defn- seal-row [r]
+(defn- seal-row
+  [r]
   {:seal-id (:seal_id r) :last-event-id (:last_event_id r) :heads (:heads r) :root (:root r)
    :prev-hash (:prev_hash r) :hash (:hash r) :key-id (:key_id r) :signature (:signature r)
    :created-at (->instant (:created_at r))})
@@ -103,10 +117,12 @@
   (when-let [r (sql/call stmts :event-before db {:stream-id stream-id :seq seq})]
     {:seq (:seq r) :hash (:hash r)}))
 
-(defn stream-exists? [{:keys [stmts]} db stream-id]
+(defn stream-exists?
+  [{:keys [stmts]} db stream-id]
   (pos? (long (:n (sql/call stmts :stream-exists db {:stream-id stream-id})))))
 
-(defn- select-sql [kind]
+(defn- select-sql
+  [kind]
   (str "SELECT period, event_id, stream_kind, stream_id, seq, root_id, subject_id, tenant_id, type,"
        " version, at, recorded_at, actor, op_id, "
        (if (= :postgres kind) "CAST(data AS text) AS data" "data")
@@ -114,8 +130,8 @@
 
 (defn reduce-events
   "Reduces over stored events ordered by stream and seq, as chain events (see
-  wf.store.events/row->chain-event), without holding them all. opts: :stream-id, :period
-  (LocalDate), :from-event-id (only events with a higher id)."
+   wf.store.events/row->chain-event), without holding them all. opts: :stream-id, :period
+   (LocalDate), :from-event-id (only events with a higher id)."
   [{:keys [kind]} ds {:keys [stream-id period from-event-id]} f init]
   (let [conds (cond-> []
                 stream-id (conj ["stream_id = ?" stream-id])
@@ -132,7 +148,7 @@
 
 (defn deletions
   "Map of target stream id to what :history/deleted events (modes :erase and :purge) allow to be
-  erased: a set of seqs, or :all when one of them names the whole stream."
+   erased: a set of seqs, or :all when one of them names the whole stream."
   [{:keys [kind]} ds decode]
   (let [rows (jdbc/execute! ds [(str "SELECT "
                                      (if (= :postgres kind) "CAST(data AS text) AS data" "data")

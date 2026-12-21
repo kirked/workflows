@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.variables
   "Variable resources of process instances, executions and tasks, and /variable-instance
-  (Camunda 7.24). Object values are never deserialized. Process instance resources also take
-  execution ids, and then see the variables of the enclosing scopes, as do a task's /variables."
+   (Camunda 7.24). Object values are never deserialized. Process instance resources also take
+   execution ids, and then see the variables of the enclosing scopes, as do a task's /variables."
   (:require [clojure.string :as str]
             [ring.middleware.multipart-params :as multipart]
             [ring.middleware.multipart-params.byte-array :as byte-array-store]
@@ -23,7 +31,8 @@
     :file (download/response t (:content (instance/file instances (id/text->uuid (str (:ref t))))))
     (dto/bad-request (str "Value of variable with id " owner-id " is not a binary value."))))
 
-(defn binary [svc row owner-id]
+(defn binary
+  [svc row owner-id]
   (binary-value svc (dto/typed row) owner-id))
 
 ;;; Variables of a process instance, execution or task
@@ -32,7 +41,9 @@
 
 (def ^:private task-kinds #{:task :task-local})
 
-(defn- label [kind] (case kind :instance "process instance" :execution "execution" "task"))
+(defn- label
+  [kind]
+  (case kind :instance "process instance" :execution "execution" "task"))
 
 (defn- scope-of
   "The scope of the task or execution `u`, or nil: {:run-id :scope-id :label :chain}."
@@ -60,11 +71,13 @@
   [svc req kind]
   (scope-of svc (dto/path-uuid req :id) kind))
 
-(defn- missing [req kind]
+(defn- missing
+  [req kind]
   (let [what (if (task-kinds kind) "task" "execution")]
     (str what " " (dto/path req :id) " doesn't exist: " what " is null")))
 
-(defn- scope! [svc req kind error-type prefix]
+(defn- scope!
+  [svc req kind error-type prefix]
   (or (resolve-scope svc req kind)
       (dto/fail 500 error-type (str prefix (missing req kind)) 0)))
 
@@ -78,7 +91,8 @@
          (reduce (fn [m r] (if (m (:name r)) m (assoc m (:name r) r))) {})
          vals)))
 
-(defn- find-row [svc req scope]
+(defn- find-row
+  [svc req scope]
   (let [n (dto/path req :name)]
     (or (first (filter #(= n (:name %)) (rows svc scope)))
         (dto/fail 404 "InvalidRequestException"
@@ -112,11 +126,13 @@
   (when-let [scope (scope-of svc task-id (if local? :task-local :task))]
     (dto/variable-map (rows svc scope))))
 
-(defn- list-handler [svc kind]
+(defn- list-handler
+  [svc kind]
   (fn [req]
     (dto/ok (dto/variable-map (rows svc (scope! svc req kind "NullValueException" ""))))))
 
-(defn- modifications-handler [svc kind]
+(defn- modifications-handler
+  [svc kind]
   (fn [req]
     (let [what (str "Cannot modify variables for " (label kind))
           scope (scope! svc req kind "RestException"
@@ -126,20 +142,23 @@
         (modify! svc req kind scope what {:decode #(vars/decode modifications) :remove (seq deletions)})
         dto/no-content))))
 
-(defn- get-handler [svc kind]
+(defn- get-handler
+  [svc kind]
   (fn [req]
     (let [scope (scope! svc req kind "RestException"
                         (str "Cannot get " (label kind) " variable " (dto/path req :name) ": "))]
       (dto/ok (dto/variable (find-row svc req scope))))))
 
-(defn- put-handler [svc kind]
+(defn- put-handler
+  [svc kind]
   (fn [req]
     (let [n (dto/path req :name)
           what (str "Cannot put " (label kind) " variable " n)
           scope (scope! svc req kind "RestException" (str what ": "))]
       (modify! svc req kind scope what {:decode #(vars/decode {n (dto/body req)})}))))
 
-(defn- delete-handler [svc kind]
+(defn- delete-handler
+  [svc kind]
   (fn [req]
     (let [n (dto/path req :name)
           what (str "Cannot delete " (label kind) " variable " n)
@@ -154,7 +173,8 @@
         (modify! svc req kind scope what {:remove [n]})
         dto/no-content))))
 
-(defn- data-handler [svc kind]
+(defn- data-handler
+  [svc kind]
   (fn [req]
     (let [scope (scope! svc req kind "RestException"
                         (str "Cannot get " (label kind) " variable " (dto/path req :name) ": "))]
@@ -162,7 +182,8 @@
 
 ;;; Binary upload
 
-(defn- part [params k]
+(defn- part
+  [params k]
   (let [v (get params k)]
     (if (sequential? v) (last v) v)))
 
@@ -184,7 +205,8 @@
                "application/octet-stream")}
       :else {:type :bytes :value bytes})))
 
-(defn- upload-handler [svc kind]
+(defn- upload-handler
+  [svc kind]
   (fn [req]
     (when (empty? (:multipart-params req))
       (dto/fail 415 "NotSupportedException" "HTTP 415 Unsupported Media Type" 0))
@@ -194,7 +216,8 @@
           value (upload (:multipart-params req))]
       (modify! svc req kind scope what {:decode (constantly {n value})}))))
 
-(defn wrap-upload [limit]
+(defn wrap-upload
+  [limit]
   (fn [handler]
     (multipart/wrap-multipart-params
      handler
@@ -221,7 +244,8 @@
 
 (def ^:private sorts #{"variableName" "variableType" "activityInstanceId" "tenantId"})
 
-(defn- instance-row [{:keys [instances]} req]
+(defn- instance-row
+  [{:keys [instances]} req]
   (let [r (or (instance/variable instances (dto/path-uuid req :id))
               (dto/fail 404 "InvalidRequestException"
                         (str "Variable instance with Id '" (dto/path req :id) "' does not exist.")))
@@ -233,7 +257,8 @@
            :definitionId (text (:definition-id r))
            :taskId (text (:task-id r)))))
 
-(defn instance-routes [svc]
+(defn instance-routes
+  [svc]
   (let [list-handler (fn [req] (dto/ok (dto/variable-instances
                                         svc (dto/list-rows svc :variable-instance sorts req))))
         count-handler (fn [req] (dto/ok (dto/count-rows svc :variable-instance sorts req)))]

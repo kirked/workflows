@@ -1,17 +1,36 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.events-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :as s]
             [wf.engine.driver :as d])
   (:import (java.time Instant)))
 
-(defn- i [x] (Instant/parse x))
-(defn- tok [drv id] (first (d/waiting drv id)))
-(defn- job [drv id] (:job-id (first (d/timer-jobs drv id))))
-(defn- thrown-type [f]
+(defn- i
+  [x]
+  (Instant/parse x))
+(defn- tok
+  [drv id]
+  (first (d/waiting drv id)))
+(defn- job
+  [drv id]
+  (:job-id (first (d/timer-jobs drv id))))
+(defn- thrown-type
+  [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
-(defn- no-waits? [drv] (= {:subscriptions {} :jobs {}} (d/open-waits drv)))
-(defn- cancelled [drv] (into {} (map (juxt #(get-in % [:data :process-step]) #(get-in % [:data :reason])))
-                             (filter #(= :step/cancelled (:type %)) (d/events drv))))
+(defn- no-waits?
+  [drv]
+  (= {:subscriptions {} :jobs {}} (d/open-waits drv)))
+(defn- cancelled
+  [drv]
+  (into {} (map (juxt #(get-in % [:data :process-step]) #(get-in % [:data :reason])))
+        (filter #(= :step/cancelled (:type %)) (d/events drv))))
 
 (deftest catch-with-expressions
   (let [drv (s/start "catch-expr" {"orderId" "A1" "deadline" "2026-01-02T00:00:00Z" "delay" "PT2H"})
@@ -222,7 +241,8 @@
       (is (= :canceled (s/status drv)) m)
       (is (no-waits? drv) m))))
 
-(defn- random-run [model seed]
+(defn- random-run
+  [model seed]
   (let [rnd (java.util.Random. seed)
         pick (fn [xs] (nth xs (.nextInt rnd (count xs))))
         drv (d/driver model)]

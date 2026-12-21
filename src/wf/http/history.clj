@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.history
   "/history of Camunda 7.24 over the runtime tables: process instance, activity instance, task,
-  variable instance, incident and decision instance, with counts, sorting, paging and orQueries.
-  The logs built from events (wf.http.historylog) and the metrics (wf.http.metrics) are separate.
-  Differences from Camunda: cases and tenants are not supported (their filters match nothing or
-  are refused); execution ids are those of our steps. Only the deletions Camunda has routes for exist here."
+   variable instance, incident and decision instance, with counts, sorting, paging and orQueries.
+   The logs built from events (wf.http.historylog) and the metrics (wf.http.metrics) are separate.
+   Differences from Camunda: cases and tenants are not supported (their filters match nothing or
+   are refused); execution ids are those of our steps. Only the deletions Camunda has routes for exist here."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
@@ -19,11 +27,13 @@
 
 ;;; Request to spec
 
-(defn- sorts-of [{:keys [engine]} entity]
+(defn- sorts-of
+  [{:keys [engine]} entity]
   (let [e (reg/entity (:registry engine) entity)]
     (set (concat (keys (:sorts e)) (:ignored-sorts e)))))
 
-(defn- listed [v]
+(defn- listed
+  [v]
   (cond (string? v) (into [] (comp (map str/trim) (remove str/blank?)) (str/split v #","))
         (sequential? v) (vec v)
         :else [v]))
@@ -49,12 +59,16 @@
                             :else v)))
              {} params))
 
-(defn- known [names params]
+(defn- known
+  [names params]
   (into {} (filter (fn [[k v]] (and (names k) (some? v)))) params))
 
-(defn- unknown-flag? [v] (or (false? v) (= "false" v)))
+(defn- unknown-flag?
+  [v]
+  (or (false? v) (= "false" v)))
 
-(defn- group [names params]
+(defn- group
+  [names params]
   {:filter (convert (known names (into {} (remove (comp unknown-flag? val)) (dissoc params "orQueries"))))
    :names-ignore-case (true? (get params "variableNamesIgnoreCase"))
    :values-ignore-case (true? (get params "variableValuesIgnoreCase"))})
@@ -89,7 +103,8 @@
                             {:by sortBy :order sortOrder})
                           sort-items))))))
 
-(defn- paged [svc sp req]
+(defn- paged
+  [svc sp req]
   (let [n (fn [k]
             (when-let [v (dto/query req k)]
               (or (when (re-matches #"-?\d{1,9}" v) (parse-long v))
@@ -111,13 +126,16 @@
 
 ;;; Rows to DTOs
 
-(defn- definition-infos [{:keys [instances]} rows k]
+(defn- definition-infos
+  [{:keys [instances]} rows k]
   (instance/definition-info instances (map #(some-> (get % k) id/text->uuid) rows)))
 
-(defn- def-text [infos id-text]
+(defn- def-text
+  [infos id-text]
   (:text (get infos (some-> id-text id/text->uuid))))
 
-(defn- millis [start end]
+(defn- millis
+  [start end]
   (when (and start end)
     (- (.toEpochMilli ^java.time.Instant (coerce/->instant end))
        (.toEpochMilli ^java.time.Instant (coerce/->instant start)))))
@@ -269,7 +287,9 @@
 
 ;;; Decision instances
 
-(defn- local-date [s] (java.time.LocalDate/parse (str s)))
+(defn- local-date
+  [s]
+  (java.time.LocalDate/parse (str s)))
 
 (defn- evaluations
   "{[stream seq] event} of the :decision/evaluated events the rows point to."
@@ -284,9 +304,12 @@
                         [[stream (:seq e)] e]))))
           by-stream)))
 
-(defn- typed [v] (some-> v vars/encode-value))
+(defn- typed
+  [v]
+  (some-> v vars/encode-value))
 
-(defn- decision-inputs [id at root e]
+(defn- decision-inputs
+  [id at root e]
   (mapv (fn [i]
           (merge {:id (str id ":" (:id i)) :decisionInstanceId id :clauseId (:id i)
                   :clauseName (:label i) :createTime at :removalTime nil
@@ -294,7 +317,8 @@
                  (typed (:value i))))
         (:inputs (:data e))))
 
-(defn- decision-outputs [id at root e]
+(defn- decision-outputs
+  [id at root e]
   (mapv (fn [o]
           (merge {:id (str id ":" (:id o)) :decisionInstanceId id :clauseId (:id o)
                   :clauseName (:label o) :ruleId (:rule-id o) :ruleOrder (:rule-order o)
@@ -339,14 +363,16 @@
 
 ;;; Routes
 
-(defn- missing [what req]
+(defn- missing
+  [what req]
   (dto/fail 404 "InvalidRequestException"
             (if (= what "variable instance")
               (str "Historic variable instance with Id '" (dto/path req :id) "' does not exist.")
               (str "Historic " what " with id " (dto/path req :id) " does not exist"))
             nil))
 
-(defn- one [svc entity filter-name req]
+(defn- one
+  [svc entity filter-name req]
   (first (dto/fetch svc (authz/scoped {:entity entity :open :any
                                        :filter (convert {filter-name (dto/path req :id)})}))))
 
@@ -361,17 +387,20 @@
            (dto/fail 404 "InvalidRequestException" message code)
            (throw e)))))
 
-(defn- delete-run [{:keys [history]} req]
+(defn- delete-run
+  [{:keys [history]} req]
   (let [text (dto/path req :id)]
     (deleting (str "Historic process instance with id " text " does not exist") 0
               #(hist/delete-run! history (id/text->uuid text) {:actor (dto/actor req)}))))
 
-(defn- delete-run-variables [{:keys [history]} req]
+(defn- delete-run-variables
+  [{:keys [history]} req]
   (let [text (dto/path req :id)]
     (deleting (str "No historic process instance found with id: " text ": instance is null") nil
               #(hist/delete-run-variables! history (id/text->uuid text) {:actor (dto/actor req)}))))
 
-(defn- delete-variable [{:keys [history]} req]
+(defn- delete-variable
+  [{:keys [history]} req]
   (let [text (dto/path req :id)]
     (deleting (str "No historic variable instance found with id: " text ": variable is null") 0
               #(hist/delete-variable! history (id/text->uuid text) {:actor (dto/actor req)}))))
@@ -395,7 +424,9 @@
                            delete-handler (assoc :delete {:handler delete-handler}))]]
             by-id))]))
 
-(defn- flag [req k] (dto/flag req k))
+(defn- flag
+  [req k]
+  (dto/flag req k))
 
 (defn routes
   "Route data for the table-backed /history resources."

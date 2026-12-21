@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.modification-test
   "Process instance modification over HTTP handlers on H2 and, with Docker, PostgreSQL: results,
-  Camunda's errors, the activity instance tree, the user operation log and that rebuilding the
-  projection gives the live tables. Behaviour against Camunda is in differential.modification-test."
+   Camunda's errors, the activity instance tree, the user operation log and that rebuilding the
+   projection gives the live tables. Behaviour against Camunda is in differential.modification-test."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -43,7 +51,8 @@
   </bpmn:process>
 </bpmn:definitions>")
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -71,7 +80,8 @@
 (def ^:private derived
   ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
@@ -85,15 +95,20 @@
                        (map (fn [t] [:t (get t "activityId")]) (get n "childTransitionInstances"))))]
     (vec (walk (:body (call env :get (str "/process-instance/" pi "/activity-instances")))))))
 
-(defn- instance-id [env activity pi]
+(defn- instance-id
+  [env activity pi]
   (letfn [(find-in [n] (or (when (= activity (get n "activityId")) (get n "id"))
                            (some find-in (get n "childActivityInstances"))
                            (some find-in (get n "childTransitionInstances"))))]
     (find-in (:body (call env :get (str "/process-instance/" pi "/activity-instances"))))))
 
-(defn- modify [env pi body] (call env :post (str "/process-instance/" pi "/modification") body))
+(defn- modify
+  [env pi body]
+  (call env :post (str "/process-instance/" pi "/modification") body))
 
-(defn- error [{:keys [status body]}] [status (get body "type") (get body "message")])
+(defn- error
+  [{:keys [status body]}]
+  [status (get body "type") (get body "message")])
 
 (deftest modification
   (doseq [kind (test-db/kinds)]
@@ -150,13 +165,15 @@
                       "ENGINE-13036 Process instance 'nope' cannot be modified. The process instance does not exist"]
                      (error (modify env "nope" {:instructions [{:type "cancel" :activityId "A"}]})))))))))))
 
-(defn- tokens [env pi]
+(defn- tokens
+  [env pi]
   (letfn [(ids [n] (concat (keep #(get % "id") (get n "childActivityInstances"))
                            (keep #(get % "id") (get n "childTransitionInstances"))
                            (mapcat ids (get n "childActivityInstances"))))]
     (vec (ids (:body (call env :get (str "/process-instance/" pi "/activity-instances")))))))
 
-(defn- random-instruction [env ^java.util.Random rnd pi]
+(defn- random-instruction
+  [env ^java.util.Random rnd pi]
   (let [pick #(nth % (.nextInt rnd (count %)))
         elements ["A" "B" "AS" "S" "X" "Y" "e"]
         live (tokens env pi)]

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.nativereports
   "Native reports below /api/reports and GET /api/status/cleanup (DESIGN 8.4): the history reports,
-  statistics, cleanable reports and metrics of the compatible API, in kebab-case with plain UUIDs.
-  Each answers {:items [...]}; a report is a query, so it is read only."
+   statistics, cleanable reports and metrics of the compatible API, in kebab-case with plain UUIDs.
+   Each answers {:items [...]}; a report is a query, so it is read only."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -18,45 +26,59 @@
             [wf.service.instance :as instance])
   (:import (java.time Instant)))
 
-(defn- invalid [message] (fmt/fail 400 :query/invalid message))
+(defn- invalid
+  [message]
+  (fmt/fail 400 :query/invalid message))
 
-(defn- param [req k] (get (:query-params req) k))
+(defn- param
+  [req k]
+  (get (:query-params req) k))
 
-(defn- csv [req k]
+(defn- csv
+  [req k]
   (some->> (param req k) (#(str/split % #",")) (map str/trim) (remove str/blank?) vec not-empty))
 
-(defn- flag [req k]
+(defn- flag
+  [req k]
   (case (param req k)
     nil false
     "true" true
     "false" false
     (invalid (str k " must be true or false"))))
 
-(defn- instant [req k]
+(defn- instant
+  [req k]
   (when-let [v (param req k)]
     (or (some-> (coerce/->instant v) str) (invalid (str k " must be a time")))))
 
-(defn- uuid [req k]
+(defn- uuid
+  [req k]
   (or (some-> (param req k) parse-uuid) (invalid (str k " must be a UUID"))))
 
-(defn- uuids [req k]
+(defn- uuids
+  [req k]
   (some->> (csv req k) (mapv #(or (parse-uuid %) (invalid (str k " must be UUIDs"))))))
 
-(defn- unit [req]
+(defn- unit
+  [req]
   (case (param req "period-unit")
     "month" :month
     "quarter" :quarter
     (invalid "period-unit must be month or quarter")))
 
-(defn- durations [u rows]
+(defn- durations
+  [u rows]
   (mapv (fn [r] (-> r (dissoc :periodUnit) (assoc :period-unit (name u))))
         (reports/durations u rows)))
 
-(defn- items [xs] {:items (vec xs)})
+(defn- items
+  [xs]
+  {:items (vec xs)})
 
 ;;; Durations and counts
 
-(defn- run-durations [svc req]
+(defn- run-durations
+  [svc req]
   (let [after (instant req "started-after")
         before (instant req "started-before")
         ks (csv req "definition-keys")
@@ -70,7 +92,8 @@
                                         ids (assoc "processDefinitionIdIn" ids))}))]
     (items (durations (unit req) (map (juxt :startTime :endTime :startTime) rows)))))
 
-(defn- completed-tasks [svc req extra]
+(defn- completed-tasks
+  [svc req extra]
   (let [after (instant req "completed-after")
         before (instant req "completed-before")]
     (dto/fetch svc (authz/scoped
@@ -79,11 +102,13 @@
                                after (assoc "finishedAfter" after)
                                before (assoc "finishedBefore" before))}))))
 
-(defn- task-durations [svc req]
+(defn- task-durations
+  [svc req]
   (let [u (unit req)]
     (items (durations u (map (juxt :startTime :endTime :endTime) (completed-tasks svc req nil))))))
 
-(defn- task-counts [svc req]
+(defn- task-counts
+  [svc req]
   (let [group (param req "group-by")]
     (when-not (#{"task-name" "definition"} group)
       (invalid "group-by must be task-name or definition"))
@@ -96,7 +121,8 @@
                 (reports/task-counts svc (completed-tasks svc req {"taskDeleteReason" "completed"})
                                      (= "task-name" group))))))
 
-(defn- candidate-group-task-counts [{:keys [instances] :as svc} _]
+(defn- candidate-group-task-counts
+  [{:keys [instances] :as svc} _]
   (let [ids (keep (comp id/text->uuid :id)
                   (dto/fetch svc (authz/scoped {:entity :task :filter {"unassigned" true}})))]
     (items (map (fn [{:keys [group-name task-count]}] {:group-id group-name :count task-count})
@@ -118,7 +144,8 @@
 
 ;;; Definition statistics
 
-(defn- definition-statistics [{:keys [definitions] :as svc} req]
+(defn- definition-statistics
+  [{:keys [definitions] :as svc} req]
   (let [incidents (case (param req "incidents")
                     nil nil
                     "all" :all
@@ -137,11 +164,13 @@
                      :incidents (:incidents c)}))
                 rows))))
 
-(defn- definition-row [{:keys [ds]} u]
+(defn- definition-row
+  [{:keys [ds]} u]
   (jdbc/execute-one! ds ["SELECT model_key FROM wf.definitions WHERE definition_id = ?" u]
                      {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- step-statistics [{:keys [definitions] :as svc} req]
+(defn- step-statistics
+  [{:keys [definitions] :as svc} req]
   (let [u (uuid req "definition-id")
         k (:model_key (definition-row svc u))]
     (authz/check! :run/read {:run-id "*" :definition-key (or k "*")})
@@ -152,7 +181,8 @@
   {:id :process-step-id :completeScope :complete-scope :openIncidents :open-incidents
    :resolvedIncidents :resolved-incidents :deletedIncidents :deleted-incidents})
 
-(defn- history-step-statistics [svc req]
+(defn- history-step-statistics
+  [svc req]
   (let [u (uuid req "definition-id")
         k (:model_key (definition-row svc u))
         on (fn [name] (flag req name))]
@@ -162,14 +192,16 @@
 
 ;;; Cleanup
 
-(defn- kind-of [req]
+(defn- kind-of
+  [req]
   (case (param req "kind")
     "run" :process
     "decision" :decision
     "batch" :batch
     (invalid "kind must be run, decision or batch")))
 
-(defn- cleanable [{:keys [cleanup]} req]
+(defn- cleanable
+  [{:keys [cleanup]} req]
   (let [kind (kind-of req)
         by-id (some-> (uuids req "definition-ids") set)
         by-key (some-> (csv req "definition-keys") set)
@@ -201,11 +233,13 @@
 
 ;;; Metrics
 
-(defn- metric-date [req k]
+(defn- metric-date
+  [req k]
   (when-let [v (param req k)]
     (or (coerce/->instant v) (invalid (str k " must be a time")))))
 
-(defn- metric-rows [svc req]
+(defn- metric-rows
+  [svc req]
   (authz/check! :system/read {:any "*"})
   (let [name (param req "name")
         interval (or (some-> (param req "interval") parse-long) 900)
@@ -219,14 +253,15 @@
          (sort-by :at #(compare %2 %1))
          items)))
 
-(defn- metric-sum [svc req]
+(defn- metric-sum
+  [svc req]
   (authz/check! :system/read {:any "*"})
   (let [n (get-in req [:path-params :name])]
     {:name n :value (count (metrics/times svc n (metric-date req "from") (metric-date req "to")))}))
 
 (def catalog
   "[path summary {param type}] of each report, for the schema document; types are :text :int
-  :bool :uuid and :instant, and a param ending in * is required."
+   :bool :uuid and :instant, and a param ending in * is required."
   [["/api/reports/run-durations" "Duration of finished runs by month or quarter of their start"
     {"period-unit*" :text "started-after" :instant "started-before" :instant
      "definition-keys" :text "definition-ids" :text}]

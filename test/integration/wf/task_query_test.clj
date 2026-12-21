@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.task-query-test
   "Task queries and saved filters over HTTP handlers on H2 and, with Docker, PostgreSQL.
-  Behaviour against Camunda is in differential.task-query-test."
+   Behaviour against Camunda is in differential.task-query-test."
   (:require [charred.api :as json]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
@@ -14,7 +22,8 @@
             [wf.store.test-db :as test-db])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -39,12 +48,16 @@
      {:status (:status resp)
       :body (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b) b)})))
 
-(defn- rows [env sql]
+(defn- rows
+  [env sql]
   (jdbc/execute! (:ds env) [sql] {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- ids [resp] (mapv #(get % "id") (:body resp)))
+(defn- ids
+  [resp]
+  (mapv #(get % "id") (:body resp)))
 
-(defn- seed! [env]
+(defn- seed!
+  [env]
   (doseq [t [{:id "t1" :name "Alpha" :assignee "ann" :priority 1 :description "First task"
               :due "2027-01-10T00:00:00.000+0000"}
              {:id "t2" :name "beta" :assignee "bob" :owner "ann" :priority 5
@@ -62,7 +75,8 @@
   [env query]
   (vec (sort (ids (call env :get "/task" nil query)))))
 
-(defn- post-ids [env body]
+(defn- post-ids
+  [env body]
   (vec (sort (ids (call env :post "/task" body)))))
 
 (deftest task-filters

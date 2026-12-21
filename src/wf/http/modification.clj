@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.modification
   "Process instance modification (Camunda 7.24): POST /process-instance/{id}/modification and
-  POST /modification/execute. `instructions` and `modify` are the reusable core for the batch
-  variant."
+   POST /modification/execute. `instructions` and `modify` are the reusable core for the batch
+   variant."
   (:require [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
@@ -12,29 +20,36 @@
   ([] (dto/bad-request ""))
   ([msg] (dto/bad-request msg)))
 
-(defn- present [x] (when (and (some? x) (not= "" x)) x))
+(defn- present
+  [x]
+  (when (and (some? x) (not= "" x)) x))
 
-(defn- variables-of [dto-vars local?]
+(defn- variables-of
+  [dto-vars local?]
   (->> dto-vars
        (filter (fn [[_ v]] (= local? (boolean (and (map? v) (vars/flag (:local v)))))))
        (into {} (map (fn [[k v]] [k (if (map? v) (dissoc v :local) v)])))
        vars/decode
        not-empty))
 
-(defn- ancestor [{:keys [ancestorActivityInstanceId]}]
+(defn- ancestor
+  [{:keys [ancestorActivityInstanceId]}]
   (when-let [a (present ancestorActivityInstanceId)]
     {:ancestor (:id (id/parse-activity a)) :ancestor-text a}))
 
-(defn- required [type field value]
+(defn- required
+  [type field value]
   (or (present value)
       (invalid (str "For instruction type '" type "': '" field "' must be set"))))
 
-(defn- start-vars [m dto-vars]
+(defn- start-vars
+  [m dto-vars]
   (let [v (variables-of dto-vars false) l (variables-of dto-vars true)]
     (cond-> m v (assoc :variables v) l (assoc :local-variables l))))
 
-(defn- instruction [{:keys [type activityId transitionId activityInstanceId transitionInstanceId
-                            cancelCurrentActiveActivityInstances variables] :as i}]
+(defn- instruction
+  [{:keys [type activityId transitionId activityInstanceId transitionInstanceId
+           cancelCurrentActiveActivityInstances variables] :as i}]
   (case type
     "startBeforeActivity"
     (-> {:kind :start-before :element-id (required type "activityId" activityId)}
@@ -64,7 +79,8 @@
   [{:keys [instructions]}]
   (when (seq instructions) (mapv instruction instructions)))
 
-(defn- options [{:keys [skipCustomListeners skipIoMappings annotation]} silent?]
+(defn- options
+  [{:keys [skipCustomListeners skipIoMappings annotation]} silent?]
   (cond-> {}
     silent? (assoc :silent? true)
     (vars/flag skipCustomListeners) (assoc :skip-custom-listeners? true)
@@ -89,7 +105,8 @@
                                       0)
           (throw e))))))
 
-(defn- one-handler [svc]
+(defn- one-handler
+  [svc]
   (fn [req]
     (let [body (dto/body req)]
       (when-let [ins (instructions body)]
@@ -107,7 +124,8 @@
                                                            v)]))
                                      query)})))
 
-(defn- execute-handler [{:keys [definitions] :as svc}]
+(defn- execute-handler
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [{:keys [processDefinitionId processInstanceIds processInstanceQuery] :as body} (dto/body req)
           ins (instructions body)]

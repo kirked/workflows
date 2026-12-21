@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.compensation-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :refer [ended? finish-at start-model]]
@@ -5,16 +13,20 @@
             [wf.bpmn.validate :as validate]
             [wf.engine.driver :as d]))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" targetNamespace=\"t\">
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))))
 
-(defn- flow [& ids]
+(defn- flow
+  [& ids]
   (apply str (for [[a b] (partition 2 1 ids)]
                (str "<sequenceFlow id=\"" a "-" b "\" sourceRef=\"" a "\" targetRef=\"" b "\"/>"))))
 
-(defn- task [id] (str "<userTask id=\"" id "\"/>"))
+(defn- task
+  [id]
+  (str "<userTask id=\"" id "\"/>"))
 
 (defn- compensated
   "A task with its compensation handler undo-<id>."
@@ -29,13 +41,16 @@
 
 (def ^:private cancel "<cancelEventDefinition/>")
 
-(defn- transaction [body]
+(defn- transaction
+  [body]
   (model (str "<startEvent id=\"s\"/><transaction id=\"tx\"><startEvent id=\"is\"/>" body
               "</transaction><endEvent id=\"e\"/>" (task "bad")
               "<boundaryEvent id=\"cb\" attachedToRef=\"tx\">" cancel "</boundaryEvent>"
               (flow "s" "tx" "e") (flow "cb" "bad" "e"))))
 
-(defn- start [m] (start-model m nil nil))
+(defn- start
+  [m]
+  (start-model m nil nil))
 
 (deftest throw-runs-handlers-at-once-and-waits
   (let [drv (start (model (str "<startEvent id=\"s\"/>" (compensated "a") (compensated "b") throw-t

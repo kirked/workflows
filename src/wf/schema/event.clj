@@ -1,37 +1,45 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.schema.event
   "Event log schemas (DESIGN 6.3). `registry` maps :type to {:version n :data schema}; `Event`
-  is the full stored event (header + data) and `Decided` the header-less form returned by decide.
-  Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
-  :variable/removed :call/started :task/created :task/assigned :task/updated :task/ended
-  :task/identity-added :task/identity-removed :note/added :note/changed :note/removed
-  :job/created :job/failed :job/completed
-  :job/updated :job-definition/updated :batch/created -seeded -executed -monitored -ended
-  -suspension-set -deleted (on :batch streams; a batch's jobs use :job/failed and :job/updated)
-  :subscription/opened :incident/raised
-  :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
-  :run/migrated :run/imported :history/imported :run/import-activated :run/import-withdrawn :run/ended
-  :operation/annotated
-  :history/removal-time-set :history/deleted :stream/purged :period/archived
-  :period/export-rewritten :period/dropped :period/restored :deployment/created
-  :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
-  :definition/time-to-live-set
-  :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
-  access-rule streams :identity/user-created -updated -deleted -unlocked,
-  :identity/password-changed, :identity/group-created -updated -deleted,
-  :identity/membership-added -removed and :access-rule/created -updated -deleted, and on filter
-  streams :filter/created -updated -deleted (query and properties are JSON text). Identity events
-  never carry a password or hash.
-  Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
-  are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
-  A deployment's deletion also appends :definition/hidden to each of its definition streams.
-  A compensation subscription closes with :compensation/removed, or with the run.
-  Closing: there is no closing event for :subscription/opened or :job/created. A subscription or
-  job closes with the :step/completed or :step/cancelled of its :step-id, and a consumed job also
-  with :job/completed. Every open one belongs to a live token, so a run that ended has none open
-  (DESIGN 12); the log alone suffices to rebuild the open set.
-  :job/created :repeat is the remainder of a timer cycle to re-arm after the job fires (not :topic).
-  Only :variable/set (and :decision/evaluated inputs/outputs) hold values; others refer to a
-  variable by the :seq of its :variable/set."
+   is the full stored event (header + data) and `Decided` the header-less form returned by decide.
+   Types: :run/started :step/started :step/completed :step/cancelled :flow/taken :variable/set
+   :variable/removed :call/started :task/created :task/assigned :task/updated :task/ended
+   :task/identity-added :task/identity-removed :note/added :note/changed :note/removed
+   :job/created :job/failed :job/completed
+   :job/updated :job-definition/updated :batch/created -seeded -executed -monitored -ended
+   -suspension-set -deleted (on :batch streams; a batch's jobs use :job/failed and :job/updated)
+   :subscription/opened :incident/raised
+   :incident/resolved :compensation/subscribed :compensation/removed :incident/annotated :decision/evaluated :run/modified
+   :run/migrated :run/imported :history/imported :run/import-activated :run/import-withdrawn :run/ended
+   :operation/annotated
+   :history/removal-time-set :history/deleted :stream/purged :period/archived
+   :period/export-rewritten :period/dropped :period/restored :deployment/created
+   :deployment/deleted :definition/created :definition/hidden :definition/suspension-set
+   :definition/time-to-live-set
+   :definition/subscribed :definition/unsubscribed :run/suspension-set, and on identity and
+   access-rule streams :identity/user-created -updated -deleted -unlocked,
+   :identity/password-changed, :identity/group-created -updated -deleted,
+   :identity/membership-added -removed and :access-rule/created -updated -deleted, and on filter
+   streams :filter/created -updated -deleted (query and properties are JSON text). Identity events
+   never carry a password or hash.
+   Deployment and definition streams use the base period 1970-01-01 and no root. Resource bytes
+   are rows of wf.files owned by the deployment; events carry their name, size and SHA-256 (hex).
+   A deployment's deletion also appends :definition/hidden to each of its definition streams.
+   A compensation subscription closes with :compensation/removed, or with the run.
+   Closing: there is no closing event for :subscription/opened or :job/created. A subscription or
+   job closes with the :step/completed or :step/cancelled of its :step-id, and a consumed job also
+   with :job/completed. Every open one belongs to a live token, so a run that ended has none open
+   (DESIGN 12); the log alone suffices to rebuild the open set.
+   :job/created :repeat is the remainder of a timer cycle to re-arm after the job fires (not :topic).
+   Only :variable/set (and :decision/evaluated inputs/outputs) hold values; others refer to a
+   variable by the :seq of its :variable/set."
   (:require [malli.core :as m]
             [malli.error :as me]
             [wf.schema.value :as v]))
@@ -46,7 +54,9 @@
 (def Id :uuid)
 (def MaybeId [:maybe :uuid])
 
-(defn- obj [& fields] (into [:map {:closed true}] fields))
+(defn- obj
+  [& fields]
+  (into [:map {:closed true}] fields))
 
 ;; language that evaluated the expression behind the event
 (def ^:private language
@@ -537,7 +547,8 @@
    [:root-id {:optional true} [:maybe Id]]
    [:recorded-at {:optional true} [:maybe v/Instant*]]])
 
-(defn- branch [header? [t {:keys [version data]}]]
+(defn- branch
+  [header? [t {:keys [version data]}]]
   [t (into [:map {:closed true}
             [:type [:= t]]
             [:version (if header? [:int {:min 1 :max version}] [:= version])]
@@ -546,7 +557,8 @@
              Header
              [[:subject-id {:optional true} [:maybe Id]]]))])
 
-(defn- multi [header?]
+(defn- multi
+  [header?]
   (into [:multi {:dispatch :type}] (map #(branch header? %)) registry))
 
 (def Event (multi true))
@@ -557,19 +569,26 @@
 (def validator (m/validator Event))
 (def decided-validator (m/validator Decided))
 
-(defn valid? [e] (validator e))
+(defn valid?
+  [e]
+  (validator e))
 
 (defn explain
   "Humanized errors, or nil when valid."
   [e]
   (some-> (m/explain Event e) me/humanize))
 
-(defn decided-explain [e]
+(defn decided-explain
+  [e]
   (some-> (m/explain Decided e) me/humanize))
 
-(defn data-schema [t] (get-in registry [t :data]))
+(defn data-schema
+  [t]
+  (get-in registry [t :data]))
 
-(defn current-version [t] (get-in registry [t :version]))
+(defn current-version
+  [t]
+  (get-in registry [t :version]))
 
 (defn decided
   "Build a header-less event at the current version."

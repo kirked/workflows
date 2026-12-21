@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.errors
   "Camunda-style error bodies: {type, message, code}."
   (:require [com.brunobonacci.mulog :as mu]
@@ -16,11 +24,13 @@
   ([status type message code]
    (ex-info message {:wf.http/status status :wf.http/type type :wf.http/code code})))
 
-(defn- unexpected [ex]
+(defn- unexpected
+  [ex]
   (mu/log ::unhandled-error :exception ex)
   (error-response 500 "RestException" "Internal error" 0))
 
-(defn- invalid-request [ex]
+(defn- invalid-request
+  [ex]
   (error-response 400 "InvalidRequestException"
                   (str "Cannot process request: invalid "
                        (some-> ex ex-data :in first name))
@@ -42,7 +52,8 @@
                :permissionName (:permissionName one)
                :missingAuthorizations (mapv entry missing)})))
 
-(defn- ->response [ex]
+(defn- ->response
+  [ex]
   (let [{:wf.http/keys [status type code] t :type} (ex-data ex)]
     (cond
       status                          (error-response status type (ex-message ex) (or code 0))

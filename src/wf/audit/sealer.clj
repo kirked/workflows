@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.sealer
   "The background sealing job and scheduled verification (DESIGN 6.5), seal status.
-  Every node may run it; the database admits one sealer at a time (PostgreSQL advisory lock, the
-  H2 commit lock), so nodes take turns."
+   Every node may run it; the database admits one sealer at a time (PostgreSQL advisory lock, the
+   H2 commit lock), so nodes take turns."
   (:require [com.brunobonacci.mulog :as mu]
             [wf.audit.keys :as keys]
             [wf.audit.seal :as seal]
@@ -16,7 +24,9 @@
    :wait-ms 5000
    :verify {:enabled? true :interval-ms 3600000 :full-interval-ms 86400000}})
 
-(defn- now-ms ^long [] (System/currentTimeMillis))
+(defn- now-ms
+  ^long []
+  (System/currentTimeMillis))
 
 (defn tick!
   "One sealing pass followed by anchoring whatever the anchor lacks. Returns the seal result."
@@ -49,7 +59,8 @@
               :findings (pr-str (mapv #(update-vals % str) (take 20 errors)))))
     r))
 
-(defn- scheduled-verify! [{:keys [cfg state] :as sealer}]
+(defn- scheduled-verify!
+  [{:keys [cfg state] :as sealer}]
   (try
     (let [v (:verify @state)
           full-due? (or (nil? (:full-at @state))

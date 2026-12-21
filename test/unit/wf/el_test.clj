@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.el-test
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -9,8 +17,11 @@
             [wf.el :as el])
   (:import (java.time Instant)))
 
-(defn- val-of [s ctx] (:value (el/run s ctx)))
-(defn- error? [s ctx]
+(defn- val-of
+  [s ctx]
+  (:value (el/run s ctx)))
+(defn- error?
+  [s ctx]
   (try (el/run s ctx) false
        (catch clojure.lang.ExceptionInfo e
          (contains? #{:el/eval-error :el/parse-error} (:type (ex-data e))))))
@@ -35,7 +46,8 @@
 
 (def ^:private now (Instant/parse "2024-03-15T10:20:30Z"))
 
-(defn- run-fixtures [resource]
+(defn- run-fixtures
+  [resource]
   (when-let [r (io/resource resource)]
     (let [cases (edn/read-string {:readers {}} (slurp r))]
       (doseq [{:keys [expr vars expect error failing]} cases

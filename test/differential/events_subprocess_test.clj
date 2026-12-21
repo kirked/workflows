@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.events-subprocess-test
   "Event subprocess, escalation, link, conditional and incident propagation scenarios against
-  Camunda 7.24 and an in-process target on H2. Camunda's job executor must be off."
+   Camunda 7.24 and an in-process target on H2. Camunda's job executor must be off."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.call-activity-test :as ca]))
@@ -21,7 +29,8 @@
     [(named (get i "id")) (get i "incidentType") (get i "failedActivityId") (get i "incidentMessage")
      (named (get i "causeIncidentId")) (named (get i "rootCauseIncidentId"))]))
 
-(defn- snapshot [{:keys [pi]}]
+(defn- snapshot
+  [{:keys [pi]}]
   (let [is (instances pi)
         incidents (mapcat #(ok! :get (str "/incident?processInstanceId=" (:id %))) is)
         by-id (into {} (map (juxt #(get % "id") identity)) incidents)]
@@ -32,19 +41,22 @@
                                     [(get s "eventType") (get s "eventName") (get s "activityId")])))
      :incidents (vec (sort-by pr-str (map #(incident by-id %) incidents)))}))
 
-(defn- tasks [{:keys [pi]} activity]
+(defn- tasks
+  [{:keys [pi]} activity]
   (vec (for [i (instances pi)
              t (ok! :get (str "/external-task?processInstanceId=" (:id i)))
              :when (= activity (get t "activityId"))]
          t)))
 
-(defn- external! [run activity op body]
+(defn- external!
+  [run activity op body]
   (if-let [t (first (tasks run activity))]
     (do (ok! :post (str "/external-task/" (get t "id") "/lock") {:workerId "w" :lockDuration 100000})
         (:status (send! :post (str "/external-task/" (get t "id") "/" op) (assoc body :workerId "w"))))
     :no-task))
 
-(defn- act! [{:keys [pi] :as run} [op a b]]
+(defn- act!
+  [{:keys [pi] :as run} [op a b]]
   (case op
     :complete (external! run a "complete" {:variables (vars b)})
     :error (external! run a "bpmnError" {:errorCode b})
@@ -109,7 +121,8 @@
    [["es-leaf" "es-inc1" "es-inc2"] "esInc2" {} [[:fail "a"] [:retries "a" 1] [:fail "a"]
                                                  [:complete "a"]]]])
 
-(defn- trace [url [models process variables actions]]
+(defn- trace
+  [url [models process variables actions]]
   (binding [ca/*url* url]
     (let [dep (deploy! models)]
       (try
@@ -122,7 +135,8 @@
             [(:status r)]))
         (finally (send! :delete (str "/deployment/" dep "?cascade=true")))))))
 
-(defn- conditional-starts [url]
+(defn- conditional-starts
+  [url]
   (binding [ca/*url* url]
     (let [dep (deploy! ["es-cstart"])]
       (try

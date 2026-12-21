@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.identity
   "/user, /group, /tenant, /identity and /authorization (Camunda 7.24). Differences: there are no
-  tenants or password policy, and ids are not restricted to Camunda's default pattern."
+   tenants or password policy, and ids are not restricted to Camunda's default pattern."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
             [wf.authz :as rules]
@@ -15,16 +23,22 @@
 (def ^:private rule-sorts #{"resourceType" "resourceId"})
 (def ^:private rule-types [:global :grant :revoke])
 
-(defn- persistence []
+(defn- persistence
+  []
   (dto/fail 500 "ProcessEnginePersistenceException"
             (str "An exception occurred in the persistence layer. Please check the server logs for "
                  "a detailed message and the entire exception stack trace.")
             0))
 
-(defn- engine-error [message] (dto/fail 500 "ProcessEngineException" message 0))
-(defn- null-error [message] (dto/fail 500 "NullValueException" message 0))
+(defn- engine-error
+  [message]
+  (dto/fail 500 "ProcessEngineException" message 0))
+(defn- null-error
+  [message]
+  (dto/fail 500 "NullValueException" message 0))
 
-(defn- wrap-errors [handler]
+(defn- wrap-errors
+  [handler]
   (fn [req]
     (try
       (handler req)
@@ -34,27 +48,35 @@
           :identity/not-found (dto/fail 404 "InvalidRequestException" (ex-message e))
           (throw e))))))
 
-(defn- id [req] (dto/path req :id))
-(defn- list-of [svc entity sorts]
+(defn- id
+  [req]
+  (dto/path req :id))
+(defn- list-of
+  [svc entity sorts]
   (fn [req] (dto/ok (dto/list-rows svc entity sorts req))))
-(defn- count-of [svc entity sorts]
+(defn- count-of
+  [svc entity sorts]
   (fn [req] (dto/ok (dto/count-rows svc entity sorts req))))
 
-(defn- links [req prefix path entries]
+(defn- links
+  [req prefix path entries]
   (dto/ok {:links (vec (for [[method suffix rel allowed?] entries :when (not (false? allowed?))]
                          {:method method :href (str (dto/base-url req prefix) path suffix) :rel rel}))}))
 
-(defn- collection-options [prefix path create]
+(defn- collection-options
+  [prefix path create]
   (fn [req]
     (links req prefix path [["GET" "" "list"] ["GET" "/count" "count"]
                             ["POST" "/create" "create" (authz/permitted? create {})]])))
 
 ;;; Users
 
-(defn- profile [{:keys [user-id first-name last-name email]}]
+(defn- profile
+  [{:keys [user-id first-name last-name email]}]
   {:id user-id :firstName first-name :lastName last-name :email email})
 
-(defn- create-user [{:keys [identity]}]
+(defn- create-user
+  [{:keys [identity]}]
   (fn [req]
     (let [{{uid :id :keys [firstName lastName email]} :profile
            {:keys [password]} :credentials} (dto/body req)]
@@ -70,7 +92,8 @@
             :identity/bad-request (engine-error (str "User has an " (ex-message e) ": '" uid "'"))
             (throw e)))))))
 
-(defn- user-routes [{:keys [identity] :as svc} prefix]
+(defn- user-routes
+  [{:keys [identity] :as svc} prefix]
   ["/user"
    ["" {:get {:handler (list-of svc :user user-sorts)}
         :options {:handler (collection-options prefix "/user" :user/create)}}]
@@ -110,16 +133,19 @@
 
 ;;; Groups
 
-(defn- group-body [req]
+(defn- group-body
+  [req]
   (let [{n :name t :type} (dto/body req)] {:name n :type t}))
 
-(defn- member [{:keys [identity]} f]
+(defn- member
+  [{:keys [identity]} f]
   (fn [req]
     (let [gid (id req) uid (dto/path req :userId)]
       (f identity uid gid (dto/actor req))
       dto/no-content)))
 
-(defn- add-member! [identity uid gid actor]
+(defn- add-member!
+  [identity uid gid actor]
   (authz/check! :membership/create {:group-id gid})
   (when-not (identity/get-group identity gid)
     (null-error (str "No group found with id '" gid "'.: group is null")))
@@ -129,12 +155,14 @@
        (catch clojure.lang.ExceptionInfo e
          (if (= :identity/exists (:type (ex-data e))) (persistence) (throw e)))))
 
-(defn- remove-member! [identity uid gid actor]
+(defn- remove-member!
+  [identity uid gid actor]
   (try (access/remove-membership! identity uid gid actor)
        (catch clojure.lang.ExceptionInfo e
          (when-not (= :identity/not-found (:type (ex-data e))) (throw e)))))
 
-(defn- group-routes [{:keys [identity] :as svc} prefix]
+(defn- group-routes
+  [{:keys [identity] :as svc} prefix]
   ["/group"
    ["" {:get {:handler (list-of svc :group group-sorts)}
         :post {:handler (list-of svc :group group-sorts)}
@@ -187,7 +215,8 @@
    :update-instance :delete-instance :read-history :delete-history :task-work :task-assign
    :migrate-instance])
 
-(defn- permission-names [ps]
+(defn- permission-names
+  [ps]
   (cond
     (contains? ps :all) ["ALL"]
     (empty? (disj ps :none)) ["NONE"]
@@ -197,7 +226,8 @@
                                   (name p)])
                          (disj ps :none)))))
 
-(defn- rule-dto [{rid :id :keys [type user-id group-id resource-type resource-id permissions]}]
+(defn- rule-dto
+  [{rid :id :keys [type user-id group-id resource-type resource-id permissions]}]
   {:id (str rid) :type (.indexOf ^java.util.List rule-types type)
    :permissions (permission-names permissions) :userId user-id :groupId group-id
    :resourceType resource-type :resourceId resource-id
@@ -206,7 +236,8 @@
 (def ^:private resource-keywords
   (into {} (map (fn [[k v]] [v k])) identity/resource-types))
 
-(defn- number-param [req k]
+(defn- number-param
+  [req k]
   (when-let [v (dto/query req k)]
     (or (when (re-matches #"\d{1,9}" v) (parse-long v))
         (dto/bad-request (str "Cannot set query parameter '" k "' to value '" v "'")))))
@@ -248,9 +279,12 @@
                                              0)))))
                         permissions)}))
 
-(defn- rule-id [req] (parse-uuid (id req)))
+(defn- rule-id
+  [req]
+  (parse-uuid (id req)))
 
-(defn- check-permission [{:keys [identity]}]
+(defn- check-permission
+  [{:keys [identity]}]
   (fn [req]
     (let [required (fn [k] (or (dto/query req k)
                                (dto/bad-request (str "Query parameter '" k "' cannot be null"))))
@@ -279,7 +313,8 @@
         (dto/ok {:permissionName permission :resourceName resource-name :resourceId rid
                  :authorized (boolean authorized)})))))
 
-(defn- authorization-routes [{:keys [identity] :as svc} prefix]
+(defn- authorization-routes
+  [{:keys [identity] :as svc} prefix]
   (let [full (fn [row] (rule-dto (identity/get-rule identity (parse-uuid (:id row)))))]
     ["/authorization"
      ["" {:get {:handler (fn [req]
@@ -317,10 +352,12 @@
 
 ;;; Identity service and tenants
 
-(defn- visible [{:keys [ds engine]} entity filters]
+(defn- visible
+  [{:keys [ds engine]} entity filters]
   (:items (q/fetch! ds engine (authz/scoped {:entity entity :filter filters}))))
 
-(defn- groups-of [svc]
+(defn- groups-of
+  [svc]
   (fn [req]
     (let [uid (or (dto/query req "userId") (dto/bad-request "No user id was supplied"))
           groups (visible svc :group {"member" uid})
@@ -331,7 +368,8 @@
       (dto/ok {:groups (mapv #(select-keys % [:id :name]) groups)
                :groupUsers (mapv #(select-keys % [:id :firstName :lastName]) users)}))))
 
-(defn- verify [{:keys [identity]}]
+(defn- verify
+  [{:keys [identity]}]
   (fn [req]
     (let [{:keys [username password]} (dto/body req)]
       (when-not (and username password) (dto/bad-request "Username and password are required"))
@@ -341,10 +379,12 @@
       (dto/ok {:authenticatedUser username :groups nil :tenants nil
                :authenticated (boolean (identity/verify-password identity username password))}))))
 
-(defn- no-policy [_]
+(defn- no-policy
+  [_]
   (dto/fail 404 "RestException" "Password policy is not enabled" 0))
 
-(defn- other-routes [svc]
+(defn- other-routes
+  [svc]
   [["/identity"
     ["/groups" {:get {:handler (groups-of svc)}}]
     ["/verify" {:post {:handler (verify svc)}}]

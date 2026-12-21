@@ -1,21 +1,29 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.signal
   "Signals and start conditions (DESIGN 8.1; Camunda SignalEventReceivedBuilder and
-  ConditionEvaluationBuilder), over subscription rows and the command service. Uses the service of
-  wf.service.correlate.
+   ConditionEvaluationBuilder), over subscription rows and the command service. Uses the service of
+   wf.service.correlate.
 
-  `signal!` with no execution delivers to every run waiting for the signal (one command, so one
-  transaction, per run; Camunda uses a single transaction for all) and starts a run for every signal
-  start subscription of a definition that is not suspended. With an :execution-id (a step id, or a run id when
-  exactly one of its steps waits for the signal) only that step is woken.
-  `evaluate-conditions!` starts a run for each conditional start event whose condition holds for
-  the given variables; it does not touch waiting conditional events.
+   `signal!` with no execution delivers to every run waiting for the signal (one command, so one
+   transaction, per run; Camunda uses a single transaction for all) and starts a run for every signal
+   start subscription of a definition that is not suspended. With an :execution-id (a step id, or a run id when
+   exactly one of its steps waits for the signal) only that step is woken.
+   `evaluate-conditions!` starts a run for each conditional start event whose condition holds for
+   the given variables; it does not touch waiting conditional events.
 
-  Failures are ex-info with :type
-    :signal/not-found      no such execution (Camunda NullValueException, 500)
-    :signal/not-subscribed the execution does not wait for the signal (RestException, 500)
-    :condition/no-start    no conditional start event to evaluate (500)
-    :condition/not-found   unknown :definition-id (400)
-    :condition/failed      an expression failed (500); a missing variable only makes it false"
+   Failures are ex-info with :type
+     :signal/not-found      no such execution (Camunda NullValueException, 500)
+     :signal/not-subscribed the execution does not wait for the signal (RestException, 500)
+     :condition/no-start    no conditional start event to evaluate (500)
+     :condition/not-found   unknown :definition-id (400)
+     :condition/failed      an expression failed (500); a missing variable only makes it false"
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
@@ -25,9 +33,12 @@
             [wf.service.command :as cmd]
             [wf.service.correlate :as correlate]))
 
-(defn- fail [type msg & {:as data}] (throw (ex-info msg (assoc data :type type :message msg))))
+(defn- fail
+  [type msg & {:as data}]
+  (throw (ex-info msg (assoc data :type type :message msg))))
 
-(defn- exists? [{:keys [ds]} table col uuid]
+(defn- exists?
+  [{:keys [ds]} table col uuid]
   (some? (jdbc/execute-one! ds [(str "SELECT 1 FROM wf." table " WHERE " col " = ? AND open") uuid])))
 
 (defn- resolve-step
@@ -46,7 +57,8 @@
             (fail :signal/not-found
                   (str "Cannot find execution with id '" execution-id "': execution is null")))))))
 
-(defn- deliver-run! [{:keys [command]} name variables run-id step-id]
+(defn- deliver-run!
+  [{:keys [command]} name variables run-id step-id]
   (try
     (cmd/execute! command run-id
                   (cond-> {:type :signal/deliver :name name}
@@ -67,7 +79,7 @@
 
 (defn signal!
   "See the namespace doc. {:name :execution-id (text) :variables {name typed}}; returns
-  [{:run-id :op-id}] for the runs woken or started."
+   [{:run-id :op-id}] for the runs woken or started."
   [svc {:keys [name execution-id variables]}]
   (into []
         (comp (remove nil?) (map #(select-keys % [:run-id :op-id])))
@@ -84,7 +96,8 @@
 
 ;;; Conditions
 
-(defn- holds? [languages {:keys [element]} vars]
+(defn- holds?
+  [languages {:keys [element]} vars]
   (let [ev (:event element)]
     (when (or (nil? (:variable-name ev)) (contains? vars (:variable-name ev)))
       (try (expr/condition (:condition ev) {:vars (update-vals vars expr/value->plain) :languages languages})
@@ -96,7 +109,7 @@
 
 (defn evaluate-conditions!
   "{:variables {name typed} :business-key :definition-id uuid :definition-text}; returns the start results, as
-  {:type :start :run-id :definition-id :key :version :business-key :ended?}."
+   {:type :start :run-id :definition-id :key :version :business-key :ended?}."
   [svc {:keys [variables business-key definition-id definition-text]}]
   (let [defs (correlate/active-definitions svc definition-id)
         _ (when (and definition-id (empty? defs)

@@ -1,17 +1,25 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.soak
   "Soak and failover on PostgreSQL with two engine nodes (IMPL section 6). Not part of any test
-  run. Needs Docker, or `url=` of a running PostgreSQL 16 (required for failover).
+   run. Needs Docker, or `url=` of a running PostgreSQL 16 (required for failover).
 
-    clojure -M:dev:local:test -m wf.bench.soak [minutes=30] [rate=40] [human=10] [failover=restart|terminate]
-      [failover-at=10] [container=wfbench-pg] [url=...]
+     clojure -M:dev:local:test -m wf.bench.soak [minutes=30] [rate=40] [human=10] [failover=restart|terminate]
+       [failover-at=10] [container=wfbench-pg] [url=...]
 
-  Steady mixed load at `rate` runs per second of the work model plus `human` runs per second of a
-  user task model, with a user completing tasks, task list and history queries, and the sealer at
-  its default 60 s interval. Samples every 10 s: live heap after a GC, connection pools, queue
-  depth, seal lag and database connections. With `failover`, at minute `failover-at` the database
-  container is restarted (`restart`, needs `container=`) or every service connection is terminated
-  (`terminate`). At the end the load stops, the runs drain, and the checks of `wf.bench.load`
-  run (every run ended, no job or step completed twice, hash chains verify)."
+   Steady mixed load at `rate` runs per second of the work model plus `human` runs per second of a
+   user task model, with a user completing tasks, task list and history queries, and the sealer at
+   its default 60 s interval. Samples every 10 s: live heap after a GC, connection pools, queue
+   depth, seal lag and database connections. With `failover`, at minute `failover-at` the database
+   container is restarted (`restart`, needs `container=`) or every service connection is terminated
+   (`terminate`). At the end the load stops, the runs drain, and the checks of `wf.bench.load`
+   run (every run ended, no job or step completed twice, hash chains verify)."
   (:require [clojure.java.shell :as sh]
             [wf.audit.seal :as seal]
             [wf.bench.env :as env]
@@ -165,7 +173,8 @@
         (env/stop-sealer sealer)
         (load/close-env! e)))))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (let [opts (env/opts-of args)]
     (try
       (env/with-pg opts #(soak % opts))

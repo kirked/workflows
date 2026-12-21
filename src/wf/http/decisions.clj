@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.decisions
   "/decision-definition and /decision-requirements-definition (Camunda 7.24). Differences: a
-  single engine without tenants; an unauthorized read by id is 403 where Camunda answers 500; a
-  time to live set for an unknown id is 404 where Camunda answers 500; an evaluation failure
-  carries our message."
+   single engine without tenants; an unauthorized read by id is 403 where Camunda answers 500; a
+   time to live set for an unknown id is 404 where Camunda answers 500; an evaluation failure
+   carries our message."
   (:require [clojure.string :as str]
             [wf.http.download :as download]
             [wf.http.dto :as dto]
@@ -29,12 +37,14 @@
    :no-diagram "NotValidException"
    :sorts #{"category" "key" "id" "name" "version" "deploymentId" "tenantId"}})
 
-(defn- no-key [{:keys [noun]} key tenant]
+(defn- no-key
+  [{:keys [noun]} key tenant]
   (dto/fail 404 "RestException"
             (str "No matching " noun " with key: " key
                  (if tenant (str " and tenant-id: " tenant) " and no tenant-id"))))
 
-(defn- unknown [{:keys [noun subject]} text]
+(defn- unknown
+  [{:keys [noun subject]} text]
   (str "no deployed " noun " found with id '" text "': " subject " is null"))
 
 (defn- find-row
@@ -51,13 +61,16 @@
 
 ;;; Reads
 
-(defn- definition-text [k v u]
+(defn- definition-text
+  [k v u]
   (when u (id/definition-text k v (id/text->uuid u))))
 
-(defn- ttl-days [s]
+(defn- ttl-days
+  [s]
   (some-> s (->> (re-matches #"P?(\d+)D?")) second parse-long))
 
-(defn- ->dto [{:keys [kind]} r]
+(defn- ->dto
+  [{:keys [kind]} r]
   (cond-> {:id (definition-text (:key r) (:version r) (:id r))
            :key (:key r) :category (:category r) :name (:name r) :version (:version r)
            :resource (:resource r) :deploymentId (:deploymentId r) :tenantId nil}
@@ -83,25 +96,30 @@
             req
             id-filters)))
 
-(defn- list-handler [svc {:keys [entity sorts] :as type}]
+(defn- list-handler
+  [svc {:keys [entity sorts] :as type}]
   (fn [req] (dto/ok (mapv #(->dto type %) (dto/list-rows svc entity sorts (with-ids req))))))
 
-(defn- count-handler [svc {:keys [entity sorts]}]
+(defn- count-handler
+  [svc {:keys [entity sorts]}]
   (fn [req] (dto/ok (dto/count-rows svc entity sorts (with-ids req)))))
 
-(defn- read-handler [svc {:keys [entity id-filter] :as type}]
+(defn- read-handler
+  [svc {:keys [entity id-filter] :as type}]
   (fn [req]
     (let [d (find-row svc type req)]
       (dto/ok (->dto type (first (dto/fetch svc {:entity entity
                                                  :filter {id-filter (:definition-id d)}})))))))
 
-(defn- xml-handler [{:keys [definitions] :as svc} type]
+(defn- xml-handler
+  [{:keys [definitions] :as svc} type]
   (fn [req]
     (let [d (find-row svc type req)]
       (dto/ok {:id (:text d)
                :dmnXml (String. ^bytes (definition/xml definitions d) StandardCharsets/UTF_8)}))))
 
-(defn- diagram-handler [{:keys [definitions] :as svc} type]
+(defn- diagram-handler
+  [{:keys [definitions] :as svc} type]
   (fn [req]
     (let [d (find-row svc type req (fn [text]
                                      (dto/fail 400 (:no-diagram type) (unknown type text) 0)))]
@@ -123,7 +141,8 @@
               value)}
     (vars/encode-value t)))
 
-(defn- evaluate-handler [{:keys [definitions] :as svc}]
+(defn- evaluate-handler
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [d (find-row svc decision req
                       (fn [text]
@@ -142,7 +161,8 @@
                       (str "Cannot evaluate decision " (:text d) ": " (ex-message e)) 0)
             (throw e)))))))
 
-(defn- time-to-live-handler [{:keys [definitions] :as svc}]
+(defn- time-to-live-handler
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [d (find-row svc decision req)
           days (dto/ttl-request-days req)]
@@ -151,7 +171,8 @@
 
 ;;; Routes
 
-(defn- resource-routes [svc type path actions]
+(defn- resource-routes
+  [svc type path actions]
   (let [missing (fn [req] (no-key type (dto/path req :key) (dto/path req :tenant)))
         getter (fn [handler] {:get {:handler handler}})
         item (fn [root]

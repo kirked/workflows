@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.registry
   "The entity registry (resources/query/entities.edn): loading, inheritance,
-  derived native filters and validation. Later phases add entities as data."
+   derived native filters and validation. Later phases add entities as data."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -11,16 +19,21 @@
 (def ops #{:eq :neq :gt :gteq :lt :lteq :like :in :ieq :ineq :ilike :inlike :nlike :nin :eq-ms})
 (def ^:private kinds #{:cmp :raw :never :ignore :variables})
 
-(defn plain-ident? [s] (boolean (and (string? s) (re-matches ident-re s))))
+(defn plain-ident?
+  [s]
+  (boolean (and (string? s) (re-matches ident-re s))))
 
 (defn alias-of
   "Alias part of a simple identifier such as \"r.run_id\"."
   [expr]
   (first (str/split expr #"\.")))
 
-(defn- abstract? [k] (str/starts-with? (name k) "_"))
+(defn- abstract?
+  [k]
+  (str/starts-with? (name k) "_"))
 
-(defn- merge-entity [parent child]
+(defn- merge-entity
+  [parent child]
   (reduce-kv
    (fn [acc k v]
      (case k
@@ -33,17 +46,20 @@
        (assoc acc k v)))
    parent child))
 
-(defn- resolve-entity [raw k]
+(defn- resolve-entity
+  [raw k]
   (let [e (get raw k)]
     (when-not e (throw (ex-info "Unknown parent entity" {:entity k})))
     (reduce merge-entity {}
             (concat (map #(resolve-entity raw %) (:extends e)) [e]))))
 
-(defn- kebab->snake [k] (str/replace (name k) "-" "_"))
+(defn- kebab->snake
+  [k]
+  (str/replace (name k) "-" "_"))
 
 (defn- native-filters
   "Equality on every plain column, and -from (>=) / -to (<) on ordered ones, plus the entity's
-  :native-extra filters, each {:same name} of a compatible one."
+   :native-extra filters, each {:same name} of a compatible one."
   [{:keys [columns native-extra filters]}]
   (into (update-vals (or native-extra {}) (fn [{:keys [same]}] (get filters same)))
         (mapcat (fn [[k {:keys [expr type hidden]}]]
@@ -55,10 +71,12 @@
                                [(str n "-to") {:column k :op :lt}]]))))))
         columns))
 
-(defn- problem! [entity msg data]
+(defn- problem!
+  [entity msg data]
   (throw (ex-info (str "Entity " entity ": " msg) (assoc data :entity entity))))
 
-(defn- validate! [k {:keys [from pk columns filters sorts order joins] :as e}]
+(defn- validate!
+  [k {:keys [from pk columns filters sorts order joins] :as e}]
   (when-not (string? from) (problem! k "missing :from" {}))
   (when-not (seq pk) (problem! k "missing :pk" {}))
   (let [aliases (set (map :alias joins))]

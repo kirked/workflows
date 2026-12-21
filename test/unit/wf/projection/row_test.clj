@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.projection.row-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :as s]
@@ -9,13 +17,20 @@
 (def at (Instant/parse "2026-03-04T05:06:07Z"))
 (def run (UUID. 1 1))
 (def ctx {:run-id run :root-id run :definition-id (UUID. 1 2) :period (row/month-start at)})
-(defn id [n] (UUID. 2 n))
+(defn id
+  [n]
+  (UUID. 2 n))
 
-(defn ev [t data & {:as more}]
+(defn ev
+  [t data & {:as more}]
   (merge {:type t :data data :at at :seq 5 :stream/kind :run :stream/id run :actor "ann"} more))
 
-(defn ops [e] (row/project-event ctx e))
-(defn names [os] (mapv first os))
+(defn ops
+  [e]
+  (row/project-event ctx e))
+(defn names
+  [os]
+  (mapv first os))
 
 (deftest period
   (is (= (java.time.LocalDate/of 2026 3 1) (row/month-start at)))

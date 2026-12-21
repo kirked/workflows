@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.ids
   "Ids of imported things (DESIGN 6.8, 11.4): a source id keeps its identity through wf.id, so a
-  UUID, a number or any other text maps to the same UUID every time, and the same id text can be
-  looked up in the compatible API."
+   UUID, a number or any other text maps to the same UUID every time, and the same id text can be
+   looked up in the compatible API."
   (:require [clojure.string :as str]
             [wf.id :as id])
   (:import (java.nio.charset StandardCharsets)

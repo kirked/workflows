@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.task
   "Operations on user tasks. A change to a process task is one engine command on its run; a
-  standalone task is changed by wf.service.standalone. `svc` needs :ds and :command
-  (wf.service.command); actor may be nil.
-  Failures are ex-info with :type :task/*, and those of the command service and engine."
+   standalone task is changed by wf.service.standalone. `svc` needs :ds and :command
+   (wf.service.command); actor may be nil.
+   Failures are ex-info with :type :task/*, and those of the command service and engine."
   (:require [wf.authz.context :as authz]
             [wf.id :as id]
             [wf.service.command :as cmd]
@@ -25,7 +33,8 @@
   (let [t (find-any svc task-id)]
     (when (:open t) t)))
 
-(defn not-found [task-id]
+(defn not-found
+  [task-id]
   (ex-info (str "Cannot find task with id " task-id ": task is null")
            {:type :task/not-found :task-id task-id}))
 
@@ -41,14 +50,15 @@
         (recur (conj out p) (conj seen (:task-id p)))
         out))))
 
-(defn- variable-names [{:keys [ds]} scope]
+(defn- variable-names
+  [{:keys [ds]} scope]
   (into #{} (map :name)
         (standalone/query ds ["SELECT name FROM wf.variables WHERE scope_id = ? AND open AND status = 'created'"
                               scope])))
 
 (defn- variable-plan
   "Which tasks of the lineage take which changes: {:local [[task changes]] :run changes-or-nil}.
-  A name goes where it is already set, else to the outermost scope."
+   A name goes where it is already set, else to the outermost scope."
   [svc line {:keys [variables local?] rm :remove}]
   (let [names (mapv #(variable-names svc (:task-id %)) line)
         top (peek line)
@@ -66,7 +76,7 @@
 
 (defn- run-standalone!
   "Writes the lineage's variables and then (more tx ctx), all in one transaction; a run at the top
-  of the lineage takes its share through an engine command."
+   of the lineage takes its share through an engine command."
   [{:keys [command] :as svc} line c actor more]
   (let [{:keys [local run]} (variable-plan svc line c)
         write (fn [tx ctx]

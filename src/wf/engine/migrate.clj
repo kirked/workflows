@@ -1,16 +1,30 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.engine.migrate
   "Migration plans as Camunda 7.24 builds and validates them: generation of equal-id instructions
-  and the instruction validators with Camunda's messages. Pure over parsed models (wf.bpmn.parse
-  output, multi-instance expanded). An instruction is {:source :target :update-event-trigger?}.
-  Running the plan on an instance is wf.engine.decide's :run/migrate."
+   and the instruction validators with Camunda's messages. Pure over parsed models (wf.bpmn.parse
+   output, multi-instance expanded). An instruction is {:source :target :update-event-trigger?}.
+   Running the plan on an instance is wf.engine.decide's :run/migrate."
   (:require [clojure.string :as str]
             [wf.bpmn.multi-instance :as mi]))
 
-(defn expand [model] (mi/expand model))
+(defn expand
+  [model]
+  (mi/expand model))
 
-(defn- el [m id] (get-in m [:elements id]))
+(defn- el
+  [m id]
+  (get-in m [:elements id]))
 
-(defn- kind [e] (get-in e [:event :kind]))
+(defn- kind
+  [e]
+  (get-in e [:event :kind]))
 
 (defn behavior
   "Camunda's activity behavior class (simple name) of an element; nil when it has none."
@@ -66,7 +80,8 @@
                       "BoundaryEventActivityBehavior")
     nil))
 
-(defn- event-type [e]
+(defn- event-type
+  [e]
   (when (= :boundary-event (:type e))
     (case (kind e)
       :compensation "compensationBoundaryCatch"
@@ -93,7 +108,8 @@
     :start-event (when (= :event-sub-process (:type (el m (:scope e)))) (el m (:scope e)))
     nil))
 
-(defn- scope-text [m texts side x]
+(defn- scope-text
+  [m texts side x]
   (if (map? x) (:id x) (get texts side (:model/key m))))
 
 (def ^:private supported-types
@@ -110,7 +126,8 @@
     :start-event (event-triggered? m e)
     (contains? supported-types (:type e))))
 
-(defn- compatible? [a b]
+(defn- compatible?
+  [a b]
   (= (behavior a) (behavior b)))
 
 (defn- chain
@@ -121,11 +138,13 @@
       (recur (:scope p) (conj acc p))
       acc)))
 
-(defn- ins-text [{:keys [source target update-event-trigger?]}]
+(defn- ins-text
+  [{:keys [source target update-event-trigger?]}]
   (str "MigrationInstructionImpl{sourceActivityId='" source "', targetActivityId='" target
        "', updateEventTrigger='" (boolean update-event-trigger?) "'}"))
 
-(defn- validating-text [{:keys [source target]}]
+(defn- validating-text
+  [{:keys [source target]}]
   (str "ValidatingMigrationInstructionImpl{sourceActivity=Activity(" source
        "), targetActivity=Activity(" target ")}"))
 
@@ -208,12 +227,14 @@
                     (str "\t Migration instruction " (ins-text instruction) " is not valid:\n"
                          (apply str (map #(str "\t\t" % "\n") failures)))))))
 
-(defn- depth [m e] (count (chain m e)))
+(defn- depth
+  [m e]
+  (count (chain m e)))
 
 (defn generate
   "Equal-id instructions, as Camunda's mapEqualActivities: supported activities that exist in
-  both models inside mapped scopes and that validate in the plan. update-triggers? is
-  `updateEventTriggers`; conditional events always update."
+   both models inside mapped scopes and that validate in the plan. update-triggers? is
+   `updateEventTriggers`; conditional events always update."
   [src tgt update-triggers? texts]
   (let [parent-id (fn [e] (if (= :boundary-event (:type e)) (:attached-to e) (:scope e)))
         same-parent? (fn [e]

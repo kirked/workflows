@@ -1,36 +1,51 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.cleanup
   "/history/cleanup and the cleanable reports of Camunda 7.24 (under /history). Cleanup is
-  admin only. Differences: the cleanup job is only a record of the last run (it ran at once), and
-  the batch report lists the types of ended batches, with no time to live; tenants are not supported."
+   admin only. Differences: the cleanup job is only a record of the last run (it ran at once), and
+   the batch report lists the types of ended batches, with no time to live; tenants are not supported."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
             [wf.service.cleanup :as cleanup])
   (:import (java.time Instant)))
 
-(defn- iso [^Instant t] (some-> t str))
+(defn- iso
+  [^Instant t]
+  (some-> t str))
 
-(defn- job-dto [{:keys [id created due]}]
+(defn- job-dto
+  [{:keys [id created due]}]
   {:id id :jobDefinitionId nil :processInstanceId nil :processDefinitionId nil
    :processDefinitionKey nil :executionId nil :exceptionMessage nil :failedActivityId nil
    :retries 3 :dueDate (iso due) :suspended false :priority 0 :tenantId nil
    :createTime (iso created) :batchId nil})
 
-(defn- run-handler [{:keys [cleanup]} _req]
+(defn- run-handler
+  [{:keys [cleanup]} _req]
   (authz/require-admin!)
   (dto/ok (job-dto (cleanup/run-job! cleanup))))
 
-(defn- job-handler [{:keys [cleanup]} _req]
+(defn- job-handler
+  [{:keys [cleanup]} _req]
   (if-let [j (cleanup/job cleanup)]
     (dto/ok (job-dto j))
     (dto/fail 404 "RestException" "History cleanup job does not exist")))
 
-(defn- jobs-handler [{:keys [cleanup]} _req]
+(defn- jobs-handler
+  [{:keys [cleanup]} _req]
   (if-let [j (cleanup/job cleanup)]
     (dto/ok [(job-dto j)])
     (dto/fail 404 "RestException" "History cleanup jobs are empty")))
 
-(defn- configuration-handler [{:keys [cleanup]} _req]
+(defn- configuration-handler
+  [{:keys [cleanup]} _req]
   (let [{:keys [enabled? window]} (cleanup/configuration cleanup)]
     (dto/ok {:batchWindowStartTime (iso (:start window))
              :batchWindowEndTime (iso (:end window))
@@ -38,7 +53,8 @@
 
 ;;; Reports
 
-(defn- csv [req k]
+(defn- csv
+  [req k]
   (some->> (dto/query req k) (#(str/split % #",")) (map str/trim) (remove str/blank?) set))
 
 (defn visible?
@@ -71,13 +87,15 @@
       (cond->> all
         sort-key (sort-by :finished (if (= "desc" order) #(compare %2 %1) compare))))))
 
-(defn- paged [req xs]
+(defn- paged
+  [req xs]
   (let [n (fn [k] (some-> (dto/query req k) parse-long))
         from (max 0 (or (n "firstResult") 0))
         xs (drop from xs)]
     (vec (if-let [m (n "maxResults")] (take (max 0 m) xs) xs))))
 
-(defn- dto-of [kind r]
+(defn- dto-of
+  [kind r]
   (let [p? (= kind :process)]
     {(if p? :processDefinitionId :decisionDefinitionId) (:definition-id r)
      (if p? :processDefinitionKey :decisionDefinitionKey) (:key r)
@@ -97,11 +115,13 @@
       (and (= "finished" (dto/query req "sortBy")) (dto/query req "sortOrder"))
       (sort-by :finished (if (= "desc" (dto/query req "sortOrder")) #(compare %2 %1) compare)))))
 
-(defn- batch-dto [r]
+(defn- batch-dto
+  [r]
   {:batchType (:type r) :historyTimeToLive (:ttl r) :finishedBatchesCount (:finished r)
    :cleanableBatchesCount (:cleanable r) :tenantId nil})
 
-(defn- report-routes [svc path kind]
+(defn- report-routes
+  [svc path kind]
   [path
    ["" {:get {:handler (fn [req] (dto/ok (mapv #(dto-of kind %) (paged req (rows svc kind req)))))}}]
    ["/count" {:get {:handler (fn [req] (dto/ok {:count (count (rows svc kind req))}))}}]])

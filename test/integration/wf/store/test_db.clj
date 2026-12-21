@@ -1,12 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.test-db
   "Fresh databases for store tests: H2 in memory always, PostgreSQL 16 through
-  Testcontainers when Docker is available."
+   Testcontainers when Docker is available."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc])
   (:import (org.testcontainers DockerClientFactory)
            (org.testcontainers.postgresql PostgreSQLContainer)))
 
-(defn docker? []
+(defn docker?
+  []
   (try (.isDockerAvailable (DockerClientFactory/instance))
        (catch Throwable _ false)))
 

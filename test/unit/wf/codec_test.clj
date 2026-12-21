@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.codec-test
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
@@ -12,7 +20,8 @@
   (:import (java.time Instant)))
 
 ;; bytes compare by content; free-form :json string keys come back as keywords
-(defn- norm [x]
+(defn- norm
+  [x]
   (walk/postwalk
    (fn [y]
      (cond
@@ -21,7 +30,8 @@
        :else y))
    x))
 
-(defn- hdr [t data]
+(defn- hdr
+  [t data]
   {:type t :version 1 :data data
    :stream/kind :run :stream/id (id/uuid7) :seq 1 :op-id (id/uuid7)
    :subject-id nil :actor "u" :at (Instant/now) :tenant-id nil})

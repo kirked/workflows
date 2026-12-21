@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.history-log-test
   (:require [clojure.test :refer [deftest is]]
             [wf.history.log :as log])
@@ -7,7 +15,8 @@
 (def ^:private step (random-uuid))
 (def ^:private job (random-uuid))
 
-(defn- ev [n type data]
+(defn- ev
+  [n type data]
   {:event-id n :type type :data data :at (Instant/ofEpochSecond n) :op-id (random-uuid)})
 
 (def ^:private ctx {:run-id run :root-id run :definition-id (random-uuid)})

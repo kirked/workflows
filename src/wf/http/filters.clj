@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.filters
   "/filter (Camunda 7.24): saved task queries, and the task lists they give. A filter's query is
-  kept in Camunda's TaskQueryDto form (wf.http.taskquery/stored). Differences: expressions
-  evaluate only the forms wf.http.taskquery lists, and a query that extends a filter's may use
-  them too."
+   kept in Camunda's TaskQueryDto form (wf.http.taskquery/stored). Differences: expressions
+   evaluate only the forms wf.http.taskquery lists, and a query that extends a filter's may use
+   them too."
   (:require [charred.api :as json]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
@@ -18,9 +26,12 @@
   ([id code]
    (dto/fail 404 "InvalidRequestException" (str "Filter with id '" id "' does not exist.") code)))
 
-(defn- filter-uuid [req] (dto/path-uuid req :id))
+(defn- filter-uuid
+  [req]
+  (dto/path-uuid req :id))
 
-(defn- dto-of [{:keys [id resource-type name owner query properties]}]
+(defn- dto-of
+  [{:keys [id resource-type name owner query properties]}]
   {:id id :resourceType resource-type :name name :owner owner :query query
    :properties (or properties {})})
 
@@ -32,7 +43,9 @@
 
 ;;; Task lists
 
-(defn- principal [req] (:wf/principal req))
+(defn- principal
+  [req]
+  (:wf/principal req))
 
 (defn- task-spec
   "Task query spec of the filter, extended by the request's body for a POST."
@@ -47,10 +60,12 @@
     (authz/scoped (assoc (taskquery/->spec q {:expressions? true :principal (principal req)})
                          :entity :task))))
 
-(defn- item-count [svc filter-dto req]
+(defn- item-count
+  [svc filter-dto req]
   (:count (dto/count-spec svc (task-spec filter-dto req))))
 
-(defn- single-result [svc filter-dto req]
+(defn- single-result
+  [svc filter-dto req]
   (let [rows (dto/fetch svc (assoc (task-spec filter-dto req) :first-result 0 :max-results 2))]
     (case (count rows)
       0 dto/no-content
@@ -59,14 +74,17 @@
 
 ;;; Creating and changing
 
-(defn- check-content! [what {:keys [name query]}]
+(defn- check-content!
+  [what {:keys [name query]}]
   (when (or (not (string? name)) (empty? name) (not (map? query)))
     (dto/fail 400 "InvalidRequestException" (str "Unable to " what " filter with invalid content") 0)))
 
-(defn- normalized [body]
+(defn- normalized
+  [body]
   (taskquery/stored (taskquery/from-json (:query body))))
 
-(defn- create [{:keys [identity]}]
+(defn- create
+  [{:keys [identity]}]
   (fn [req]
     (let [{:keys [resourceType name owner properties] :as body} (dto/body req)]
       (when-not (= "Task" resourceType)
@@ -82,7 +100,8 @@
                               {:actor (dto/actor req)}))
                      :properties properties)))))
 
-(defn- update-filter [{:keys [identity] :as svc}]
+(defn- update-filter
+  [{:keys [identity] :as svc}]
   (fn [req]
     (let [old (fetch-filter svc req nil)
           {:keys [resourceType name owner properties] :as body} (dto/body req)]
@@ -99,26 +118,31 @@
 
 ;;; Reading
 
-(defn- row-dto [{:keys [id resourceType name owner query properties]}]
+(defn- row-dto
+  [{:keys [id resourceType name owner query properties]}]
   {:id id :resourceType resourceType :name name :owner owner
    :query (json/read-json query)
    :properties (if properties (json/read-json properties) {})})
 
-(defn- with-count [svc req dtos]
+(defn- with-count
+  [svc req dtos]
   (if (dto/flag req "itemCount")
     (mapv #(assoc % :itemCount (item-count svc % req)) dtos)
     dtos))
 
-(defn- list-handler [svc]
+(defn- list-handler
+  [svc]
   (fn [req]
     (dto/ok (with-count svc req (mapv row-dto (dto/list-rows svc :filter sorts req))))))
 
-(defn- get-handler [svc]
+(defn- get-handler
+  [svc]
   (fn [req]
     (let [f (dto-of (fetch-filter svc req nil))]
       (dto/ok (cond-> f (dto/flag req "itemCount") (assoc :itemCount (item-count svc f req)))))))
 
-(defn- links [req prefix path entries]
+(defn- links
+  [req prefix path entries]
   (dto/ok {:links (vec (for [[method suffix rel allowed?] entries :when (not (false? allowed?))]
                          {:method method :href (str (dto/base-url req prefix) path suffix)
                           :rel rel}))}))

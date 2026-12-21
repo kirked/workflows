@@ -1,26 +1,34 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.removal
   "The `clean` process (DESIGN 6.7): carries out the `removal` jobs that deletions in :erase and
-  :purge mode leave (wf.store.removal). The only code that alters or deletes events; it needs the
-  maintenance role. On H2 the service runs it itself (wf.service.cleanup).
+   :purge mode leave (wf.store.removal). The only code that alters or deletes events; it needs the
+   maintenance role. On H2 the service runs it itself (wf.service.cleanup).
 
-  A job item is carried out once its :history/deleted event is sealed (when sealing is on) and the
-  run, if it is one, has ended, so that live state stays rebuildable.
-  Anything else waits for a later pass.
-  :erase nulls `data` and `data_salt` of the covered events (the deletion records stay) and deletes
-  the files the stream owns: all of them, or those the erased events refer to.
-  :purge does that to the whole stream, writes a tombstone (wf.audit.tombstone) and deletes its
-  events. When every stream of a past month is being purged, the tombstones are written and the
-  month's partitions dropped instead (PostgreSQL), falling back to rows if the database refuses.
-  Every step can be repeated, so a crash at any point is repaired by the next pass.
+   A job item is carried out once its :history/deleted event is sealed (when sealing is on) and the
+   run, if it is one, has ended, so that live state stays rebuildable.
+   Anything else waits for a later pass.
+   :erase nulls `data` and `data_salt` of the covered events (the deletion records stay) and deletes
+   the files the stream owns: all of them, or those the erased events refer to.
+   :purge does that to the whole stream, writes a tombstone (wf.audit.tombstone) and deletes its
+   events. When every stream of a past month is being purged, the tombstones are written and the
+   month's partitions dropped instead (PostgreSQL), falling back to rows if the database refuses.
+   Every step can be repeated, so a crash at any point is repaired by the next pass.
 
-  A month that was archived (wf.service.archive) is not in the database any more: its items are
-  applied to the detached tables and the export instead, which is replaced by a new signed
-  revision; the purge's tombstone is written first, from the export's index.
+   A month that was archived (wf.service.archive) is not in the database any more: its items are
+   applied to the detached tables and the export instead, which is replaced by a new signed
+   revision; the purge's tombstone is written first, from the export's index.
 
-  Config (`service`): :ds :kind; :archive config for wf.service.archive (:dir :ring, to rewrite
-  exports; the state of months is read with :ds); :seals? wait for the seal that covers a deletion (default false);
-  :clock :ids; :owner job lock owner; :batch-size jobs a pass (default 20); :lock-ms (default
-  60000); :retry-ms wait before a waiting job is looked at again (default 5000)."
+   Config (`service`): :ds :kind; :archive config for wf.service.archive (:dir :ring, to rewrite
+   exports; the state of months is read with :ds); :seals? wait for the seal that covers a deletion (default false);
+   :clock :ids; :owner job lock owner; :batch-size jobs a pass (default 20); :lock-ms (default
+   60000); :retry-ms wait before a waiting job is looked at again (default 5000)."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
@@ -52,9 +60,13 @@
       (assoc :archive (archive/service (merge {:ds (:ds svc) :kind kind :clock (:clock svc) :ids (:ids svc)}
                                               (:archive cfg)))))))
 
-(defn- odt ^OffsetDateTime [^Instant t] (.atOffset t ZoneOffset/UTC))
+(defn- odt
+  ^OffsetDateTime [^Instant t]
+  (.atOffset t ZoneOffset/UTC))
 
-(defn- q [svc db name params] (sql/call (:stmts (:store svc)) name db params))
+(defn- q
+  [svc db name params]
+  (sql/call (:stmts (:store svc)) name db params))
 
 ;;; Erasing
 
@@ -68,7 +80,7 @@
 
 (defn- erase!
   "Erases the covered events of an item and the files they own. Files are matched by owner as
-  well as id, so a value that merely names someone else's file deletes nothing."
+   well as id, so a value that merely names someone else's file deletes nothing."
   [svc tx {:keys [stream-id period seqs]}]
   (let [p {:period period :stream-id stream-id}]
     (if (empty? seqs)
@@ -83,8 +95,8 @@
 
 (defn- write-tombstone!
   "Appends the tombstone of a stream unless it has one; false when the stream has no events and
-  no tombstone. `from` gives the last event and the deletion event of a stream that is not in the
-  database (an archived month)."
+   no tombstone. `from` gives the last event and the deletion event of a stream that is not in the
+   database (an archived month)."
   ([svc tx item] (write-tombstone! svc tx item nil))
   ([svc tx {:keys [stream-id period seq]} from]
    (let [p {:period period :stream-id stream-id}
@@ -122,7 +134,8 @@
 
 ;;; One pass
 
-(defn- parse-item [m]
+(defn- parse-item
+  [m]
   {:stream-id (parse-uuid (get m "stream-id"))
    :period (LocalDate/parse (get m "period"))
    :seqs (vec (get m "seqs"))
@@ -130,7 +143,8 @@
    :event-id (get m "event-id")
    :mode (keyword (get m "mode"))})
 
-(defn- item->json [{:keys [stream-id period seqs seq event-id mode]}]
+(defn- item->json
+  [{:keys [stream-id period seqs seq event-id mode]}]
   {"stream-id" (str stream-id) "period" (str period) "seqs" seqs "seq" seq
    "event-id" event-id "mode" (name mode)})
 
@@ -139,7 +153,9 @@
   (and (or (not (:seals? svc)) (<= (long event-id) (long sealed-through)))
        (zero? (long (:n (q svc (:ds svc) :open-run-count {:run-id stream-id}))))))
 
-(defn- in-tx [svc f] (definition/run-tx svc (fn [tx] (f tx) {:events []})))
+(defn- in-tx
+  [svc f]
+  (definition/run-tx svc (fn [tx] (f tx) {:events []})))
 
 (defn- partition-eligible?
   "A past month (not the base period) whose every stream is in `streams`."

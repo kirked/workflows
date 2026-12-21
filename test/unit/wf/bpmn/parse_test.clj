@@ -1,13 +1,29 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.bpmn.parse-test
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [wf.bpmn.parse :as p]
             [wf.schema.model :as model]))
 
-(defn- load-models [n] (p/parse (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models" n)))))
-(defn- m1 [n] (first (load-models n)))
-(defn- el [m id] (get-in m [:elements id]))
-(defn- kinds [m] (set (map :kind (:unsupported m))))
+(defn- load-models
+  [n]
+  (p/parse (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models" n)))))
+(defn- m1
+  [n]
+  (first (load-models n)))
+(defn- el
+  [m id]
+  (get-in m [:elements id]))
+(defn- kinds
+  [m]
+  (set (map :kind (:unsupported m))))
 
 (deftest all-fixtures-validate
   (doseq [n ["simple.bpmn" "activiti-ns.bpmn" "tasks.bpmn" "events.bpmn" "structure.bpmn"

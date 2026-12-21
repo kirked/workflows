@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.authz
   "Camunda 7.24 authorization (D9.2). Pure.
 
-  Rule: {:type :global|:grant|:revoke :user-id :group-id :resource-type int
-         :resource-id str :permissions #{kw}}
-  On a :revoke rule, :permissions are the permissions taken away."
+   Rule: {:type :global|:grant|:revoke :user-id :group-id :resource-type int
+          :resource-id str :permissions #{kw}}
+   On a :revoke rule, :permissions are the permissions taken away."
   (:require [wf.authz.mapping :as mapping]))
 
 (def resources mapping/resources)
@@ -36,7 +44,8 @@
           {:index {} :revokes? false}
           rules))
 
-(defn- has? [rule permission]
+(defn- has?
+  [rule permission]
   (let [ps (:permissions rule)]
     (boolean (or (contains? ps permission) (contains? ps :all)))))
 
@@ -73,8 +82,8 @@
 
 (defn permitted?
   "Checks a command of wf.authz.mapping/commands. `ids` supplies the resource ids
-  it names, e.g. {:run-id u :definition-key \"invoice\"}. An alternative whose id
-  is absent is skipped (a standalone task has no definition)."
+   it names, e.g. {:run-id u :definition-key \"invoice\"}. An alternative whose id
+   is absent is skipped (a standalone task has no definition)."
   [rules principal command ids]
   (let [clauses (or (get mapping/commands command)
                     (throw (ex-info "Unknown command" {:command command})))

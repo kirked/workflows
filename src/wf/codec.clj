@@ -1,18 +1,26 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.codec
   "Schema-driven encoding of events, run state and values to JSON text and EDN text.
 
-  Stored event layout (permanent; changing it breaks hashes of written events). The `events`
-  columns hold the header; the `data` column holds `(encode-data type data :json)`: one JSON
-  object whose keys are the data schema's keys as strings (`ns/name` when namespaced). Key order
-  is not guaranteed, so hashes cover the stored text, never a re-encoding.
-  Wire forms: keyword -> string (`ns/name`), uuid -> lower case text, Instant -> ISO-8601 text,
-  bytes -> base64 text, everything else as JSON. Map keys that are free-form (:json values) decode
-  as keywords, so a string key there comes back as a keyword. EDN keeps keywords, uuids and
-  instants (#inst, read back as Instant) and encodes only bytes as base64 text.
+   Stored event layout (permanent; changing it breaks hashes of written events). The `events`
+   columns hold the header; the `data` column holds `(encode-data type data :json)`: one JSON
+   object whose keys are the data schema's keys as strings (`ns/name` when namespaced). Key order
+   is not guaranteed, so hashes cover the stored text, never a re-encoding.
+   Wire forms: keyword -> string (`ns/name`), uuid -> lower case text, Instant -> ISO-8601 text,
+   bytes -> base64 text, everything else as JSON. Map keys that are free-form (:json values) decode
+   as keywords, so a string key there comes back as a keyword. EDN keeps keywords, uuids and
+   instants (#inst, read back as Instant) and encodes only bytes as base64 text.
 
-  `:version` is the version of the data shape. Reads pass through `upgrade`; stored events are
-  never rewritten. One variable value lives in exactly one :variable/set event (DESIGN 6.3);
-  `embedded-values` flags any other event that carries one."
+   `:version` is the version of the data shape. Reads pass through `upgrade`; stored events are
+   never rewritten. One variable value lives in exactly one :variable/set event (DESIGN 6.3);
+   `embedded-values` flags any other event that carries one."
   (:require [charred.api :as c]
             [clojure.edn :as edn]
             [malli.core :as m]
@@ -30,20 +38,28 @@
 (def ^:private instant-form (m/form v/Instant*))
 (def ^:private bytes-form (m/form v/Bytes))
 
-(defn- kw->str ^String [k]
+(defn- kw->str
+  ^String [k]
   (if (keyword? k) (subs (str k) 1) (str k)))
 
-(defn- strip [s]
+(defn- strip
+  [s]
   (loop [s s]
     (if (#{:schema :ref} (m/type s)) (recur (m/deref s)) s)))
 
-(defn- b64 ^String [^bytes bs] (.encodeToString (Base64/getEncoder) bs))
-(defn- unb64 ^bytes [^String s] (.decode (Base64/getDecoder) s))
+(defn- b64
+  ^String [^bytes bs]
+  (.encodeToString (Base64/getEncoder) bs))
+(defn- unb64
+  ^bytes [^String s]
+  (.decode (Base64/getDecoder) s))
 
-(defn- kw-values? [s]
+(defn- kw-values?
+  [s]
   (keyword? (first (m/children s))))
 
-(defn- enc [schema x json?]
+(defn- enc
+  [schema x json?]
   (let [s (strip schema)]
     (case (m/type s)
       :map (let [ents (into {} (map (fn [[k _ c]] [k c])) (m/children s))]
@@ -79,7 +95,8 @@
                  :else x)
       x)))
 
-(defn- dec* [schema x json?]
+(defn- dec*
+  [schema x json?]
   (let [s (strip schema)]
     (case (m/type s)
       :map (if-not (map? x)
@@ -125,25 +142,30 @@
 
 (def ^:private edn-opts {:readers {'inst #(Instant/parse ^String %)}})
 
-(defn- write-text ^String [wire fmt]
+(defn- write-text
+  ^String [wire fmt]
   (case fmt
     :json (c/write-json-str wire)
     :edn (binding [*print-namespace-maps* false] (pr-str wire))))
 
-(defn- read-text [^String s fmt]
+(defn- read-text
+  [^String s fmt]
   (case fmt
     :json (c/read-json s)
     :edn (edn/read-string edn-opts s)))
 
-(defn- invalid! [what schema x]
+(defn- invalid!
+  [what schema x]
   (throw (ex-info (str "invalid " what) {:type ::invalid :errors (me/humanize (m/explain schema x))})))
 
-(defn- encode* [what schema x fmt]
+(defn- encode*
+  [what schema x fmt]
   (let [s (m/schema schema)]
     (when-not (m/validate s x) (invalid! what s x))
     (write-text (enc s x (= fmt :json)) fmt)))
 
-(defn- decode* [what schema text fmt]
+(defn- decode*
+  [what schema text fmt]
   (let [s (m/schema schema)
         x (dec* s (read-text text fmt) (= fmt :json))]
     (when-not (m/validate s x) (invalid! what s x))
@@ -155,7 +177,7 @@
 
 (defn register-upgrade!
   "f takes the raw parsed data (JSON: string keys) of `type` at `from-version` and returns it at
-  from-version + 1."
+   from-version + 1."
   [type from-version f]
   (swap! upgrades assoc [type from-version] f))
 
@@ -196,7 +218,8 @@
   [event fmt]
   (encode* "event" ev/Event event fmt))
 
-(defn decode-event [text fmt]
+(defn decode-event
+  [text fmt]
   (let [raw (read-text text fmt)
         k (fn [n] (if (= fmt :json) n (keyword n)))
         t (let [t (get raw (k "type"))] (if (string? t) (keyword t) t))
@@ -211,17 +234,27 @@
 
 ;;; State and values
 
-(defn encode-state [s fmt] (encode* "state" state/State s fmt))
-(defn decode-state [text fmt] (decode* "state" state/State text fmt))
-(defn encode-value [x fmt] (encode* "value" v/Value x fmt))
-(defn decode-value [text fmt] (decode* "value" v/Value text fmt))
+(defn encode-state
+  [s fmt]
+  (encode* "state" state/State s fmt))
+(defn decode-state
+  [text fmt]
+  (decode* "state" state/State text fmt))
+(defn encode-value
+  [x fmt]
+  (encode* "value" v/Value x fmt))
+(defn decode-value
+  [text fmt]
+  (decode* "value" v/Value text fmt))
 
 ;;; D6.3 check
 
-(defn- value-map? [x]
+(defn- value-map?
+  [x]
   (and (map? x) (contains? (set v/types) (:type x)) (v/valid? x)))
 
-(defn- find-values [x path]
+(defn- find-values
+  [x path]
   (cond
     (value-map? x) [path]
     (map? x) (mapcat (fn [[k val]] (find-values val (conj path k))) x)
@@ -230,7 +263,7 @@
 
 (defn embedded-values
   "Paths within the event's :data that hold a variable value where none may. Allowed: the
-  :value of :variable/set, and :inputs and :outputs of :decision/evaluated. Empty when clean."
+   :value of :variable/set, and :inputs and :outputs of :decision/evaluated. Empty when clean."
   [event]
   (let [data (:data event)]
     (vec

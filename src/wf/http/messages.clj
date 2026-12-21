@@ -1,17 +1,28 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.messages
   "POST /message (Camunda 7.24 correlate) over wf.service.correlate.
-  Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind :command.
-  Differences from Camunda: tenantId is refused (400); processVariablesLocal and
-  processVariablesToTriggeredScope are set as process variables (DESIGN 8.2); the error for a
-  failed correlation has Camunda's type RestException and the exception name in the message."
+   Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind :command.
+   Differences from Camunda: tenantId is refused (400); processVariablesLocal and
+   processVariablesToTriggeredScope are set as process variables (DESIGN 8.2); the error for a
+   failed correlation has Camunda's type RestException and the exception name in the message."
   (:require [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
             [wf.id :as id]
             [wf.service.correlate :as correlate]))
 
-(defn- bad-request [msg] (errors/error-response 400 "InvalidRequestException" msg nil))
+(defn- bad-request
+  [msg]
+  (errors/error-response 400 "InvalidRequestException" msg nil))
 
-(defn- wrap-errors [handler]
+(defn- wrap-errors
+  [handler]
   (fn [req]
     (try
       (handler req)
@@ -29,22 +40,26 @@
           :correlate/invalid (bad-request (str "Cannot deliver message: " (ex-message e)))
           (throw e))))))
 
-(defn- execution-dto [{:keys [run-id step-id]}]
+(defn- execution-dto
+  [{:keys [run-id step-id]}]
   {:id (id/uuid->text step-id) :processInstanceId (id/uuid->text run-id) :ended true :tenantId nil})
 
-(defn- instance-dto [{:keys [run-id definition-id key version business-key ended?]}]
+(defn- instance-dto
+  [{:keys [run-id definition-id key version business-key ended?]}]
   {:links [] :id (id/uuid->text run-id)
    :definitionId (id/definition-text key version definition-id)
    :businessKey business-key :caseInstanceId nil :ended ended? :suspended false :tenantId nil
    :definitionKey key})
 
-(defn- result-dto [{:keys [type variables] :as r}]
+(defn- result-dto
+  [{:keys [type variables] :as r}]
   (cond-> {:resultType (if (= :execution type) "Execution" "ProcessDefinition")
            :execution (when (= :execution type) (execution-dto r))
            :processInstance (when (= :start type) (instance-dto r))}
     variables (assoc :variables (vars/encode variables))))
 
-(defn- handler [svc]
+(defn- handler
+  [svc]
   (fn [req]
     (let [b (or (:body-params req) {})
           name (:messageName b)

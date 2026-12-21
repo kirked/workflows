@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.compensation-test
   "Compensation and transaction scenarios against Camunda 7.24 and an in-process target on H2.
-  Camunda's job executor must be off."
+   Camunda's job executor must be off."
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.walk :as walk]
             [differential.call-activity-test :as ca]
@@ -9,12 +17,15 @@
 (def ^:private trace @#'es/trace)
 (def ^:private each-side @#'ca/each-side)
 
-(defn- one [id vars & actions]
+(defn- one
+  [id vars & actions]
   [[id] (apply str (for [[i w] (map-indexed vector (.split ^String id "-"))]
                      (if (zero? i) w (str (.toUpperCase (subs w 0 1)) (subs w 1)))))
    vars (vec actions)])
 
-(defn- c [activity & [vars]] [:complete activity vars])
+(defn- c
+  [activity & [vars]]
+  [:complete activity vars])
 
 (def scenarios
   [(one "cp-basic" {} (c "a") (c "b") (c "undo-a") (c "undo-b") (c "w"))
@@ -84,7 +95,7 @@
 
 (defn- merge-siblings
   "Camunda shows one node per compensated subprocess for all instances of a multi-instance one;
-  the target shows one per instance."
+   the target shows one per instance."
   [x]
   (walk/postwalk
    (fn [n]
@@ -100,13 +111,14 @@
        n))
    x))
 
-(defn- live-ids [[id _ children]]
+(defn- live-ids
+  [[id _ children]]
   (cons id (mapcat live-ids children)))
 
 (defn- drop-preserved
   "Camunda still lists the local variables a completed scope keeps for its handlers, under the
-  process or the scope's activity; the target closes them with the step. Camunda lists no activity
-  instance for a pending async job, so the tree of the two async throws is dropped."
+   process or the scope's activity; the target closes them with the step. Camunda lists no activity
+   instance for a pending async job, so the tree of the two async throws is dropped."
   [x]
   (walk/postwalk
    (fn [n]
@@ -125,7 +137,8 @@
        n))
    x))
 
-(defn- normalized [url scenario]
+(defn- normalized
+  [url scenario]
   (drop-preserved (merge-siblings (trace url scenario))))
 
 (deftest ^:differential compensation-matches-camunda

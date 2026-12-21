@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.handlers-test
   "Delegates, beans, listeners, field injection and execution.setVariable."
   (:require [clojure.test :refer [deftest is testing]]
@@ -5,21 +13,28 @@
             [wf.bpmn.parse :as p]
             [wf.engine.driver :as d]))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
   <message id=\"M\" name=\"m\"/><error id=\"E\" errorCode=\"bad\"/>
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))))
 
-(defn- flow [from to] (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
+(defn- flow
+  [from to]
+  (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
 
-(defn- ext [& body] (str "<extensionElements>" (apply str body) "</extensionElements>"))
+(defn- ext
+  [& body]
+  (str "<extensionElements>" (apply str body) "</extensionElements>"))
 
-(defn- listener [tag event attrs]
+(defn- listener
+  [tag event attrs]
   (str "<camunda:" tag " event=\"" event "\" " attrs "/>"))
 
-(defn- line [& elements]
+(defn- line
+  [& elements]
   (str "<startEvent id=\"s\"/>" (apply str elements) "<endEvent id=\"e\"/>"))
 
 (deftest delegates-and-fields

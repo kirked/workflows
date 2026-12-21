@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.coerce
   "API values to JDBC parameters, by column type. Strict: a bad value is an
-  error, never a silently different query."
+   error, never a silently different query."
   (:require [clojure.string :as str]
             [wf.id :as id]
             [wf.query.error :as err])
@@ -35,7 +43,8 @@
         (try (.toInstant (.atOffset (LocalDateTime/parse ^String v) ZoneOffset/UTC))
              (catch DateTimeParseException _ nil)))))
 
-(defn- bad [what v ctx]
+(defn- bad
+  [what v ctx]
   (err/fail! :bad-value (str "Invalid " what " value for " (:name ctx) ": " (pr-str v))
              (assoc ctx :value v)))
 

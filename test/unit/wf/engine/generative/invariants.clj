@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.invariants
   "Invariants over a driver and the model it runs. Each check returns nil or a violation map
-  {:invariant kw ...}; `check-all` returns the first violation."
+   {:invariant kw ...}; `check-all` returns the first violation."
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.string :as str]
@@ -9,7 +17,9 @@
             [wf.schema.event :as ev]
             [wf.schema.state :as state]))
 
-(defn- elem [model s id] (get-in model [:elements (get-in s [:tokens id :process-step])]))
+(defn- elem
+  [model s id]
+  (get-in model [:elements (get-in s [:tokens id :process-step])]))
 
 (defn open-steps
   "Step ids started and neither completed nor cancelled, from the log."
@@ -43,7 +53,8 @@
         he (when-let [h (get-in s [:tokens holder])] (get-in model [:elements (:process-step h)]))]
     (if he (:id he) (:model/key model))))
 
-(defn- structure [model s]
+(defn- structure
+  [model s]
   (let [{:keys [scopes tokens joins]} s
         root (:run/id s)
         scope-ok (fn [id] (contains? scopes id))]
@@ -89,7 +100,8 @@
         (and (= :boundary-event (:type e)) (#{:error :escalation} (get-in e [:event :kind]))
              (contains? (:tokens s) (:scope t))))))
 
-(defn no-lost-tokens [model s]
+(defn no-lost-tokens
+  [model s]
   (or (when-let [[id t] (first (remove (fn [[_ t]] (contains? (:elements model) (:process-step t))) (:tokens s)))]
         {:invariant :lost-token :why :unknown-step :token id :step (:process-step t)})
       (when-let [[id t] (first (remove (fn [[id t]] (idle-ok? model s id t)) (:tokens s)))]
@@ -110,7 +122,8 @@
         (when-let [x (seq (remove #(contains? (:tokens s) (:step-id %)) (concat (vals subscriptions) (vals jobs))))]
           {:invariant :waits :why :open-wait-without-token :waits (vec x)}))))
 
-(defn ended-clean [drv]
+(defn ended-clean
+  [drv]
   (let [s (d/state drv)
         evs (d/events drv)
         {:keys [subscriptions jobs]} (d/open-waits drv)]
@@ -127,7 +140,8 @@
           (when (seq (dissoc (d/variable-store drv) (:run/id s)))
             {:invariant :ended :why :scoped-variables :scopes (keys (d/variable-store drv))})))))
 
-(defn variables-consistent [drv]
+(defn variables-consistent
+  [drv]
   (let [s (d/state drv)
         vs (d/variable-store drv)]
     (or (when-not (= vs (d/replay-variables drv)) {:invariant :variables :why :replay})
@@ -141,11 +155,13 @@
                                      [sc n]))]
             {:invariant :variables :why :stale :scope sc :name n})))))
 
-(defn- marker? [x] (and (string? x) (str/starts-with? x "val-")))
+(defn- marker?
+  [x]
+  (and (string? x) (str/starts-with? x "val-")))
 
 (defn no-value-leaks
   "Only :variable/set (and decision inputs/outputs) carry variable values: no other event may
-  contain a typed value or one of the unique marker strings the runner puts in variables."
+   contain a typed value or one of the unique marker strings the runner puts in variables."
   [events]
   (first
    (for [e events
@@ -154,7 +170,8 @@
          :when (or (re-find #"val-\d+" txt) (re-find #":type :(string|boolean|integer|long|json|null)" txt))]
      {:invariant :value-leak :event e})))
 
-(defn event-checks [events]
+(defn event-checks
+  [events]
   (or (first (for [e events :when (not (ev/valid? e))]
                {:invariant :event-schema :event e :explain (ev/explain e)}))
       (first (for [e events :when (not (ev/decided-validator (select-keys e [:type :version :data])))]
@@ -163,7 +180,8 @@
         {:invariant :seq :seqs (map :seq events)})
       (no-value-leaks events)))
 
-(defn state-checks [drv]
+(defn state-checks
+  [drv]
   (let [s (d/state drv)]
     (or (when-let [x (state/explain s)] {:invariant :state-schema :explain x})
         (when-not (= s (edn/read-string {:readers {'uuid #(java.util.UUID/fromString %)}} (pr-str s)))
@@ -186,7 +204,7 @@
 
 (defn prefix-replay
   "Replay equals the stored state at every event prefix is implied by the fold; this checks the
-  fold gives the same final state when started from every command boundary snapshot."
+   fold gives the same final state when started from every command boundary snapshot."
   [snapshots events]
   (let [init (state/initial (:run/id (second (first snapshots))) (:definition/id (second (first snapshots))))]
     (loop [s init n 0 [[k snap] & more :as all] snapshots evs events]
@@ -197,7 +215,8 @@
 
 ;;; join semantics, restated independently of decide
 
-(defn- reaches? [model from to]
+(defn- reaches?
+  [model from to]
   (loop [todo (list from) seen #{}]
     (cond (empty? todo) false
           (= (first todo) to) true
@@ -218,8 +237,8 @@
 
 (defn join-safety
   "Replays the command's events from the state before it: a join token must not complete before
-  the join rule holds (parallel: all incoming flows arrived; inclusive: nothing else can arrive).
-  A cancelled join token is fine."
+   the join rule holds (parallel: all incoming flows arrived; inclusive: nothing else can arrive).
+   A cancelled join token is fine."
   [model before events]
   (loop [s before [e & more] events]
     (when e

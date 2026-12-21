@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.native-test
   "The native API beside the compatible one, and the phase 3 exit scenario over both, on H2 and,
-  with Docker, PostgreSQL under the service role."
+   with Docker, PostgreSQL under the service role."
   (:require [charred.api :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -24,7 +32,8 @@
 
 (def ^:private client (HttpClient/newHttpClient))
 
-(defn- send! [{:keys [port]} method path headers body]
+(defn- send!
+  [{:keys [port]} method path headers body]
   (let [b (-> (HttpRequest/newBuilder (URI. (str "http://127.0.0.1:" port path)))
               (.method (str/upper-case (name method))
                        (if body
@@ -52,13 +61,17 @@
   ([env method path body]
    (send! env method (str "/engine-rest" path) {"Content-Type" "application/json"} (json/write-json-str body))))
 
-(defn- ok [[status body]]
+(defn- ok
+  [[status body]]
   (is (#{200 204} status) (pr-str body))
   body)
 
-(defn- command [env c] (ok (api env :post "/commands" c)))
+(defn- command
+  [env c]
+  (ok (api env :post "/commands" c)))
 
-(defn- deploy! [env name & models]
+(defn- deploy!
+  [env name & models]
   (let [b "xxBOUNDARYxx"
         part (fn [n content]
                (str "--" b "\r\nContent-Disposition: form-data; name=\"" n "\"; filename=\"" n "\"\r\n"
@@ -70,7 +83,8 @@
     (ok (send! env :post "/api/deployments"
                {"Content-Type" (str "multipart/form-data; boundary=" b)} body))))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -91,13 +105,15 @@
             (finally (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
 ;;; Both APIs
 
-(defn- compat-view [env id]
+(defn- compat-view
+  [env id]
   (let [[st i] (rest! env :get (str "/process-instance/" id))]
     (when (= 200 st)
       {:business-key (get i "businessKey")
@@ -111,7 +127,8 @@
                    (map #(get % "activityId"))
                    frequencies)})))
 
-(defn- native-view [env id]
+(defn- native-view
+  [env id]
   (let [[st r] (api env :get (str "/runs/" id))]
     (when (and (= 200 st) (get r "open"))
       (let [items #(get (ok (api env :get %)) "items")]
@@ -131,14 +148,18 @@
     (is (= c (native-view env id)))
     c))
 
-(defn- at [view] (set (keys (:steps view))))
+(defn- at
+  [view]
+  (set (keys (:steps view))))
 
 ;;; Checks over the database
 
-(defn- q [env sql & ps]
+(defn- q
+  [env sql & ps]
   (jdbc/execute! (:admin env) (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- norm [x]
+(defn- norm
+  [x]
   (cond (instance? java.sql.Timestamp x) (str (.toInstant ^java.sql.Timestamp x))
         (instance? java.time.OffsetDateTime x) (str (.toInstant ^java.time.OffsetDateTime x))
         (instance? org.postgresql.util.PGobject x) (json/read-json (.getValue ^org.postgresql.util.PGobject x))
@@ -150,14 +171,16 @@
   ["deployments" "definitions" "runs" "steps" "variables" "tasks" "participants" "incidents"
    "decisions" "jobs" "subscriptions"])
 
-(defn- dump [env]
+(defn- dump
+  [env]
   (into {} (for [t derived]
              [t (->> (q env (str "SELECT * FROM wf." t))
                      (map #(into (sorted-map) (update-vals % norm)))
                      (sort-by pr-str)
                      vec)])))
 
-(defn- streams [{:keys [kind] :as env}]
+(defn- streams
+  [{:keys [kind] :as env}]
   (let [store (events/store kind)]
     (for [{:keys [period stream_id]} (q env "SELECT DISTINCT period, stream_id FROM wf.events")]
       (events/stream-events store (:admin env) (.toLocalDate ^java.sql.Date period) stream_id))))

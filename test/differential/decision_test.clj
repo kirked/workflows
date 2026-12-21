@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.decision-test
   "DMN against Camunda 7.24: decision results from Camunda's evaluate endpoint against
-  wf.dmn.eval, and business rule tasks run on both sides. With CAMUNDA_DIST the invoice
-  example's decisions are read from the distribution. A CAMUNDA_URL server needs
-  camunda.bpm.default-serialization-format=application/json and no job executor."
+   wf.dmn.eval, and business rule tasks run on both sides. With CAMUNDA_DIST the invoice
+   example's decisions are read from the distribution. A CAMUNDA_URL server needs
+   camunda.bpm.default-serialization-format=application/json and no job executor."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -15,14 +23,18 @@
 
 ;;; models
 
-(defn- esc [s] (str/escape (str s) {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;"}))
+(defn- esc
+  [s]
+  (str/escape (str s) {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;"}))
 
-(defn- definitions [& decisions]
+(defn- definitions
+  [& decisions]
   (str "<definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\""
        " xmlns:camunda=\"http://camunda.org/schema/1.0/dmn\" id=\"defs\" name=\"d\" namespace=\"n\">"
        (str/join decisions) "</definitions>"))
 
-(defn- decision [{:keys [key requires tag variable]} body]
+(defn- decision
+  [{:keys [key requires tag variable]} body]
   (str "<decision id=\"" (or key "k") "\" name=\"D\" camunda:historyTimeToLive=\"5\""
        (when tag (str " camunda:versionTag=\"" tag "\"")) ">"
        variable
@@ -30,7 +42,8 @@
                    (str "<informationRequirement><requiredDecision href=\"#" r "\"/></informationRequirement>")))
        body "</decision>"))
 
-(defn- text [tag s & [attrs]]
+(defn- text
+  [tag s & [attrs]]
   (str "<" tag (or attrs "") "><text>" (esc s) "</text></" tag ">"))
 
 (defn- table
@@ -55,13 +68,15 @@
                            (str/join (map #(text "outputEntry" % l) outs)) "</rule>")))
           "</decisionTable>"))))
 
-(defn- literal [{:keys [type name lang] :or {name "res"} :as opts} expr]
+(defn- literal
+  [{:keys [type name lang] :or {name "res"} :as opts} expr]
   (decision (assoc opts :variable (str "<variable name=\"" name "\"" (when type (str " typeRef=\"" type "\"")) "/>"))
             (text "literalExpression" expr (when lang (str " expressionLanguage=\"" lang "\"")))))
 
 (def ^:private overlapping [[[">0"] ["1"]] [[">1"] ["1"]] [[">2"] ["2"]]])
 
-(defn- always [& outputs]
+(defn- always
+  [& outputs]
   (vec (for [o outputs] [[""] (if (vector? o) o [o])])))
 
 (def ^:private xs (mapv #(hash-map "x" %) [0 1 2 3]))
@@ -197,7 +212,8 @@
 
 (def ^:dynamic *url* nil)
 
-(defn- send! [method path & [body]]
+(defn- send!
+  [method path & [body]]
   (h/send-step (str *url* "/engine-rest") (cond-> {:method method :path path} body (assoc :body body)) {}))
 
 (defn- deploy!
@@ -211,10 +227,12 @@
                   :multipart {:fields {:deployment-name "dmn"} :files (vec files)}}
                  {})))
 
-(defn- undeploy! [ids]
+(defn- undeploy!
+  [ids]
   (run! #(send! :delete (str "/deployment/" % "?cascade=true")) (reverse ids)))
 
-(defn- typed [x]
+(defn- typed
+  [x]
   (cond
     (string? x) {:value x :type "String"}
     (boolean? x) {:value x :type "Boolean"}
@@ -223,21 +241,26 @@
     (inst? x) {:value (str (str/replace (str (.toInstant ^java.util.Date x)) "Z" "") ".000+0000") :type "Date"}
     :else {:value nil :type "Null"}))
 
-(defn- variables [m] (update-vals m typed))
+(defn- variables
+  [m]
+  (update-vals m typed))
 
 ;;; decision results
 
-(defn- number [x]
+(defn- number
+  [x]
   (if (number? x) (double x) x))
 
-(defn- plain [x]
+(defn- plain
+  [x]
   (cond
     (map? x) (into {} (map (fn [[k v]] [(str k) (plain v)])) x)
     (sequential? x) (mapv plain x)
     (inst? x) (str/replace (str x) "Z" "")
     :else (number x)))
 
-(defn- camunda-results [url xml key inputs]
+(defn- camunda-results
+  [url xml key inputs]
   (binding [*url* url]
     (let [d (deploy! [["a.dmn" xml]])]
       (assert (= 200 (:status d)) (str (pr-str d) " " xml))
@@ -269,7 +292,8 @@
                      (catch clojure.lang.ExceptionInfo _ :error)))
               inputs* (concat expected (repeat nil))))))
 
-(defn- with-camunda [f]
+(defn- with-camunda
+  [f]
   (let [camunda (h/start-camunda (assoc (h/config) :env {"CAMUNDA_BPM_JOBEXECUTION_ENABLED" "false"
                                                          "CAMUNDA_BPM_DEFAULTSERIALIZATIONFORMAT" "application/json"}))]
     (try (f (:url camunda))
@@ -296,7 +320,8 @@
 
 ;;; business rule tasks
 
-(defn- process [attrs io]
+(defn- process
+  [attrs io]
   (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
        " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" id=\"d\" targetNamespace=\"n\">"
        "<process id=\"dmnRule\" isExecutable=\"true\" camunda:historyTimeToLive=\"5\">"
@@ -306,11 +331,13 @@
        "</businessRuleTask><sequenceFlow id=\"f2\" sourceRef=\"rule\" targetRef=\"wait\"/>"
        "<receiveTask id=\"wait\"/></process></definitions>"))
 
-(defn- ref-attrs [& {:as m}]
+(defn- ref-attrs
+  [& {:as m}]
   (str/join " " (for [[k v] (merge {:decisionRef "k"} m) :when v]
                   (str "camunda:" (name k) "=\"" (esc v) "\""))))
 
-(defn- out-param [n expr]
+(defn- out-param
+  [n expr]
   (str "<camunda:outputParameter name=\"" n "\">" (esc expr) "</camunda:outputParameter>"))
 
 (def ^:private shapes
@@ -369,7 +396,8 @@
         (run "bad juel" (literal {:lang "juel"} "${nothing}") (ref-attrs :resultVariable "r"))
         (run "unknown decision" one (ref-attrs :decisionRef "nothing"))]))))
 
-(defn- version [n tag]
+(defn- version
+  [n tag]
   [["a.dmn" (definitions (literal {:tag tag} (str n)))]])
 
 (def bindings
@@ -394,7 +422,8 @@
     (first (version 2 nil))]
    {}])
 
-(defn- value [v]
+(defn- value
+  [v]
   [(get v "name")
    (get {"Object" "Json"} (get v "type") (get v "type"))
    (let [x (get v "value")]
@@ -420,7 +449,7 @@
 
 (defn- outcome
   ":rejected at deployment, :failed (Camunda rolls back, the target raises an incident) or the
-  variables the task wrote."
+   variables the task wrote."
   [url [_ before resources vars]]
   (binding [*url* url]
     (let [deps (vec (for [r before
@@ -457,7 +486,8 @@
 
 ;;; decision definition endpoints
 
-(defn- decision-files []
+(defn- decision-files
+  []
   [["rest-g.dmn" (str/replace (definitions (literal {:key "rest-base" :name "base" :tag "one"} "x + 1")
                                 (table {:key "rest-top" :inputs ["base"] :out-type "string"
                                         :requires ["rest-base"]}
@@ -507,7 +537,8 @@
     (string? x) (str/replace x #"(:\d+):[0-9a-f-]{36}" "$1")
     :else x))
 
-(defn- responses [url]
+(defn- responses
+  [url]
   (binding [*url* url]
     (let [d (deploy! (decision-files))]
       (assert (= 200 (:status d)) (pr-str d))

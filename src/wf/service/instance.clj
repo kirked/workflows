@@ -1,21 +1,29 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.instance
   "Process instance operations behind the compatible API (DESIGN 5.1, 8.1, 8.2): start, cancel,
-  suspend, variables of a run or an execution, the activity instance tree. Lists and counts go
-  through wf.query. Everything that changes a run is one command on the command service.
+   suspend, variables of a run or an execution, the activity instance tree. Lists and counts go
+   through wf.query. Everything that changes a run is one command on the command service.
 
-  An execution id is a step id (a token) or a run id (the process instance itself). Variables
-  written 'locally' on a step that is not a scope land in the nearest enclosing scope (DESIGN 8.2),
-  so reads of local variables use the same rule, from the run's stored state.
+   An execution id is a step id (a token) or a run id (the process instance itself). Variables
+   written 'locally' on a step that is not a scope land in the nearest enclosing scope (DESIGN 8.2),
+   so reads of local variables use the same rule, from the run's stored state.
 
-  Config (`service`): :ds :kind :command (wf.service.command).
+   Config (`service`): :ds :kind :command (wf.service.command).
 
-  Failures are ex-info with :type
-    :instance/definition-suspended  start of a suspended definition
-    :instance/not-found             no open run or execution; :id
-    :instance/restart-missing       no finished run to restart; :id
-    :instance/restart-active        the run to restart is open; :id
-    :instance/restart-definition    the run to restart is of another definition; :id :definition-id
-  and, passed through from the command service and the engine, :command/* and :engine/* types."
+   Failures are ex-info with :type
+     :instance/definition-suspended  start of a suspended definition
+     :instance/not-found             no open run or execution; :id
+     :instance/restart-missing       no finished run to restart; :id
+     :instance/restart-active        the run to restart is open; :id
+     :instance/restart-definition    the run to restart is of another definition; :id :definition-id
+   and, passed through from the command service and the engine, :command/* and :engine/* types."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [wf.authz.context :as authz]
@@ -44,12 +52,16 @@
           :models (atom {})
           :definitions (atom {})}))
 
-(defn- q [{:keys [stmts ds]} name params]
+(defn- q
+  [{:keys [stmts ds]} name params]
   ((or (get stmts name) (throw (ex-info "Unknown statement" {:name name}))) ds params))
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- kebab [r]
+(defn- kebab
+  [r]
   (when r (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) r)))
 
 ;;; Definitions and models
@@ -68,7 +80,8 @@
                   (q svc :definition-keys {:definition-ids (vec missing)}))))
     (select-keys @definitions ids)))
 
-(defn- model [{:keys [loader ds models]} definition-id]
+(defn- model
+  [{:keys [loader ds models]} definition-id]
   (or (get @models definition-id)
       (let [m (loader ds definition-id)]
         (swap! models (fn [c] (assoc (if (> (count c) 256) {} c) definition-id m)))
@@ -88,11 +101,13 @@
 
 ;;; Values
 
-(defn- unb64 ^bytes [^String s] (.decode (Base64/getDecoder) s))
+(defn- unb64
+  ^bytes [^String s]
+  (.decode (Base64/getDecoder) s))
 
 (defn row->value
   "Typed value (wf.schema.value shape; :json keeps only :raw) from the raw columns of a variable
-  row: {:type \"integer\" :text-value :num-value :meta json-text :file-id}."
+   row: {:type \"integer\" :text-value :num-value :meta json-text :file-id}."
   [{:keys [type text-value num-value file-id] :as r}]
   (let [meta (some-> (:meta r) (json/read-json :key-fn keyword))]
     (case type
@@ -111,17 +126,19 @@
 
 ;;; Commands
 
-(defn- execute! [{:keys [command]} run-id c actor]
+(defn- execute!
+  [{:keys [command]} run-id c actor]
   (cmd/execute! command run-id (cond-> c actor (assoc :actor actor))))
 
-(defn- run-ref [svc run-id]
+(defn- run-ref
+  [svc run-id]
   (or (some-> (q svc :get-run {:run-id run-id}) kebab)
       (throw (failure :instance/not-found "no such process instance" {:id run-id}))))
 
 (defn start!
   "Starts a run of `definition` (a row of wf.service.definition with :definition-id :suspended
-  :text). Returns {:run-id :status :events :variables} where :variables are the run scope's
-  values after the start."
+   :text). Returns {:run-id :status :events :variables} where :variables are the run scope's
+   values after the start."
   [svc {:keys [definition-id suspended text model-key]} {:keys [business-key variables actor]}]
   (authz/check! :run/start {:definition-key model-key})
   (when suspended
@@ -152,9 +169,9 @@
 
 (defn modify!
   "Modifies an open run with wf.schema.command's :run/modify fields (:instructions
-  :skip-custom-listeners? :skip-io-mappings? :annotation); false when there is no such run. A
-  failed instruction is ex-info :type :engine/modification with :status and :error-type; its
-  message names the definition."
+   :skip-custom-listeners? :skip-io-mappings? :annotation); false when there is no such run. A
+   failed instruction is ex-info :type :engine/modification with :status and :error-type; its
+   message names the definition."
   [svc run-id {:keys [actor] :as c}]
   (when-let [r (some-> (q svc :get-run {:run-id run-id}) kebab)]
     (try
@@ -184,7 +201,7 @@
 
 (defn restart-variables
   "Typed variables to restart a finished run with: those set before its first step when
-  `initial?`, else the last value of each name in any scope, as Camunda's history keeps them."
+   `initial?`, else the last value of each name in any scope, as Camunda's history keeps them."
   [{:keys [command ds] :as svc} run-id initial?]
   (let [store (:store command)
         evs (events/stream-events store ds (:period (events/find-run store ds run-id)) run-id)
@@ -203,11 +220,11 @@
 
 (defn restart!
   "Starts a new run of `definition` (a row of wf.service.definition) from each finished run in
-  `run-ids`, one command each, in the order given, sharing one operation. The runs are all checked
-  before the first starts. Options: :instructions (engine start instructions, as wf.http.modification
-  makes them), :initial-variables? :without-business-key? :skip-custom-listeners? :skip-io-mappings?
-  :actor. Returns [{:run-id new :restarted-from old}]. Failures as for start!, and a failed
-  instruction is ex-info :type :engine/modification, as for modify!."
+   `run-ids`, one command each, in the order given, sharing one operation. The runs are all checked
+   before the first starts. Options: :instructions (engine start instructions, as wf.http.modification
+   makes them), :initial-variables? :without-business-key? :skip-custom-listeners? :skip-io-mappings?
+   :actor. Returns [{:run-id new :restarted-from old}]. Failures as for start!, and a failed
+   instruction is ex-info :type :engine/modification, as for modify!."
   [{:keys [command] :as svc} {:keys [definition-id model-key suspended text]} run-ids
    {:keys [instructions initial-variables? without-business-key? skip-custom-listeners?
            skip-io-mappings? actor]}]
@@ -254,8 +271,8 @@
 
 (defn migrate!
   "Migrates an open run to :target-definition-id (wf.schema.command's :run/migrate fields:
-  :instructions :variables :skip-custom-listeners? :skip-io-mappings? :annotation); nil when there is
-  no such run, else the run's source definition id. Failures as for modify!."
+   :instructions :variables :skip-custom-listeners? :skip-io-mappings? :annotation); nil when there is
+   no such run, else the run's source definition id. Failures as for modify!."
   [svc run-id {:keys [actor] :as c}]
   (when-let [r (some-> (q svc :get-run {:run-id run-id}) kebab)]
     (execute! svc run-id (assoc (select-keys c [:target-definition-id :instructions :variables
@@ -284,7 +301,7 @@
 
 (defn execution
   "Resolves an execution id: {:execution-id :run-id :scope-id :step?} or nil. A run id resolves to
-  the process instance's own execution."
+   the process instance's own execution."
   [svc exec-id]
   (if-let [s (kebab (q svc :get-step {:step-id exec-id}))]
     {:execution-id exec-id :run-id (:run-id s) :scope-id (scope-of svc (:run-id s) exec-id) :step? true}
@@ -293,7 +310,7 @@
 
 (defn modify-variables!
   "Sets and removes variables of a run's scope. target: {:run-id :scope-id}; :set is {name typed}.
-  :local? writes exactly in the target's scope instead of propagating."
+   :local? writes exactly in the target's scope instead of propagating."
   [svc {:keys [run-id scope-id]} {:keys [set remove local? actor]}]
   (execute! svc run-id (cond-> {:type :variables/set :scope scope-id :variables (or set {})}
                          (seq remove) (assoc :remove (vec remove))
@@ -323,7 +340,7 @@
 
 (defn signal-execution!
   "Signals the wait state an execution holds, with `variables`; false when there is no such
-  execution or it holds none."
+   execution or it holds none."
   [svc exec-id variables actor]
   (when-let [x (execution svc exec-id)]
     (when-let [step-id (leaf-step svc x)]
@@ -347,7 +364,7 @@
 
 (defn create-incident!
   "A custom incident on an execution's activity; returns its id. Failures: nil execution, or
-  ex-info :instance/no-activity."
+   ex-info :instance/no-activity."
   [svc exec-id {:keys [incident-type configuration message]} actor]
   (when-let [x (execution svc exec-id)]
     (let [step-id (or (leaf-step svc x)
@@ -414,9 +431,9 @@
 
 (defn activity-tree
   "Tree of an open run's steps, or nil when no such run. Nodes have :step-id, :process-step,
-  :type, :name, :incidents [{:incident-id :process-step}] and :children; the root has :run-id,
-  :definition-id, :definition-text and :name. Armed boundary and event subprocess start events
-  are not activities."
+   :type, :name, :incidents [{:incident-id :process-step}] and :children; the root has :run-id,
+   :definition-id, :definition-text and :name. Armed boundary and event subprocess start events
+   are not activities."
   [svc run-id]
   (when-let [r (kebab (q svc :get-run {:run-id run-id}))]
     (let [m (model svc (:definition-id r))

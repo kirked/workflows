@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.deployments-test
   "Deployment endpoints through the Jetty adapter with real multipart uploads, on H2 and, with
-  Docker, PostgreSQL."
+   Docker, PostgreSQL."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -21,10 +29,12 @@
 
 (def ^:private client (HttpClient/newHttpClient))
 
-(defn- model ^bytes [path]
+(defn- model
+  ^bytes [path]
   (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models" path))))
 
-(defn- process ^bytes [key]
+(defn- process
+  ^bytes [key]
   (.getBytes (str/replace (slurp (io/file "test/models/engine/parallel.bpmn"))
                           #"(<(?:\w+:)?process\s[^>]*?id=\")[^\"]+" (str "$1" key))
              "UTF-8"))
@@ -72,11 +82,13 @@
            (and (string? b) (str/includes? (get hs "content-type" "") "json")) (json/read-json b)
            :else b)]))
 
-(defn- create [env fields files & [prefix]]
+(defn- create
+  [env fields files & [prefix]]
   (call env :post (str (or prefix "/engine-rest") "/deployment/create")
         :form {:fields fields :files files}))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -97,11 +109,13 @@
             (finally (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
-(defn- count-rows [{:keys [admin]} t]
+(defn- count-rows
+  [{:keys [admin]} t]
   (:n (first (jdbc/execute! admin [(str "SELECT COUNT(*) AS n FROM wf." t)] {:builder-fn next.jdbc.result-set/as-unqualified-lower-maps}))))
 
 (deftest create-and-read

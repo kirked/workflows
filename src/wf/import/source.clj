@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.source
   "Read-only Camunda 7.24 database (DESIGN 11.2). Every statement is a SELECT. Columns come back
-  as kebab-case keywords without the trailing underscore (PROC_INST_ID_ is :proc-inst-id) and
-  timestamps as Instants: Camunda writes wall-clock times in its own time zone (option :zone)."
+   as kebab-case keywords without the trailing underscore (PROC_INST_ID_ is :proc-inst-id) and
+   timestamps as Instants: Camunda writes wall-clock times in its own time zone (option :zone)."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -17,19 +25,25 @@
    :prefix prefix
    :zone (if zone (ZoneId/of zone) ZoneOffset/UTC)})
 
-(defn close [{:keys [^Connection conn]}] (.close conn))
+(defn close
+  [{:keys [^Connection conn]}]
+  (.close conn))
 
-(defn- kebab [k]
+(defn- kebab
+  [k]
   (-> (name k) (str/replace #"_$" "") (str/replace "_" "-") keyword))
 
-(defn- tbl [{:keys [schema prefix]} n]
+(defn- tbl
+  [{:keys [schema prefix]} n]
   (str (when schema (str schema ".")) prefix n))
 
-(defn- bytes-of ^bytes [b]
+(defn- bytes-of
+  ^bytes [b]
   (cond (bytes? b) b
         (instance? Blob b) (.getBytes ^Blob b 1 (int (.length ^Blob b)))))
 
-(defn- convert [{:keys [zone]} v]
+(defn- convert
+  [{:keys [zone]} v]
   (cond (instance? Timestamp v)
         (.toInstant (.atZone (.toLocalDateTime ^Timestamp v) ^ZoneId zone))
         (instance? Blob v) (bytes-of v)
@@ -37,16 +51,20 @@
 
 (defn rows
   "Maps for a statement; {t} in `sql` is replaced by the table prefix and schema: write
-  {ACT_RU_TASK} for the table. Params follow."
+   {ACT_RU_TASK} for the table. Params follow."
   [src sql & params]
   (let [sql (str/replace sql #"\{(\w+)\}" (fn [[_ n]] (tbl src n)))]
     (mapv (fn [r] (into {} (map (fn [[k v]] [(kebab k) (convert src v)])) r))
           (jdbc/execute! (:conn src) (into [sql] params)
                          {:builder-fn rs/as-unqualified-lower-maps}))))
 
-(defn row [src sql & params] (first (apply rows src sql params)))
+(defn row
+  [src sql & params]
+  (first (apply rows src sql params)))
 
-(defn- in-clause [ids] (str "(" (str/join "," (repeat (count ids) "?")) ")"))
+(defn- in-clause
+  [ids]
+  (str "(" (str/join "," (repeat (count ids) "?")) ")"))
 
 (defn rows-in
   "`sql` with one `IN` placeholder `%IN%` filled for the ids, in chunks."
@@ -70,33 +88,41 @@
              WHERE DEPLOYMENT_ID_ = ? AND (GENERATED_ IS NULL OR GENERATED_ = FALSE) ORDER BY NAME_"
         deployment-id))
 
-(defn process-definitions [src]
+(defn process-definitions
+  [src]
   (rows src "SELECT ID_, KEY_, NAME_, VERSION_, DEPLOYMENT_ID_, RESOURCE_NAME_, SUSPENSION_STATE_,
                     TENANT_ID_ FROM {ACT_RE_PROCDEF} ORDER BY DEPLOYMENT_ID_, VERSION_"))
 
-(defn decision-definitions [src]
+(defn decision-definitions
+  [src]
   (rows src "SELECT ID_, KEY_, VERSION_, DEPLOYMENT_ID_, RESOURCE_NAME_, TENANT_ID_
              FROM {ACT_RE_DECISION_DEF} ORDER BY DEPLOYMENT_ID_, VERSION_"))
 
 ;;; Identity
 
-(defn users [src]
+(defn users
+  [src]
   (rows src "SELECT ID_, FIRST_, LAST_, EMAIL_, PWD_, SALT_ FROM {ACT_ID_USER} ORDER BY ID_"))
 
-(defn groups [src]
+(defn groups
+  [src]
   (rows src "SELECT ID_, NAME_, TYPE_ FROM {ACT_ID_GROUP} ORDER BY ID_"))
 
-(defn memberships [src]
+(defn memberships
+  [src]
   (rows src "SELECT USER_ID_, GROUP_ID_ FROM {ACT_ID_MEMBERSHIP} ORDER BY GROUP_ID_, USER_ID_"))
 
-(defn tenants [src]
+(defn tenants
+  [src]
   (rows src "SELECT ID_, NAME_ FROM {ACT_ID_TENANT}"))
 
-(defn authorizations [src]
+(defn authorizations
+  [src]
   (rows src "SELECT ID_, TYPE_, GROUP_ID_, USER_ID_, RESOURCE_TYPE_, RESOURCE_ID_, PERMS_
              FROM {ACT_RU_AUTHORIZATION} ORDER BY ID_"))
 
-(defn filters [src]
+(defn filters
+  [src]
   (rows src "SELECT ID_, RESOURCE_TYPE_, NAME_, OWNER_, QUERY_, PROPERTIES_ FROM {ACT_RU_FILTER}
              ORDER BY ID_"))
 
@@ -118,7 +144,7 @@
 
 (defn tree-rows
   "Every source row of the process instances (a root and its callees), for translation and its
-  fingerprint."
+   fingerprint."
   [src run-ids]
   (let [by-run (fn [sql] (rows-in src sql run-ids))
         task-ids (fn [tasks] (map :id tasks))

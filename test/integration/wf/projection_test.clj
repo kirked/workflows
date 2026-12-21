@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.projection-test
   "Projection and rebuild on H2 and PostgreSQL: events from the engine driver (plus a few
-  hand-made ones for types the engine does not emit yet) are hash-chained, inserted, projected
-  batch by batch, then every derived table is rebuilt and compared row by row."
+   hand-made ones for types the engine does not emit yet) are hash-chained, inserted, projected
+   batch by batch, then every derived table is rebuilt and compared row by row."
   (:require [charred.api :as c]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
@@ -24,12 +32,13 @@
 
 ;;; Scenario building
 
-(defn- decided! [drv t data & [subject]]
+(defn- decided!
+  [drv t data & [subject]]
   (#'d/append! drv [(ev/decided t data subject)]))
 
 (defn- recorder
   "Returns [flush! batches]: flush! records the driver's new events as a batch with the state
-  after them."
+   after them."
   [drv]
   (let [n (atom 0) batches (atom [])]
     [(fn flush! []
@@ -39,7 +48,8 @@
            (swap! batches conj {:run-id (:run-id drv) :events evs :state-after (d/state drv)}))))
      batches]))
 
-(defn- with-root [root evs]
+(defn- with-root
+  [root evs]
   (mapv #(assoc % :root-id root :recorded-at (:at %)) evs))
 
 (defn- waits-scenario
@@ -120,7 +130,8 @@
         :open-hidden (delete!)))
     {:drv drv :batches @batches :outer outer}))
 
-(defn- cancel-scenario [tag whole-delete?]
+(defn- cancel-scenario
+  [tag whole-delete?]
   (let [drv (s/start "parallel" nil {:ids (d/id-generator tag)})
         [flush! batches] (recorder drv)]
     (flush!)
@@ -149,7 +160,9 @@
 
 ;;; Database
 
-(defn- month [^Instant at] (LocalDate/ofInstant at java.time.ZoneOffset/UTC))
+(defn- month
+  [^Instant at]
+  (LocalDate/ofInstant at java.time.ZoneOffset/UTC))
 
 (defn- chain-streams
   "Adds hashes, header root and period to every event of the batches, in timeline order."
@@ -166,7 +179,8 @@
                          (:events b))))
           batches)))
 
-(defn- insert-events! [ds kind batches]
+(defn- insert-events!
+  [ds kind batches]
   (let [n (atom 0)
         data-ph (if (= kind :postgres) "CAST(? AS json)" "?")
         sql (str "INSERT INTO wf.events (period, event_id, stream_kind, stream_id, seq, root_id,"
@@ -180,13 +194,15 @@
                          (:actor e) (:op-id e) (:data-json e) (:data-salt e) (:data-hash e)
                          (:prev-hash e) (:hash e)]))))
 
-(defn- insert-definitions! [ds ids]
+(defn- insert-definitions!
+  [ds ids]
   (doseq [id ids]
     (jdbc/execute! ds ["INSERT INTO wf.definitions (definition_id, kind, model_key, version,
                           deployment_id, file_id) VALUES (?, 'process', ?, 1, ?, ?)"
                        id (str id) (UUID. 0 1) (UUID. 0 2)])))
 
-(defn- norm [k x]
+(defn- norm
+  [k x]
   (cond (and (string? x) (#{:state :meta :payload} k)) (c/read-json x)
         (instance? org.postgresql.util.PGobject x) (let [v (.getValue ^org.postgresql.util.PGobject x)]
                                                      (norm k v))
@@ -194,7 +210,8 @@
         (instance? java.sql.Timestamp x) (.toInstant ^java.sql.Timestamp x)
         :else x))
 
-(defn- dump [ds]
+(defn- dump
+  [ds]
   (into {}
         (map (fn [t]
                [t (->> (jdbc/execute! ds [(str "SELECT * FROM wf." (name t))]
@@ -214,7 +231,9 @@
          ~@body)
        (finally (stop#)))))
 
-(defn- rows [dump t pred] (filterv pred (get dump t)))
+(defn- rows
+  [dump t pred]
+  (filterv pred (get dump t)))
 
 (def ^:private id-keys
   [:run_id :step_id :variable_id :job_id :incident_id :task_id :decision_id :participant_id
@@ -222,7 +241,7 @@
 
 (defn- dump-diff
   "nil when equal, else per table a few rows found on one side only, with the columns that differ
-  from the row with the same identity on the other side."
+   from the row with the same identity on the other side."
   [a b]
   (not-empty
    (into {}
@@ -238,7 +257,8 @@
                                    (into {} (remove (fn [[k v]] (= v (get q k)))) p)))}])))
                tables))))
 
-(defn- suite [kind]
+(defn- suite
+  [kind]
   (with-db [ds kind]
     (let [waits (waits-scenario)
           vars (vars-scenario 3 :complete)

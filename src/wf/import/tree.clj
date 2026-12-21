@@ -1,11 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.tree
   "Translates the open rows of one Camunda process instance into the events that put a wf run in
-  the same position (DESIGN 11.4). Pure: rows in (wf.import.source), events and a report out.
+   the same position (DESIGN 11.4). Pure: rows in (wf.import.source), events and a report out.
 
-  Camunda keeps an execution tree; wf keeps tokens, one per open step. Open activity instances
-  (ACT_HI_ACTINST rows without an end) give the tokens; the jobs and subscriptions of boundary
-  events, event subprocesses and async continuations give the rest. What cannot be translated is
-  returned in :skipped, never dropped silently."
+   Camunda keeps an execution tree; wf keeps tokens, one per open step. Open activity instances
+   (ACT_HI_ACTINST rows without an end) give the tokens; the jobs and subscriptions of boundary
+   events, event subprocesses and async continuations give the rest. What cannot be translated is
+   returned in :skipped, never dropped silently."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [wf.audit.chain :as chain]
@@ -15,9 +23,13 @@
 
 (def ^:private body-suffix "#multiInstanceBody")
 
-(defn- by [k rows] (into {} (map (juxt k identity)) rows))
+(defn- by
+  [k rows]
+  (into {} (map (juxt k identity)) rows))
 
-(defn- skip [what id reason] {:what what :id id :reason reason})
+(defn- skip
+  [what id reason]
+  {:what what :id id :reason reason})
 
 ;;; Variables
 
@@ -25,8 +37,8 @@
 
 (defn- file-value
   "[:ok value file] for a file variable: the value refers to the file, which the caller stores
-  (wf.import.files) under `owner`, the stream that holds the event. Camunda keeps the name in TEXT_
-  and `mime#encoding` in TEXT2_."
+   (wf.import.files) under `owner`, the stream that holds the event. Camunda keeps the name in TEXT_
+   and `mime#encoding` in TEXT2_."
   [{:keys [text text2 bytearray-id]} ^bytes bytes {:keys [owner max-bytes] :or {max-bytes default-max-bytes}}]
   (if (> (alength bytes) (long max-bytes))
     [:skip (str "file of " (alength bytes) " bytes is over the limit of " max-bytes)]
@@ -43,7 +55,7 @@
 
 (defn value
   "[:ok wf-value] or [:skip reason] for a variable row; blobs maps bytearray id to bytes. A file
-  variable gives [:ok value file] with `opts` :owner (stream id) and :max-bytes."
+   variable gives [:ok value file] with `opts` :owner (stream id) and :max-bytes."
   [{:keys [type text text2 long double bytearray-id] :as row} blobs & [opts]]
   (let [bytes (get blobs bytearray-id)]
     (case type
@@ -78,9 +90,12 @@
 
 ;;; Model helpers
 
-(defn- element [model id] (get-in model [:elements id]))
+(defn- element
+  [model id]
+  (get-in model [:elements id]))
 
-(defn- flow-targets [model id]
+(defn- flow-targets
+  [model id]
   (keep #(get-in model [:flows % :to]) (:out (element model id))))
 
 (defn- reachable-from
@@ -103,15 +118,17 @@
         (str (first parts) "/" (last parts))
         repeat))))
 
-(defn- t-max [a b] (if (and a b) (if (.isAfter ^Instant a ^Instant b) a b) (or a b)))
+(defn- t-max
+  [a b]
+  (if (and a b) (if (.isAfter ^Instant a ^Instant b) a b) (or a b)))
 
 ;;; Translation
 
 (defn translate
   "in: :model (expanded wf model) :run-id :definition-id :proc-id (source id) :rows (tree rows of
-  this instance) :parent {:run-id :step-id} :business-key :now :max-binary-bytes.
-  Returns {:events [{:at :event}] :locks [{:job-id :owner :until}] :files [..] :skipped [..]
-  :tokens n}; :files are those of file variables, to store with the run (wf.import.files)."
+   this instance) :parent {:run-id :step-id} :business-key :now :max-binary-bytes.
+   Returns {:events [{:at :event}] :locks [{:job-id :owner :until}] :files [..] :skipped [..]
+   :tokens n}; :files are those of file variables, to store with the run (wf.import.files)."
   [{:keys [model run-id definition-id proc-id rows parent business-key now max-binary-bytes]
     :or {max-binary-bytes default-max-bytes}}]
   (let [{:keys [executions activities variables blobs tasks links jobs external-tasks

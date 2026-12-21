@@ -1,18 +1,26 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.identity
   "Local users, groups, memberships and authorization rules (DESIGN 9.1, 9.2, STORAGE 3.6).
-  Every change is events on identity or access-rule streams, projected in the same transaction.
-  Password hashes and lockout counters are written directly and never logged.
+   Every change is events on identity or access-rule streams, projected in the same transaction.
+   Password hashes and lockout counters are written directly and never logged.
 
-  A user's memberships are events on the user's stream, and deleting a user or group appends one
-  event per affected row, so that each row is rebuilt from a single stream.
+   A user's memberships are events on the user's stream, and deleting a user or group appends one
+   event per affected row, so that each row is rebuilt from a single stream.
 
-  Config (`service`):
-    :ds :kind      DataSource and :h2 or :postgres
-    :clock :ids    default Instant/now and wf.id/uuid7
-    :lockout       {:max-attempts 10 :delay-base 3 :delay-factor 2 :delay-max 60}, seconds (Camunda)
+   Config (`service`):
+     :ds :kind      DataSource and :h2 or :postgres
+     :clock :ids    default Instant/now and wf.id/uuid7
+     :lockout       {:max-attempts 10 :delay-base 3 :delay-factor 2 :delay-max 60}, seconds (Camunda)
 
-  Changing functions take an optional last map {:actor user-id}. Failures are ex-info with :type
-  :identity/bad-request, :identity/exists or :identity/not-found."
+   Changing functions take an optional last map {:actor user-id}. Failures are ex-info with :type
+   :identity/bad-request, :identity/exists or :identity/not-found."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [next.jdbc :as jdbc]
@@ -112,7 +120,8 @@
 (def ^:private default-lockout
   {:max-attempts 10 :delay-base 3 :delay-factor 2 :delay-max 60})
 
-(defn service [{:keys [kind lockout] :as cfg}]
+(defn service
+  [{:keys [kind lockout] :as cfg}]
   (dialect/check-kind! kind)
   (-> (merge {:clock #(Instant/now) :ids id/uuid7} cfg)
       (assoc :lockout (merge default-lockout lockout)
@@ -120,14 +129,20 @@
              ;; serialises password checks per account, so parallel guesses cannot outrun lockout
              :locks (vec (repeatedly 64 #(Object.))))))
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- bad! [msg] (throw (failure :identity/bad-request msg {})))
+(defn- bad!
+  [msg]
+  (throw (failure :identity/bad-request msg {})))
 
-(defn- q [{:keys [kind]} tx op params]
+(defn- q
+  [{:keys [kind]} tx op params]
   (psql/call-stmt (psql/for-tx (or tx kind)) tx op params))
 
-(defn- instant ^Instant [t]
+(defn- instant
+  ^Instant [t]
   (cond (nil? t) nil
         (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
         (instance? java.sql.Timestamp t) (.toInstant ^java.sql.Timestamp t)
@@ -135,7 +150,8 @@
 
 ;;; Writing
 
-(defn- retryable? [^Throwable t]
+(defn- retryable?
+  [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
           (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
@@ -157,7 +173,8 @@
                      (if (and (< n 2) (retryable? t)) {:retry true} (throw t))))]
         (if (:retry r) (recur (inc n)) (:ok r))))))
 
-(defn- stream-id ^UUID [kind identity-id]
+(defn- stream-id
+  ^UUID [kind identity-id]
   (UUID/nameUUIDFromBytes (.getBytes (str "identity|" kind "|" identity-id) "UTF-8")))
 
 (defn- emit!
@@ -173,31 +190,38 @@
     (proj/project! tx {:events [e]})
     e))
 
-(defn- identity-event! [svc tx ctx kind identity-id type data]
+(defn- identity-event!
+  [svc tx ctx kind identity-id type data]
   (emit! svc tx ctx :identity (stream-id kind identity-id) type data))
 
-(defn- row [svc tx kind identity-id]
+(defn- row
+  [svc tx kind identity-id]
   (q svc tx :select-identity {:kind kind :identity-id identity-id}))
 
-(defn- require-row! [svc tx kind identity-id]
+(defn- require-row!
+  [svc tx kind identity-id]
   (or (row svc tx kind identity-id)
       (throw (failure :identity/not-found (str "no such " kind) {:id identity-id}))))
 
-(defn- check-id! [x]
+(defn- check-id!
+  [x]
   (when (or (not (string? x)) (str/blank? x) (= "*" x) (> (count x) 255))
     (bad! "invalid id"))
   x)
 
-(defn- check-password! [p]
+(defn- check-password!
+  [p]
   (when (or (not (string? p)) (str/blank? p)) (bad! "password must not be empty"))
   p)
 
-(defn- store-hash! [svc tx user-id hash]
+(defn- store-hash!
+  [svc tx user-id hash]
   (q svc tx :set-password-hash {:identity-id user-id :password-hash hash}))
 
 ;;; Reading
 
-(defn- user-map [{:keys [lockout clock]} r]
+(defn- user-map
+  [{:keys [lockout clock]} r]
   (when r
     (let [until (instant (:locked_until r))]
       {:user-id (:identity_id r) :first-name (:first_name r) :last-name (:last_name r)
@@ -206,23 +230,29 @@
                              (and until (.isAfter until (clock)))))
        :locked-until until})))
 
-(defn get-user [{:keys [ds] :as svc} user-id]
+(defn get-user
+  [{:keys [ds] :as svc} user-id]
   (user-map svc (row svc ds "user" user-id)))
 
-(defn get-group [{:keys [ds] :as svc} group-id]
+(defn get-group
+  [{:keys [ds] :as svc} group-id]
   (when-let [r (row svc ds "group" group-id)]
     {:group-id (:identity_id r) :name (:name r) :type (:type r) :revision (:revision r)}))
 
-(defn user-exists? [{:keys [ds] :as svc} user-id]
+(defn user-exists?
+  [{:keys [ds] :as svc} user-id]
   (some? (row svc ds "user" user-id)))
 
-(defn user-revision [{:keys [ds] :as svc} user-id]
+(defn user-revision
+  [{:keys [ds] :as svc} user-id]
   (:revision (row svc ds "user" user-id)))
 
-(defn user-groups [{:keys [ds] :as svc} user-id]
+(defn user-groups
+  [{:keys [ds] :as svc} user-id]
   (mapv :group_id (q svc ds :select-user-groups {:user-id user-id})))
 
-(defn- rule-map [r]
+(defn- rule-map
+  [r]
   {:id (:access_rule_id r)
    :type (keyword (:effect r))
    :user-id (:user_id r)
@@ -231,7 +261,8 @@
    :resource-id (:resource_id r)
    :permissions (into #{} (map keyword) (.getArray ^java.sql.Array (:permissions r)))})
 
-(defn get-rule [{:keys [ds] :as svc} rule-id]
+(defn get-rule
+  [{:keys [ds] :as svc} rule-id]
   (some-> (q svc ds :select-rule {:access-rule-id rule-id}) rule-map))
 
 (defn rules
@@ -243,7 +274,8 @@
 
 ;;; Passwords
 
-(defn- record-failure! [{:keys [ds clock] :as svc} {:keys [identity_id failed_logins]}]
+(defn- record-failure!
+  [{:keys [ds clock] :as svc} {:keys [identity_id failed_logins]}]
   (let [{:keys [delay-base delay-factor delay-max]} (:lockout svc)
         delay (long (min delay-max (* delay-base (Math/pow delay-factor failed_logins))))]
     (q svc ds :record-failed-login {:identity-id identity_id
@@ -269,10 +301,12 @@
 
 ;;; Users
 
-(defn- profile [m]
+(defn- profile
+  [m]
   {:first-name (:first-name m) :last-name (:last-name m) :email (:email m)})
 
-(defn- create-user-tx! [svc tx ctx {:keys [user-id] pw :password h :password-hash :as user}]
+(defn- create-user-tx!
+  [svc tx ctx {:keys [user-id] pw :password h :password-hash :as user}]
   (when (row svc tx "user" user-id)
     (throw (failure :identity/exists "user already exists" {:id user-id})))
   (identity-event! svc tx ctx "user" user-id :identity/user-created
@@ -300,7 +334,8 @@
                                 (assoc (profile (merge old changes)) :user-id user-id)))))
    (get-user svc user-id)))
 
-(defn- set-password-tx! [svc tx ctx user-id pw]
+(defn- set-password-tx!
+  [svc tx ctx user-id pw]
   (require-row! svc tx "user" user-id)
   (identity-event! svc tx ctx "user" user-id :identity/password-changed {:user-id user-id})
   (store-hash! svc tx user-id (password/encode pw)))
@@ -312,7 +347,8 @@
    (run-tx svc opts #(set-password-tx! svc %1 %2 user-id pw))
    nil))
 
-(defn- unlock-tx! [svc tx ctx user-id]
+(defn- unlock-tx!
+  [svc tx ctx user-id]
   (require-row! svc tx "user" user-id)
   (identity-event! svc tx ctx "user" user-id :identity/user-unlocked {:user-id user-id})
   (q svc tx :reset-failed-logins {:identity-id user-id}))
@@ -325,14 +361,17 @@
 
 ;;; Memberships
 
-(defn- member? [svc tx user-id group-id]
+(defn- member?
+  [svc tx user-id group-id]
   (some? (q svc tx :select-membership {:user-id user-id :group-id group-id})))
 
-(defn- add-membership-tx! [svc tx ctx user-id group-id]
+(defn- add-membership-tx!
+  [svc tx ctx user-id group-id]
   (identity-event! svc tx ctx "user" user-id :identity/membership-added
                    {:user-id user-id :group-id group-id}))
 
-(defn- remove-membership-tx! [svc tx ctx user-id group-id]
+(defn- remove-membership-tx!
+  [svc tx ctx user-id group-id]
   (identity-event! svc tx ctx "user" user-id :identity/membership-removed
                    {:user-id user-id :group-id group-id}))
 
@@ -380,16 +419,19 @@
      :resource-type (resource-names resource-type) :resource-id resource-id
      :permissions (vec (sort (map name perms)))}))
 
-(defn- same-rule [svc tx data]
+(defn- same-rule
+  [svc tx data]
   (some-> (q svc tx :select-same-rule data) :access_rule_id))
 
-(defn- check-unique! [svc tx data rule-id]
+(defn- check-unique!
+  [svc tx data rule-id]
   (let [other (same-rule svc tx (update data :effect name))]
     (when (and other (not= other rule-id))
       (throw (failure :identity/exists "a rule for this subject and resource exists"
                       {:id other})))))
 
-(defn- create-rule-tx! [{:keys [ids] :as svc} tx ctx data]
+(defn- create-rule-tx!
+  [{:keys [ids] :as svc} tx ctx data]
   (let [rule-id (ids)]
     (check-unique! svc tx data rule-id)
     (emit! svc tx ctx :access-rule rule-id :access-rule/created data)
@@ -402,7 +444,8 @@
    (let [data (check-rule! rule)]
      (run-tx svc opts #(create-rule-tx! svc %1 %2 data)))))
 
-(defn- require-rule! [svc tx rule-id]
+(defn- require-rule!
+  [svc tx rule-id]
   (or (q svc tx :select-rule {:access-rule-id rule-id})
       (throw (failure :identity/not-found "no such rule" {:id rule-id}))))
 
@@ -418,7 +461,8 @@
                (emit! svc tx ctx :access-rule rule-id :access-rule/updated data)))
      nil)))
 
-(defn- delete-rule-tx! [svc tx ctx rule-id]
+(defn- delete-rule-tx!
+  [svc tx ctx rule-id]
   (emit! svc tx ctx :access-rule rule-id :access-rule/deleted {}))
 
 (defn delete-rule!
@@ -432,7 +476,8 @@
 
 ;;; Automatic rules
 
-(defn- valid-id? [x]
+(defn- valid-id?
+  [x]
   (and (string? x) (not (str/blank? x)) (not= "*" x) (<= (count x) 255)))
 
 (defn- grant-tx!
@@ -465,7 +510,7 @@
 
 (defn task-grants!
   "Camunda's rules for who a task is assigned or offered to, from stored events and inside their
-  transaction `tx`."
+   transaction `tx`."
   [svc tx events ctx]
   (doseq [{:keys [type data]} events
           :when (#{:task/created :task/assigned :task/updated :task/identity-added} type)
@@ -504,7 +549,8 @@
 
 ;;; Filters
 
-(defn- filter-map [r]
+(defn- filter-map
+  [r]
   (when r
     {:id (id/uuid->text (:filter_id r)) :resource-type (:resource_type r) :name (:name r)
      :owner (:owner r)
@@ -513,23 +559,25 @@
 
 (defn get-filter
   "The filter as {:id :resource-type :name :owner :query :properties}, or nil. `filter-id` is
-  a uuid."
+   a uuid."
   [{:keys [ds] :as svc} filter-id]
   (some-> (q svc ds :select-filter {:filter-id filter-id}) filter-map))
 
-(defn- filter-data [{:keys [resource-type name owner query properties]}]
+(defn- filter-data
+  [{:keys [resource-type name owner query properties]}]
   {:resource-type resource-type :name name :owner owner
    :query (json/write-json-str query)
    :properties (some-> properties json/write-json-str)})
 
-(defn- owner-grant! [svc tx ctx filter-id owner]
+(defn- owner-grant!
+  [svc tx ctx filter-id owner]
   (when owner
     (grant-tx! svc tx ctx {:user-id owner :resource-type (resource-types :filter)
                            :resource-id (id/uuid->text filter-id) :permissions #{:all}})))
 
 (defn create-filter!
   "Stores a filter of {:resource-type :name :owner :query :properties} (query and properties
-  are JSON values) and gives its owner all permissions on it. Returns the filter."
+   are JSON values) and gives its owner all permissions on it. Returns the filter."
   ([svc f] (create-filter! svc f nil))
   ([{:keys [ids] :as svc} {:keys [owner] :as f} opts]
    (let [filter-id (ids)]
@@ -567,7 +615,8 @@
 
 ;;; Groups
 
-(defn- create-group-tx! [svc tx ctx {:keys [group-id type] n :name}]
+(defn- create-group-tx!
+  [svc tx ctx {:keys [group-id type] n :name}]
   (when (row svc tx "group" group-id)
     (throw (failure :identity/exists "group already exists" {:id group-id})))
   (identity-event! svc tx ctx "group" group-id :identity/group-created
@@ -607,14 +656,15 @@
 
 ;;; Starting groups and the administrator
 
-(defn- group-rules [group-id by-type]
+(defn- group-rules
+  [group-id by-type]
   (for [[t perms] (sort-by (comp resource-types key) by-type)]
     (check-rule! {:type :grant :group-id group-id :resource-type (resource-types t)
                   :resource-id "*" :permissions perms})))
 
 (defn seed!
   "Creates the starting groups and rules on a new installation, meaning one with no identity or
-  access-rule events yet; otherwise does nothing. Returns true when it seeded."
+   access-rule events yet; otherwise does nothing. Returns true when it seeded."
   [svc]
   (run-tx svc nil
           (fn [tx ctx]
@@ -626,7 +676,8 @@
                       (create-rule-tx! svc tx ctx data)))
                   true)))))
 
-(defn- restore-admin-tx! [svc tx ctx]
+(defn- restore-admin-tx!
+  [svc tx ctx]
   (when-not (row svc tx "group" admin-group)
     (create-group-tx! svc tx ctx {:group-id admin-group :name "Administrators"}))
   (doseq [data (group-rules admin-group admin-rules)]
@@ -637,7 +688,7 @@
 
 (defn create-admin!
   "Creates the administrator, or resets and unlocks an existing user of that id; adds it to
-  wf-admin and restores that group's rules. Returns :created or :updated."
+   wf-admin and restores that group's rules. Returns :created or :updated."
   ([svc user-id pw] (create-admin! svc user-id pw nil))
   ([svc user-id pw opts]
    (check-id! user-id)

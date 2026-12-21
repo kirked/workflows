@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.job
   "Operations on jobs, job definitions and incidents. `svc` is {:command command-service};
-  opts: :actor. Changes are events, on the run's stream, or on the definition's for start timers
-  and job definitions.
-  Failures are ex-info with :type :job/not-found, :job-definition/not-found,
-  :job-definition/reset-with-jobs, :incident/not-found, :incident/not-resolvable (:incident-type)
-  :job/not-deletable, :job/not-timer and those of wf.jobs/execute-now!."
+   opts: :actor. Changes are events, on the run's stream, or on the definition's for start timers
+   and job definitions.
+   Failures are ex-info with :type :job/not-found, :job-definition/not-found,
+   :job-definition/reset-with-jobs, :incident/not-found, :incident/not-resolvable (:incident-type)
+   :job/not-deletable, :job/not-timer and those of wf.jobs/execute-now!."
   (:require [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
             [wf.batch :as batch]
@@ -121,7 +129,7 @@
 
 (defn delete-job!
   "Removes a job of a run or start timer; the token that waited for it stays. Batch jobs are
-  not deletable (:job/not-deletable)."
+   not deletable (:job/not-deletable)."
   [{:keys [command] :as svc} job-id {:keys [actor]}]
   (let [j (checked svc :job/delete job-id)]
     (when (:batch-id j) (throw (ex-info "batch jobs are deleted with their batch" {:type :job/not-deletable})))
@@ -136,7 +144,7 @@
 
 (defn recalculate-due-date!
   "A new due date of a timer job, from its creation or, unless `creation-based?`, from now.
-  Failure: :job/not-timer (:kind), also for a start timer, which has no run."
+   Failure: :job/not-timer (:kind), also for a start timer, which has no run."
   [{:keys [command] :as svc} job-id {:keys [actor creation-based?]}]
   (let [j (checked svc :job/execute job-id)]
     (when-not (= "timer" (:kind j))
@@ -173,7 +181,7 @@
 
 (defn set-jobs-suspended!
   "Of one instance, job definition or set of process definitions; :run-id,
-  :job-definition-id or :definition-ids."
+   :job-definition-id or :definition-ids."
   [svc {:keys [run-id job-definition-id definition-ids]} suspended? opts]
   (doseq [id (cond
                run-id (ids-of svc :jobs-of-run {:run-id run-id})

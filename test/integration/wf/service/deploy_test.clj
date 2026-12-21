@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.deploy-test
   "Deployment service on H2 and, with Docker, PostgreSQL 16 under the restricted service role."
   (:require [clojure.java.io :as io]
@@ -16,7 +24,8 @@
   (:import (com.zaxxer.hikari HikariConfig HikariDataSource)
            (java.time Instant)))
 
-(defn- model-bytes ^bytes [path]
+(defn- model-bytes
+  ^bytes [path]
   (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models" path))))
 
 (defn- bpmn
@@ -47,7 +56,8 @@
       (HikariDataSource. c))
     (datasource/open (assoc cfg :db/pool {:max-size 8}))))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -59,35 +69,43 @@
                 :svc (deploy/service {:ds ds :kind kind :command command})}))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-env kind f))))
 
-(defn- q [c sql & ps]
+(defn- q
+  [c sql & ps]
   (jdbc/execute! c (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- norm [x]
+(defn- norm
+  [x]
   (cond (instance? java.sql.Timestamp x) (str (.toInstant ^java.sql.Timestamp x))
         (instance? java.time.OffsetDateTime x) (str (.toInstant ^java.time.OffsetDateTime x))
         (bytes? x) (vec x)
         :else x))
 
-(defn- dump [c table]
+(defn- dump
+  [c table]
   (->> (q c (str "SELECT * FROM wf." table))
        (mapv #(into (sorted-map) (map (fn [[k v]] [k (norm v)])) %))
        (sort-by pr-str)
        vec))
 
-(defn- stream [{:keys [kind admin]} id]
+(defn- stream
+  [{:keys [kind admin]} id]
   (events/stream-events (events/store kind) admin deploy/base-period id))
 
-(defn- verify! [env id]
+(defn- verify!
+  [env id]
   (let [es (stream env id)]
     (is (seq es))
     (is (:ok (chain/verify-stream es)) (pr-str (chain/verify-stream es)))
     es))
 
-(defn- ids [r] (mapv :definition-id (:definitions r)))
+(defn- ids
+  [r]
+  (mapv :definition-id (:definitions r)))
 
 (deftest deploy-and-versions
   (run-kinds
@@ -201,10 +219,12 @@
        (is (every? :suspended (:definitions later)))
        (is (not-any? :suspended (:definitions past)))))))
 
-(defn- stream-period [{:keys [admin]} run-id]
+(defn- stream-period
+  [{:keys [admin]} run-id]
   (q admin "SELECT period FROM wf.events WHERE stream_id = ? AND seq = 1" run-id))
 
-(defn- start-run [{:keys [command]} definition-id]
+(defn- start-run
+  [{:keys [command]} definition-id]
   (cmd/execute! command nil {:type :run/start :definition-id definition-id}))
 
 (deftest delete-deployment

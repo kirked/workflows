@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.identity
   "Import of users, groups, memberships, authorizations and filters (DESIGN 11.3 step 3).
-  Camunda's admin group camunda-admin becomes wf-admin and merges with it. Password hashes are
-  kept as they are; they are replaced on the first successful sign-in. Unknown permissions and
-  authorizations that cannot be expressed are reported, never dropped silently."
+   Camunda's admin group camunda-admin becomes wf-admin and merges with it. Password hashes are
+   kept as they are; they are replaced on the first successful sign-in. Unknown permissions and
+   authorizations that cannot be expressed are reported, never dropped silently."
   (:require [charred.api :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -28,7 +36,9 @@
   [g]
   (if (= "camunda-admin" g) "wf-admin" g))
 
-(defn- perm-key [n] (keyword (str/lower-case (str/replace n "_" "-"))))
+(defn- perm-key
+  [n]
+  (keyword (str/lower-case (str/replace n "_" "-"))))
 
 (defn permissions
   "[#{perm-keyword} [unknown]] for a permission mask of a resource type."
@@ -45,7 +55,8 @@
        (cond-> (vec (remove (comp svc/permissions perm-key) names))
          (pos? (bit-and mask (bit-not covered))) (conj (str "mask " mask)))])))
 
-(defn- rule [a]
+(defn- rule
+  [a]
   (let [type (case (:type a) 0 :global 1 :grant 2 :revoke)
         rtype (resource-names (:resource-type a))
         [perms unknown] (permissions (:resource-type a) (:perms a))
@@ -59,14 +70,15 @@
      :source (:id a)
      :usable (and rtype (seq perms))}))
 
-(defn- ignore-exists [f]
+(defn- ignore-exists
+  [f]
   (try (f) (catch clojure.lang.ExceptionInfo e
              (when-not (= :identity/exists (:type (ex-data e))) (throw e)))))
 
 (defn import!
   "Imports identity data from the source. Returns {:users n :groups n :memberships n :rules n
-  :filters n :skipped [..]}; each item is recorded in wf.import_items (kinds :user :group
-  :authorization :filter), so a second run adds only what is new."
+   :filters n :skipped [..]}; each item is recorded in wf.import_items (kinds :user :group
+   :authorization :filter), so a second run adds only what is new."
   [{:keys [ds] :as isvc} src]
   (let [skipped (volatile! [])
         note! (fn [what id reason] (vswap! skipped conj {:what what :id id :reason reason}))

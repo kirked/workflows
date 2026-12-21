@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.call-activity-test
   "Call activity scenarios against Camunda 7.24 and an in-process target on H2, reduced to
-  snapshots without ids. Camunda's job executor must be off."
+   snapshots without ids. Camunda's job executor must be off."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -13,7 +21,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:ca" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -37,14 +46,16 @@
                 (cond-> {:method method :path path} body (assoc :body body))
                 {})))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (send! method path body)]
     (when-not (< (:status r) 300) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
 
 (def ^:dynamic *java-lists?* false)
 
-(defn- typed [x]
+(defn- typed
+  [x]
   (cond
     (string? x) {:value x :type "String"}
     (boolean? x) {:value x :type "Boolean"}
@@ -56,9 +67,12 @@
            :valueInfo {:serializationDataFormat "application/json"
                        :objectTypeName "java.util.ArrayList"}}))
 
-(defn- vars [m] (into {} (map (fn [[k v]] [(name k) (typed v)])) m))
+(defn- vars
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (typed v)])) m))
 
-(defn- deploy! [models]
+(defn- deploy!
+  [models]
   (let [r (h/send-step (str *url* "/engine-rest")
                        {:method :post :path "/deployment/create"
                         :multipart {:fields {:deployment-name (first models)}
@@ -79,12 +93,14 @@
             (mapcat #(instances (get % "id"))
                     (ok! :get (str "/process-instance?superProcessInstance=" pi)))))))
 
-(defn- tree [n]
+(defn- tree
+  [n]
   [(if (= "processDefinition" (get n "activityType")) "process" (get n "activityId"))
    (get n "activityType")
    (vec (sort-by pr-str (map tree (get n "childActivityInstances"))))])
 
-(defn- variable [pi v]
+(defn- variable
+  [pi v]
   [(let [a (get v "activityInstanceId")]
      (cond-> (if (= a pi) "process" (str/replace (str a) #":.*" ""))
        (#{"loopCounter" "item"} (get v "name")) (str/replace "#multiInstanceBody" "")))
@@ -93,11 +109,13 @@
    (let [x (get v "value")]
      (if (#{"Json" "Object"} (get v "type")) (json/read-json x) x))])
 
-(defn- job-definition [j]
+(defn- job-definition
+  [j]
   (let [d (ok! :get (str "/job-definition/" (get j "jobDefinitionId")))]
     [(get d "activityId") (get d "jobConfiguration")]))
 
-(defn- snapshot-one [omit {:keys [id definitionKey businessKey suspended]}]
+(defn- snapshot-one
+  [omit {:keys [id definitionKey businessKey suspended]}]
   {:key definitionKey
    :business-key businessKey
    :suspended suspended
@@ -114,7 +132,8 @@
    :jobs (vec (sort-by pr-str (for [j (ok! :get (str "/job?processInstanceId=" id))]
                                 [(job-definition j) (get j "retries")])))})
 
-(defn- snapshot [{:keys [pi omit]}]
+(defn- snapshot
+  [{:keys [pi omit]}]
   (vec (sort-by pr-str (map #(snapshot-one omit %) (instances pi)))))
 
 ;;; actions
@@ -129,12 +148,14 @@
              [businessKey (get t "id")])]
     (second (nth (vec (sort-by pr-str ts)) i))))
 
-(defn- external! [run process activity i op body]
+(defn- external!
+  [run process activity i op body]
   (let [id (external-task run process activity i)]
     (ok! :post (str "/external-task/" id "/lock") {:workerId "w" :lockDuration 100000})
     (:status (send! :post (str "/external-task/" id "/" op) (assoc body :workerId "w")))))
 
-(defn- called [{:keys [pi]} process i]
+(defn- called
+  [{:keys [pi]} process i]
   (:id (nth (sort-by (comp str :businessKey) (filter #(= process (:definitionKey %)) (instances pi))) i)))
 
 (defn- act!
@@ -203,7 +224,8 @@
 
 (def ^:private async #{:async :retries})
 
-(defn- trace [url id [models process variables actions]]
+(defn- trace
+  [url id [models process variables actions]]
   (binding [*url* url]
     (let [dep (deploy! models)]
       (try
@@ -241,7 +263,8 @@
                       t))])))
         (finally (run! #(send! :delete (str "/deployment/" % "?cascade=true")) (reverse deps)))))))
 
-(defn- each-side [f]
+(defn- each-side
+  [f]
   (let [camunda (h/start-camunda (assoc (h/config)
                                         :env {"CAMUNDA_BPM_JOBEXECUTION_ENABLED" "false"}))
         target (start-target)]
@@ -281,7 +304,8 @@
          (is (= (binding [*java-lists?* true] (trace camunda id scenario))
                 (trace target id scenario))))))))
 
-(defn- timer-start-retries [url]
+(defn- timer-start-retries
+  [url]
   (binding [*url* url]
     (let [dep (deploy! ["ca-retries-timer"])]
       (try (mapv #(get % "retries") (ok! :get "/job?processDefinitionKey=caRetriesTimer"))

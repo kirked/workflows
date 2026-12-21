@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.jetty
   "Default adapter. The only namespace that touches Jetty or servlet classes."
   (:require [ring.adapter.jetty :as jetty])
@@ -13,14 +21,15 @@
 ;; The pool's limit also counts the connector's acceptor and selector tasks.
 (def ^:private connector-tasks 3)
 
-(defn- pool [limit]
+(defn- pool
+  [limit]
   (doto (VirtualThreadPool.)
     (.setName "wf-http")
     (.setMaxConcurrentTasks (int (+ limit connector-tasks)))))
 
 (defn- drain-body
   "Non-blocking read of what is left of the body. True once at EOF; nil if the
-  client is still sending; :error if the stream failed."
+   client is still sending; :error if the stream failed."
   [^Request req]
   (loop []
     (let [^Content$Chunk c (.read req)]
@@ -31,7 +40,8 @@
                 (.release c)
                 (if last? true (recur)))))))
 
-(defn- client-gone? [^Request req]
+(defn- client-gone?
+  [^Request req]
   (let [eof (drain-body req)]
     (cond
       (= eof :error) true
@@ -45,7 +55,8 @@
             (and (instance? SocketChannelEndPoint ep)
                  (neg? (.read (.getChannel ^SocketChannelEndPoint ep) (ByteBuffer/allocate 1)))))))))
 
-(defn- install-client-gone! [^Server server]
+(defn- install-client-gone!
+  [^Server server]
   (let [^Handler inner (.getHandler server)
         ^Handler none  nil
         ^Handler outer (proxy [Handler$Wrapper] [inner]
@@ -57,12 +68,14 @@
     (.setHandler server none)
     (.setHandler server outer)))
 
-(defn- configure [accept-queue ^Server server]
+(defn- configure
+  [accept-queue ^Server server]
   (doseq [^ServerConnector c (.getConnectors server)]
     (.setAcceptQueueSize c (int accept-queue)))
   (install-client-gone! server))
 
-(defn- wrap-client-gone [handler]
+(defn- wrap-client-gone
+  [handler]
   (fn [req]
     (handler (cond-> req *client-gone* (assoc :wf.http/client-gone? *client-gone*)))))
 

@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.command-test
   "Command service on H2 and, with Docker, PostgreSQL 16 under the restricted service role."
   (:require [clojure.java.io :as io]
@@ -17,15 +25,18 @@
            (java.time OffsetDateTime ZoneOffset)
            (java.util.concurrent CountDownLatch)))
 
-(defn- load-model [n]
+(defn- load-model
+  [n]
   (first (parse/parse (java.nio.file.Files/readAllBytes
                        (.toPath (io/file "test/models/engine" (str n ".bpmn")))))))
 
-(defn- q [c sql & ps]
+(defn- q
+  [c sql & ps]
   (jdbc/execute! c (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
 ;;; Minimal stand-in for wf.projection: just the runs row the service locks on.
-(defn- project! [tx {:keys [run-id root-id period events state-after]}]
+(defn- project!
+  [tx {:keys [run-id root-id period events state-after]}]
   (let [e1 (first events)
         end (some #(when (= :run/ended (:type %)) %) events)
         last-seq (:seq (peek events))]
@@ -54,7 +65,7 @@
 
 (defn- with-env
   "Calls (f env) on a fresh migrated database; env has :ds (service role), :admin, :svc-fn and the
-  id of a registered definition."
+   id of a registered definition."
   [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)
         cfg (cond-> cfg (= :h2 kind) (update :db/url str ";LOCK_TIMEOUT=60000"))]
@@ -76,25 +87,30 @@
                                            opts)))}))))
       (finally (stop)))))
 
-(defn- read-stream [{:keys [kind admin]} run-id]
+(defn- read-stream
+  [{:keys [kind admin]} run-id]
   (let [st (events/store kind)
         period (:period (events/find-run st admin run-id))]
     (events/stream-events st admin period run-id)))
 
-(defn- assert-stream! [env run-id]
+(defn- assert-stream!
+  [env run-id]
   (let [es (read-stream env run-id)]
     (is (= (range 1 (inc (count es))) (map :seq es)) "gapless from 1")
     (is (:ok (chain/verify-stream es)) (pr-str (chain/verify-stream es)))
     (is (every? #(and (:root-id %) (:recorded-at %)) es))
     es))
 
-(defn- start! [svc env]
+(defn- start!
+  [svc env]
   (cmd/execute! svc nil {:type :run/start :definition-id (:definition-id env)}))
 
-(defn- waiting [r pstep]
+(defn- waiting
+  [r pstep]
   (vec (sort (keep (fn [[id t]] (when (= pstep (:process-step t)) id)) (:tokens (:state r))))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-env kind f))))
 
@@ -162,7 +178,9 @@
            (is (= (map :seq (butlast vs)) (keep #(get-in % [:data :replaces]) (rest vs))))
            (is (= (range each) (map #(get-in % [:data :value :value]) vs)))))))))
 
-(defn- sql-failure [] (SQLException. "could not serialize access" "40001"))
+(defn- sql-failure
+  []
+  (SQLException. "could not serialize access" "40001"))
 
 (deftest retry-on-serialization-failure
   (run-kinds

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.multi-instance-test
   "Multi-instance scenarios against Camunda 7.24 and an in-process target on H2. Both sides are
-  reduced to snapshots without ids, as sibling order is undefined. Camunda's job executor must be
-  off (the container is started that way; do the same for a CAMUNDA_URL engine)."
+   reduced to snapshots without ids, as sibling order is undefined. Camunda's job executor must be
+   off (the container is started that way; do the same for a CAMUNDA_URL engine)."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -14,7 +22,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:mi" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -39,7 +48,8 @@
                         {})]
      (assoc r :ok? (< (:status r) 300)))))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (call method path body)]
     (when-not (:ok? r) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
@@ -47,13 +57,15 @@
 ;; a collection named by variable must be a java List in Camunda and a Json array here
 (def ^:dynamic *java-lists?* false)
 
-(defn- collection [xs]
+(defn- collection
+  [xs]
   (if *java-lists?*
     {:value (json/write-json-str xs) :type "Object"
      :valueInfo {:serializationDataFormat "application/json" :objectTypeName "java.util.ArrayList"}}
     {:value (json/write-json-str xs) :type "Json"}))
 
-(defn- typed [x]
+(defn- typed
+  [x]
   (cond
     (and (map? x) (:type x)) x
     (string? x) {:value x :type "String"}
@@ -61,9 +73,12 @@
     (integer? x) {:value x :type "Integer"}
     :else (collection x)))
 
-(defn- vars [m] (into {} (map (fn [[k v]] [(name k) (typed v)])) m))
+(defn- vars
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (typed v)])) m))
 
-(defn- start! [model variables]
+(defn- start!
+  [model variables]
   (let [r (h/send-step (str *url* "/engine-rest")
                        {:method :post :path "/deployment/create"
                         :multipart {:fields {:deployment-name model}
@@ -78,21 +93,25 @@
                 "id")]
     {:dep dep :pd (get pd "id") :pi pi}))
 
-(defn- undeploy! [{:keys [dep]}]
+(defn- undeploy!
+  [{:keys [dep]}]
   (call :delete (str "/deployment/" dep "?cascade=true")))
 
 ;;; snapshot
 
-(defn- tree [n]
+(defn- tree
+  [n]
   [(if (= "processDefinition" (get n "activityType")) "process" (get n "activityId"))
    (get n "activityType")
    (if (= "processDefinition" (get n "activityType")) "" (get n "activityName"))
    (vec (sort-by pr-str (map tree (get n "childActivityInstances"))))])
 
-(defn- owner [activity-instance-id pi]
+(defn- owner
+  [activity-instance-id pi]
   (if (= activity-instance-id pi) "process" (str/replace (str activity-instance-id) #":.*" "")))
 
-(defn- variable [pi v]
+(defn- variable
+  [pi v]
   ;; Camunda keeps completed instances' variables until the body ends (no owner)
   ;; Camunda reports a parallel instance's loopCounter and element on the body activity instance
   [(cond-> (owner (get v "activityInstanceId") pi)
@@ -101,15 +120,18 @@
    (let [x (get v "value")]
      (if (#{"Json" "Object"} (get v "type")) (json/read-json x) x))])
 
-(defn- job-definitions [{:keys [pd]}]
+(defn- job-definitions
+  [{:keys [pd]}]
   (into {} (map (fn [d] [(get d "id") [(get d "activityId") (get d "jobType") (get d "jobConfiguration")]]))
         (ok! :get (str "/job-definition?processDefinitionId=" pd))))
 
-(defn- jobs [{:keys [pi]}] (ok! :get (str "/job?processInstanceId=" pi)))
+(defn- jobs
+  [{:keys [pi]}]
+  (ok! :get (str "/job?processInstanceId=" pi)))
 
 (defn- snapshot
   "omit: :async drops the tree and variable owners; Camunda also lists the finished instances of
-  a multi-instance body as transition instances, which the activity instance tree leaves out."
+   a multi-instance body as transition instances, which the activity instance tree leaves out."
   [{:keys [pi omit] :as run}]
   (let [at (call :get (str "/process-instance/" pi "/activity-instances"))]
     (if-not (:ok? at)
@@ -143,13 +165,15 @@
       {:id (get t "id") :activity (get t "activityId")
        :vars (update-vals (get t "variables") #(get % "value"))})))
 
-(defn- pick [run activity i]
+(defn- pick
+  [run activity i]
   (or (first (filter #(and (= activity (:activity %))
                            (or (nil? i) (= i (get (:vars %) "loopCounter"))))
                      (external-tasks run)))
       (throw (ex-info "no external task" {:activity activity :i i}))))
 
-(defn- external! [run activity i op body]
+(defn- external!
+  [run activity i op body]
   (let [{:keys [id]} (pick run activity i)]
     (ok! :post (str "/external-task/" id "/lock") {:workerId "w" :lockDuration 100000})
     (:status (call :post (str "/external-task/" id "/" op) (assoc body :workerId "w")))))
@@ -215,7 +239,8 @@
      [:job "mi#multiInstanceBody" "async-after"]]
     :async]})
 
-(defn- run-side [url [model variables actions omit]]
+(defn- run-side
+  [url [model variables actions omit]]
   (binding [*url* url]
     (let [run (assoc (start! model variables) :omit omit)]
       (try

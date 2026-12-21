@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.authz-test
   "Phase 4 exit: every route has an authorization entry, and each starting role may do exactly
-  what D9.2 lists, however the caller authenticates."
+   what D9.2 lists, however the caller authenticates."
   (:require [charred.api :as json]
             [clojure.set :as set]
             [clojure.string :as str]
@@ -39,12 +47,14 @@
 
 ;;; Environment
 
-(defn- accounts [idn]
+(defn- accounts
+  [idn]
   (into {} (for [[k f] {:verify-password identity/verify-password :user-groups identity/user-groups
                         :user-exists? identity/user-exists? :user-revision identity/user-revision}]
              [k (partial f idn)])))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)
         key-pair (auth-support/key-pair "k1")
         {:keys [url] stop-issuer :stop} (auth-support/issuer key-pair)]
@@ -91,7 +101,8 @@
                                                 "groups" [(roles role)]}))}]
     :upstream [upstream {"x-proof" "s3cret" "x-user" (str "up-" role) "x-groups" (roles role)}]))
 
-(defn- send! [handler headers {:keys [method uri query body content-type]}]
+(defn- send!
+  [handler headers {:keys [method uri query body content-type]}]
   (let [text (cond (string? body) body body (json/write-json-str body))
         resp (handler {:request-method method :uri uri :query-string query :scheme :http
                        :server-name "localhost" :server-port 80 :remote-addr "10.0.0.1"
@@ -105,17 +116,25 @@
 
 ;;; Fixtures, made by a local administrator who is none of the callers
 
-(defn- admin! [env request]
+(defn- admin!
+  [env request]
   (let [[h headers] (credentials env :basic \R)
         {:keys [status body] :as resp} (send! h headers request)]
     (assert (< status 300) (pr-str request resp))
     body))
 
-(defn- GET [env uri & [query]] (admin! env {:method :get :uri uri :query query}))
-(defn- POST [env uri body] (admin! env {:method :post :uri uri :body body}))
-(defn- fresh [{:keys [counter]} prefix] (str prefix (swap! counter inc)))
+(defn- GET
+  [env uri & [query]]
+  (admin! env {:method :get :uri uri :query query}))
+(defn- POST
+  [env uri body]
+  (admin! env {:method :post :uri uri :body body}))
+(defn- fresh
+  [{:keys [counter]} prefix]
+  (str prefix (swap! counter inc)))
 
-(defn- multipart [uri files]
+(defn- multipart
+  [uri files]
   (let [b "xxBOUNDARYxx"]
     {:method :post :uri uri :content-type (str "multipart/form-data; boundary=" b)
      :body (str (str/join (for [[n content] files]
@@ -124,7 +143,8 @@
                                  content "\r\n")))
                 "--" b "--\r\n")}))
 
-(defn- deploy! [env files]
+(defn- deploy!
+  [env files]
   (admin! env (multipart "/engine-rest/deployment/create" files)))
 
 (defn- definition!
@@ -134,36 +154,45 @@
         d (deploy! env [[(str k ".bpmn") (str/replace (models "inst") "diffInst" k)]])]
     {:deployment (get d "id") :definition (key (first (get d "deployedProcessDefinitions"))) :key k}))
 
-(defn- instance! [env & [k]]
+(defn- instance!
+  [env & [k]]
   (get (POST env (str "/engine-rest/process-definition/key/" (or k "diffInst") "/start")
          {:variables {:v {:value 1} :b {:value "aGk=" :type "Bytes"}}})
        "id"))
 
-(defn- waiting! [env message]
+(defn- waiting!
+  [env message]
   (get-in (POST env "/engine-rest/message" {:messageName message :resultEnabled true})
           [0 "processInstance" "id"]))
 
-(defn- user! [env]
+(defn- user!
+  [env]
   (let [u (fresh env "u")]
     (POST env "/engine-rest/user/create" {:profile {:id u} :credentials {:password "pw"}})
     u))
 
-(defn- group! [env]
+(defn- group!
+  [env]
   (let [g (fresh env "g")]
     (POST env "/engine-rest/group/create" {:id g :name g})
     g))
 
-(defn- member! [env]
+(defn- member!
+  [env]
   (let [u (user! env) g (group! env)]
     (admin! env {:method :put :uri (str "/engine-rest/group/" g "/members/" u)})
     [u g]))
 
-(defn- rule-body [env]
+(defn- rule-body
+  [env]
   {:type 1 :userId (fresh env "n") :resourceType 1 :resourceId "z" :permissions ["READ"]})
 
-(defn- rule! [env] (get (POST env "/engine-rest/authorization/create" (rule-body env)) "id"))
+(defn- rule!
+  [env]
+  (get (POST env "/engine-rest/authorization/create" (rule-body env)) "id"))
 
-(defn- shared! [env]
+(defn- shared!
+  [env]
   (let [d (deploy! env (concat [["authz.dmn" decisions]]
                                (for [[n xml] models] [(str n ".bpmn") xml])))
         pd (get-in (GET env "/engine-rest/process-definition" "key=diffInst") [0 "id"])
@@ -231,7 +260,8 @@
 (declare task!)
 
 ;; a task with a comment (also on its process instance) and an attachment
-(defn- notes! [env]
+(defn- notes!
+  [env]
   (let [task (task! env)
         pi (get (GET env (str "/engine-rest/task/" task)) "processInstanceId")
         comment (get (POST env (str "/engine-rest/task/" task "/comment/create")
@@ -290,7 +320,8 @@
   ([method uri body] (assoc (req method uri) :body body))
   ([method uri body query] (assoc (req method uri body) :query query)))
 
-(defn- definition-rows []
+(defn- definition-rows
+  []
   (let [templates {"" :get "/xml" :get "/diagram" :get "/statistics" :get "/startForm" :get}]
     (concat
      (for [suffix ["" "/count"]]
@@ -326,7 +357,8 @@
        (fn [_ _] (req :put "/process-definition/key/diffInst/history-time-to-live"
                       {:historyTimeToLive 5}))]])))
 
-(defn- decision-rows []
+(defn- decision-rows
+  []
   (concat
    (for [[base k id-of] [["/decision-definition" "authz-d" :decision]
                          ["/decision-requirements-definition" "authz-g" :requirements]]
@@ -351,7 +383,8 @@
               (fn [_ s] (req method (str "/decision-definition/" (path s) suffix) body))]
        (= "" allowed) (conj :nothing-there)))))
 
-(defn- tenant-rows []
+(defn- tenant-rows
+  []
   (for [[method suffix] [[:get ""] [:delete ""] [:get "/xml"] [:get "/diagram"] [:get "/statistics"]
                          [:get "/startForm"] [:post "/start"] [:put "/suspended"]
                          [:put "/history-time-to-live"]]]
@@ -360,7 +393,8 @@
      (fn [_ _] (req method (str "/process-definition/key/diffInst/tenant-id/t" suffix) {}))
      :nothing-there]))
 
-(defn- variable-rows [base path]
+(defn- variable-rows
+  [base path]
   (let [on (fn [s] (str (path s) (str/replace base #".*\{id\}" "")))]
     [[[:get base] run-read (fn [_ s] (req :get (on s)))]
      [[:post base] run-write
@@ -374,7 +408,8 @@
      [[:post (str base "/{name}/data")] run-write
       (fn [e _] (multipart (str "/engine-rest" (on {:pi (instance! e)}) "/b/data") [["data" "x"]]))]]))
 
-(defn- runtime-rows []
+(defn- runtime-rows
+  []
   (concat
    (variable-rows "/process-instance/{id}/variables" #(str "/process-instance/" (:pi %)))
    (variable-rows "/execution/{id}/localVariables" #(str "/execution/" (:pi %)))
@@ -444,7 +479,8 @@
 
 (def ^:private work "AOW")
 
-(defn- task-rows []
+(defn- task-rows
+  []
   (let [on (fn [method suffix allowed body & flags]
              (into [[method (str "/task/{id}" suffix)] allowed
                     (fn [e _] (req method (str "/task/" (task! e) (str/replace suffix #"\{(name|commentId|attachmentId)\}" "b")) body))]
@@ -521,7 +557,8 @@
                                       [["data" "x"]]))]]]
        row))))
 
-(defn- external-rows []
+(defn- external-rows
+  []
   (let [on (fn [method suffix allowed lock? body]
              [[method (str "/external-task/{id}" suffix)] allowed
               (fn [e _] (req method (str "/external-task/" (:id (external! e lock?)) suffix) body))])]
@@ -556,7 +593,8 @@
       (on :put "/retries" run-write false {:retries 1})
       (on :put "/priority" run-write false {:priority 1})])))
 
-(defn- deployment-rows []
+(defn- deployment-rows
+  []
   [[[:get "/deployment"] dep-read (fn [_ _] (req :get "/deployment"))]
    [[:get "/deployment/count"] dep-read (fn [_ _] (req :get "/deployment/count"))]
    [[:get "/deployment/{id}"] dep-read (fn [_ s] (req :get (str "/deployment/" (:dep s))))]
@@ -572,7 +610,8 @@
    [[:delete "/deployment/{id}"] admin
     (fn [e _] (req :delete (str "/deployment/" (:deployment (definition! e)))))]])
 
-(defn- identity-rows []
+(defn- identity-rows
+  []
   (concat
    [[[:get "/user"] admin (fn [_ s] (req :get "/user" nil (str "id=" (:user s))))]
     [[:get "/user/count"] admin (fn [_ s] (req :get "/user/count" nil (str "id=" (:user s))))]
@@ -625,7 +664,8 @@
      [[:get uri] all (fn [_ _] (req :get uri)) :status-only])
    [[[:get "/tenant/{id}"] "" (fn [_ _] (req :get "/tenant/x"))]]))
 
-(defn- history-rows []
+(defn- history-rows
+  []
   (concat
    (for [collection ["/history/process-instance" "/history/activity-instance" "/history/task"
                      "/history/variable-instance" "/history/incident" "/history/decision-instance"
@@ -668,7 +708,8 @@
     [[:get "/metrics"] run-write (fn [_ _] (req :get "/metrics" nil "name=process-instances"))]
     [[:get "/metrics/{name}/sum"] run-write (fn [_ _] (req :get "/metrics/process-instances/sum"))]]))
 
-(defn- command [label allowed f]
+(defn- command
+  [label allowed f]
   [[:command label] allowed
    (fn [e s] {:method :post :uri "/api/commands" :body (assoc (f e s) :command label)})])
 
@@ -692,7 +733,8 @@
     (admin! env {:method :delete :uri (str "/engine-rest/process-instance/" pi)})
     pi))
 
-(defn- command-rows []
+(defn- command-rows
+  []
   (concat
    [(command "run/start" starters (fn [_ _] {:definition {:key "diffInst"}}))
     (command "run/cancel" run-write (fn [e _] {:run-id (instance! e)}))
@@ -871,12 +913,14 @@
        (fn [e _] (req :delete (str "/incident/" (incident! e) "/annotation")))]])))
 
 ;; a fresh saved filter; its id
-(defn- filter! [env]
+(defn- filter!
+  [env]
   (get (POST env "/engine-rest/filter/create"
          {:resourceType "Task" :name (fresh env "f") :query {:name "no such task"}})
        "id"))
 
-(defn- filter-rows []
+(defn- filter-rows
+  []
   (concat
    [[[:get "/filter"] "AO" (fn [e _] (filter! e) (req :get "/filter"))]
     [[:get "/filter/count"] "AO" (fn [e _] (filter! e) (req :get "/filter/count"))]
@@ -907,7 +951,8 @@
    "variables" "variable-id" "tasks" "task-id" "users" "user-id" "groups" "group-id"
    "access-rules" "access-rule-id"})
 
-(defn- native-rows []
+(defn- native-rows
+  []
   (concat
    (for [[n [allowed query]] native-resources]
      (cond-> [[:get "/api/{resource}" n] (or allowed all)
@@ -970,7 +1015,8 @@
     [[:get "/api/reports/metrics/{name}/sum"] "AO"
      (fn [_ _] {:method :get :uri "/api/reports/metrics/process-instances/sum"}) :status-only]]))
 
-(defn- batch-rows []
+(defn- batch-rows
+  []
   (let [pd-id (fn [e] (get (admin! e {:method :get :uri "/engine-rest/process-definition/key/diffInst"}) "id"))
         instruction {:type "startBeforeActivity" :activityId "approve"}
         creating (fn [path allowed f & flags] (into [[:post path] allowed f] flags))]
@@ -1047,7 +1093,8 @@
                 (fn [e _] (req :post "/history/batch/set-removal-time"
                                {:historicBatchIds [(batch! e)] :clearedRemovalTime true})) :nothing-there)])))
 
-(defn- operation-rows []
+(defn- operation-rows
+  []
   (let [operation (fn [e] (ended! e)
                     (get (first (GET e "/engine-rest/history/user-operation")) "operationId"))
         history (fn [path allowed]
@@ -1098,15 +1145,18 @@
       (fn [e _] (req :post (str "/execution/" (waiting! e "diff-ev-msg-start")
                                 "/messageSubscriptions/diff-ev-msg/trigger") {}))]]))
 
-(defn- matrix []
+(defn- matrix
+  []
   (vec (concat (operation-rows) (definition-rows) (decision-rows) (tenant-rows) (runtime-rows) (deployment-rows) (identity-rows)
                (command-rows) (native-rows) (history-rows) (external-rows) (job-rows) (task-rows) (filter-rows) (batch-rows))))
 
-(defn- empty-result? [body]
+(defn- empty-result?
+  [body]
   (or (= [] body)
       (and (map? body) (or (= {"count" 0} body) (= [] (get body "items")) (= [] (get body "groups")) (= [] (get body "tasks"))))))
 
-(defn- outcome [{:keys [status body] :as resp} flags]
+(defn- outcome
+  [{:keys [status body] :as resp} flags]
   (cond
     (contains? #{403 404 406} status) :denied
     (and (contains? flags :nothing-there) (contains? #{400 500} status)) :denied
@@ -1114,7 +1164,8 @@
     (< status 300) :allowed
     :else resp))
 
-(defn- mismatches [env method]
+(defn- mismatches
+  [env method]
   (let [shared (shared! env)]
     (vec
      (for [[label allowed request & flags] (matrix)

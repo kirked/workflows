@@ -1,16 +1,29 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.errors-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :as s]
             [wf.engine.driver :as d]
             [wf.schema.command :as cmd]))
 
-(defn- tok [drv id] (first (d/waiting drv id)))
-(defn- thrown-type [f]
+(defn- tok
+  [drv id]
+  (first (d/waiting drv id)))
+(defn- thrown-type
+  [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
-(defn- reasons [drv]
+(defn- reasons
+  [drv]
   (into {} (map (juxt #(get-in % [:data :process-step]) #(get-in % [:data :reason])))
         (filter #(= :step/cancelled (:type %)) (d/events drv))))
-(defn- throw! [drv id code & [opts]]
+(defn- throw!
+  [drv id code & [opts]]
   (d/bpmn-error! drv (tok drv id) code opts)
   (s/check! drv))
 

@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.restart-test
   "Restart of finished process instances against Camunda 7.24 and an in-process target on H2. Each
-  scenario is a function run on both sides; it returns what a caller sees (the status, type and
-  message of every restart, the new instances and their history) with ids removed, and the lists
-  must be equal. Camunda's job executor must be off and its REST API needs a login (CAMUNDA_USER and
-  CAMUNDA_PASSWORD, default demo). Messages of an unknown instruction type are Jackson's text in
-  Camunda, so only the status is compared."
+   scenario is a function run on both sides; it returns what a caller sees (the status, type and
+   message of every restart, the new instances and their history) with ids removed, and the lists
+   must be equal. Camunda's job executor must be off and its REST API needs a login (CAMUNDA_USER and
+   CAMUNDA_PASSWORD, default demo). Messages of an unknown instruction type are Jackson's text in
+   Camunda, so only the status is compared."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.harness :as h]
@@ -16,7 +24,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:rst" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -41,20 +50,23 @@
                         {})]
      (assoc r :ok? (< (:status r) 300)))))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (call method path body)]
     (when-not (:ok? r) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
 
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-(defn- clean [s]
+(defn- clean
+  [s]
   (-> (str s)
       (str/replace uuid-re "<id>")
       (str/replace #"(rstmain|rstother):\d+:" "$1:N:")
       (str/replace #"'\d+'" "'<n>'")))
 
-(defn- deploy! [& models]
+(defn- deploy!
+  [& models]
   (let [r (h/send-step (str (:url *side*) "/engine-rest")
                        (cond-> {:method :post :path "/deployment/create"
                                 :multipart {:fields {:deployment-name "rst"}
@@ -66,22 +78,31 @@
     (assert (= 200 (:status r)) (pr-str r))
     (get-in r [:body "id"])))
 
-(defn- undeploy! [dep]
+(defn- undeploy!
+  [dep]
   (call :delete (str "/deployment/" dep "?cascade=true&skipCustomListeners=true")))
 
-(defn- vars [m] (into {} (map (fn [[k v]] [(name k) (if (map? v) v {:value v :type (if (string? v) "String" "Integer")})])) m))
+(defn- vars
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (if (map? v) v {:value v :type (if (string? v) "String" "Integer")})])) m))
 
-(defn- start! [key & [m bk]]
+(defn- start!
+  [key & [m bk]]
   (get (ok! :post (str "/process-definition/key/" key "/start")
             (cond-> {:variables (vars (or m {}))} bk (assoc :businessKey bk)))
        "id"))
 
-(defn- def-id [key] (get (ok! :get (str "/process-definition/key/" key)) "id"))
+(defn- def-id
+  [key]
+  (get (ok! :get (str "/process-definition/key/" key)) "id"))
 
-(defn- task-of [pi activity]
+(defn- task-of
+  [pi activity]
   (get (first (ok! :get (str "/task?processInstanceId=" pi "&taskDefinitionKey=" activity))) "id"))
 
-(defn- complete! [pi activity] (ok! :post (str "/task/" (task-of pi activity) "/complete") {}))
+(defn- complete!
+  [pi activity]
+  (ok! :post (str "/task/" (task-of pi activity) "/complete") {}))
 
 (defn- finished
   "A run completed through A and B, X, Y."
@@ -90,7 +111,8 @@
     (doseq [a ["A" "B" "X" "Y"]] (complete! pi a))
     pi))
 
-(defn- canceled [key m bk]
+(defn- canceled
+  [key m bk]
   (let [pi (start! key m bk)]
     (ok! :delete (str "/process-instance/" pi))
     pi))
@@ -114,7 +136,8 @@
                                      :when (not (re-find #"(?i)gateway|boundary" (get a "activityType")))]
                                  [(get a "activityId") (get a "canceled")])))}))
 
-(defn- news [olds known]
+(defn- news
+  [olds known]
   (->> (ok! :get "/history/process-instance")
        (remove #(known (get % "id")))
        (filter #(some #{(get % "restartedProcessInstanceId")} olds))
@@ -122,18 +145,21 @@
        (sort-by pr-str)
        vec))
 
-(defn- operations [pd]
+(defn- operations
+  [pd]
   (vec (sort-by pr-str
                 (for [o (ok! :get (str "/history/user-operation?operationType=RestartProcessInstance"
                                        "&processDefinitionId=" pd))]
                   [(get o "operationType") (get o "entityType") (get o "category") (get o "property")
                    (get o "newValue") (nil? (get o "processInstanceId"))]))))
 
-(defn- all-ids [] (set (map #(get % "id") (ok! :get "/history/process-instance"))))
+(defn- all-ids
+  []
+  (set (map #(get % "id") (ok! :get "/history/process-instance"))))
 
 (defn- restart!
   "Restarts; the observation is the status, type and message, and the new instances. An unknown
-  instruction type is a 400 with Jackson's text in Camunda, so only its status is compared."
+   instruction type is a 400 with Jackson's text in Camunda, so only its status is compared."
   [pd olds body]
   (let [known (all-ids)
         r (call :post (str "/process-definition/" pd "/restart") body)]
@@ -142,13 +168,20 @@
       [:restart (:status r) (some-> r :body (get "type")) (some-> r :body (get "message") clean)
        (when (:ok? r) (news olds known))])))
 
-(defn- before [activity & [m]] (merge {:type "startBeforeActivity" :activityId activity} m))
-(defn- after [activity & [m]] (merge {:type "startAfterActivity" :activityId activity} m))
-(defn- transition [flow & [m]] (merge {:type "startTransition" :transitionId flow} m))
+(defn- before
+  [activity & [m]]
+  (merge {:type "startBeforeActivity" :activityId activity} m))
+(defn- after
+  [activity & [m]]
+  (merge {:type "startAfterActivity" :activityId activity} m))
+(defn- transition
+  [flow & [m]]
+  (merge {:type "startTransition" :transitionId flow} m))
 
 ;;; scenarios
 
-(defn- basic []
+(defn- basic
+  []
   (let [pd (def-id "rstmain")
         a (finished "rstmain" {:x 1 :y "a"} "bk-a")
         b (canceled "rstmain" {:x 2} "bk-b")
@@ -161,7 +194,8 @@
      (restart! pd olds {:processInstanceIds [a] :instructions [(before "B") (before "Y")]})
      (operations pd)]))
 
-(defn- query []
+(defn- query
+  []
   (let [pd (def-id "rstmain")
         a (finished "rstmain" {} "q1")
         b (finished "rstmain" {} "q2")
@@ -174,7 +208,8 @@
                         :instructions [(before "B")]})
      (operations pd)]))
 
-(defn- variables []
+(defn- variables
+  []
   (let [pd (def-id "rstmain")
         a (start! "rstmain" {:x 1 :z "zz" :o "orig"} "v")
         _ (ok! :put (str "/process-instance/" a "/variables/x") {:value 5 :type "Integer"})
@@ -184,7 +219,8 @@
     [(restart! pd [a] {:processInstanceIds [a] :instructions [(before "B")]})
      (restart! pd [a] {:processInstanceIds [a] :instructions [(before "B")] :initialVariables true})]))
 
-(defn- errors []
+(defn- errors
+  []
   (let [pd (def-id "rstmain")
         a (finished "rstmain" {} "e")
         open (start! "rstmain" {} "open")
@@ -214,7 +250,8 @@
      (operations pd)
      (count (ok! :get "/history/process-instance"))]))
 
-(defn- suspended []
+(defn- suspended
+  []
   (let [pd (def-id "rstmain")
         a (finished "rstmain" {} "s")]
     (ok! :put (str "/process-definition/" pd "/suspended") {:suspended true :includeProcessInstances false})
@@ -228,11 +265,13 @@
    :errors [["rst-main" "rst-other"] errors]
    :suspended [["rst-main" "rst-other"] suspended]})
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 
-(defn- observe [side [models scenario]]
+(defn- observe
+  [side [models scenario]]
   (binding [*side* side]
     (let [dep (apply deploy! models)]
       (try (scenario)

@@ -1,17 +1,28 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.signals
   "POST /signal (Camunda 7.24 throw signal) over wf.service.signal.
-  Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind :command.
-  Differences from Camunda: tenantId is refused (400) where Camunda ignores a tenant that has no
-  match; delivery is one transaction per run, not one in all."
+   Mounted under an engine prefix with `routes`, which needs a service map with :ds :kind :command.
+   Differences from Camunda: tenantId is refused (400) where Camunda ignores a tenant that has no
+   match; delivery is one transaction per run, not one in all."
   (:require [clojure.string :as str]
             [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
             [wf.service.correlate :as correlate]
             [wf.service.signal :as signal]))
 
-(defn- bad-request [type msg] (errors/error-response 400 type msg 0))
+(defn- bad-request
+  [type msg]
+  (errors/error-response 400 type msg 0))
 
-(defn- wrap-errors [handler]
+(defn- wrap-errors
+  [handler]
   (fn [req]
     (try
       (handler req)
@@ -23,7 +34,8 @@
           :signal/not-subscribed (errors/error-response 500 "RestException" (ex-message e) 0)
           (throw e))))))
 
-(defn- handler [svc]
+(defn- handler
+  [svc]
   (fn [req]
     (let [b (or (:body-params req) {})
           name (:name b)

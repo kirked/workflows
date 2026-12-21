@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.generative-test
   "Generated models and command sequences checked against the core invariants (DESIGN 12).
-  Larger or reseeded runs:
-    WF_GEN_TESTS=2000 WF_GEN_SEED=random clojure -M:dev:local:test -m kaocha.runner unit
-  (or -Dwf.gen.tests / -Dwf.gen.seed). A failure prints the seed and the shrunk script."
+   Larger or reseeded runs:
+     WF_GEN_TESTS=2000 WF_GEN_SEED=random clojure -M:dev:local:test -m kaocha.runner unit
+   (or -Dwf.gen.tests / -Dwf.gen.seed). A failure prints the seed and the shrunk script."
   (:require [clojure.pprint :as pp]
             [clojure.test :refer [deftest is]]
             [clojure.test.check :as tc]
@@ -14,7 +22,8 @@
             [wf.engine.driver :as d]
             [wf.schema.model :as model]))
 
-(defn- setting [prop env default]
+(defn- setting
+  [prop env default]
   (or (System/getProperty prop) (System/getenv env) default))
 
 (def num-tests (parse-long (str (setting "wf.gen.tests" "WF_GEN_TESTS" 300))))
@@ -23,11 +32,13 @@
   (let [s (str (setting "wf.gen.seed" "WF_GEN_SEED" 20261216))]
     (if (= "random" s) (System/nanoTime) (parse-long s))))
 
-(defn- check [n property]
+(defn- check
+  [n property]
   (let [r (tc/quick-check n property :seed seed)]
     r))
 
-(defn- report [r f]
+(defn- report
+  [r f]
   (let [smallest (get-in r [:shrunk :smallest 0])]
     (with-out-str
       (println "seed" seed "num-tests" (:num-tests r) "shrunk in" (get-in r [:shrunk :total-nodes-visited]))
@@ -45,7 +56,9 @@
         r (check (* 2 num-tests) p)]
     (is (:pass? r) (pr-str (dissoc r :shrunk)))))
 
-(defn- run [s] (runner/run-script s))
+(defn- run
+  [s]
+  (runner/run-script s))
 
 (deftest invariants-hold
   (let [p (prop/for-all [s runner/gen-script]

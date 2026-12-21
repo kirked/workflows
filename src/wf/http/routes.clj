@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.routes
   "Ring handler. A pure function of its explicit dependencies map:
     :ready?        (fn [] bool), readiness; false once shutdown begins
@@ -38,10 +46,12 @@
 
 (def camunda-version "7.24.0")
 
-(defn- json-type? [req]
+(defn- json-type?
+  [req]
   (some-> (get-in req [:headers "content-type"]) str/lower-case (str/starts-with? "application/json")))
 
-(defn- wrap-parse-json [handler]
+(defn- wrap-parse-json
+  [handler]
   (fn [req]
     (handler
      (if (and (json-type? req) (instance? InputStream (:body req))
@@ -55,7 +65,8 @@
                                        "Cannot read request body: malformed JSON")))))
        req))))
 
-(defn- wrap-encode-json [handler]
+(defn- wrap-encode-json
+  [handler]
   (fn [req]
     (let [resp (handler req)]
       (if (coll? (:body resp))
@@ -64,13 +75,15 @@
             (assoc-in [:headers "Content-Type"] "application/json"))
         resp))))
 
-(defn- wrap-nosniff [handler]
+(defn- wrap-nosniff
+  [handler]
   (fn [req]
     (update (handler req) :headers #(merge {"X-Content-Type-Options" "nosniff"} %))))
 
 (def ^:private status-body [:map [:status :string]])
 
-(defn- compat-routes [prefix]
+(defn- compat-routes
+  [prefix]
   [prefix
    ["/version" {:get {:responses {200 {:body [:map [:version :string]]}}
                       :handler   (fn [_] {:status 200 :body {:version camunda-version}})}}]
@@ -79,8 +92,9 @@
 
 (def ^:private engine-prefixes ["/engine-rest" "/engine-rest/engine/default"])
 
-(defn routes [{:keys [ready? extra-routes deploy sealer] identity-svc :identity poller :external
-               :or {ready? (constantly true)}}]
+(defn routes
+  [{:keys [ready? extra-routes deploy sealer] identity-svc :identity poller :external
+    :or {ready? (constantly true)}}]
   (let [poller (or poller (external-tasks/poller))]
     [["/api/status/live"  {:get {:responses {200 {:body status-body}}
                                  :handler   (fn [_] {:status 200 :body {:status "UP"}})}}]
@@ -104,7 +118,8 @@
      (when identity-svc (mapv #(identity/routes identity-svc %) engine-prefixes))
      extra-routes]))
 
-(defn- policy-env [{:keys [deploy] identity-svc :identity}]
+(defn- policy-env
+  [{:keys [deploy] identity-svc :identity}]
   (let [cfg (select-keys (or deploy identity-svc) [:ds :kind :command])]
     (cond-> (assoc cfg :identity identity-svc)
       deploy (assoc :definitions (definition/service cfg)

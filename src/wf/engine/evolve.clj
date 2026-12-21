@@ -1,18 +1,26 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.engine.evolve
   "Total fold step over events; no decisions. Works on stored (headed) and decided events alike.
 
-  Conventions shared with wf.engine.decide:
-  - :step/started creates a token (waiting :none); a scope is created lazily when a token names
-    a scope that does not exist yet, as a child of that step's own scope.
-  - :flow/taken whose :to-step is an already existing token is an arrival at a join: the source
-    step is recorded in :joins. For ordinary flows the target is started after the flow event.
-  - completing or cancelling a step removes its token, scope and join.
-  - compensation subscriptions are explicit: they outlive the step that made them.
-  - other subscriptions and jobs have no closing event of their own: they close with the :step/completed
-    or :step/cancelled of their step-id (and :job/completed when a job is consumed).
-  - an incident of a job is remembered on the token waiting for that job.
-  - :variable/set with a scope id that is a live token but no scope yet (input mappings) creates
-    that scope, as for a child step.")
+   Conventions shared with wf.engine.decide:
+   - :step/started creates a token (waiting :none); a scope is created lazily when a token names
+     a scope that does not exist yet, as a child of that step's own scope.
+   - :flow/taken whose :to-step is an already existing token is an arrival at a join: the source
+     step is recorded in :joins. For ordinary flows the target is started after the flow event.
+   - completing or cancelling a step removes its token, scope and join.
+   - compensation subscriptions are explicit: they outlive the step that made them.
+   - other subscriptions and jobs have no closing event of their own: they close with the :step/completed
+     or :step/cancelled of their step-id (and :job/completed when a job is consumed).
+   - an incident of a job is remembered on the token waiting for that job.
+   - :variable/set with a scope id that is a live token but no scope yet (input mappings) creates
+     that scope, as for a child step.")
 
 (defmulti ^:private apply-event (fn [_ e] (:type e)))
 
@@ -33,7 +41,8 @@
   (cond-> state
     (#{:active :suspended} (:run/status state)) (assoc :run/status (if suspended :suspended :active))))
 
-(defn- ensure-scope [state sc]
+(defn- ensure-scope
+  [state sc]
   (if (contains? (:scopes state) sc)
     state
     (let [t (get-in state [:tokens sc])]
@@ -58,7 +67,8 @@
 (defmethod apply-event :compensation/removed [state {{:keys [subscription-id]} :data}]
   (update state :compensations (fn [cs] (filterv #(not= subscription-id (:id %)) cs))))
 
-(defn- remove-step [state id]
+(defn- remove-step
+  [state id]
   (-> state
       (update :tokens dissoc id)
       (update :scopes dissoc id)
@@ -108,7 +118,8 @@
                            (update :arrived conj from-step))))
     state))
 
-(defn- wait [state step-id w]
+(defn- wait
+  [state step-id w]
   (if (contains? (:tokens state) step-id)
     (assoc-in state [:tokens step-id :waiting] w)
     state))
@@ -116,7 +127,8 @@
 (def ^:private task-fields
   [:name :description :assignee :owner :delegation :priority :due :follow-up])
 
-(defn- task-data [data]
+(defn- task-data
+  [data]
   (into {} (map (fn [[k v]] [k (if (instance? java.time.Instant v) (str v) v)]))
         (select-keys data task-fields)))
 
@@ -140,7 +152,8 @@
 (defmethod apply-event :call/started [state {{:keys [step-id called-run-id]} :data}]
   (wait state step-id {:kind :call-activity :run-id called-run-id}))
 
-(defn- waiting-on [state k v]
+(defn- waiting-on
+  [state k v]
   (some (fn [[id t]] (when (= v (get (:waiting t) k)) id)) (:tokens state)))
 
 (defn- timeout-on
@@ -150,7 +163,8 @@
           (some (fn [[j w]] (when (pred j w) [id j])) (:timeouts (:waiting t))))
         (:tokens state)))
 
-(defn- assignment [state task-id assignee]
+(defn- assignment
+  [state task-id assignee]
   (if-let [id (waiting-on state :task-id task-id)]
     (assoc-in state [:tokens id :waiting :task :assignee] assignee)
     state))
@@ -203,7 +217,7 @@
 
 (defn evolve-variables
   "Variable store fold over headed events: {scope {name {:value typed :seq n}}}. Separate from
-  `evolve` because variables live outside the run state."
+   `evolve` because variables live outside the run state."
   [vs {:keys [type data] sq :seq}]
   (case type
     :variable/set (assoc-in vs [(:scope data) (:name data)] {:value (:value data) :seq sq})

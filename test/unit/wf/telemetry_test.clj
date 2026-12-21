@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry-test
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
@@ -6,7 +14,8 @@
             [wf.telemetry :as t]
             [wf.telemetry.otel :as otel]))
 
-(defn- await-true [f]
+(defn- await-true
+  [f]
   (let [end (+ (System/currentTimeMillis) 10000)]
     (loop []
       (or (f) (when (< (System/currentTimeMillis) end) (Thread/sleep 20) (recur))))))

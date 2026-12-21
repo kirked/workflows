@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.authz-test
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
@@ -28,14 +36,16 @@
       (is (= (count combos) (count check) (count star) (count list)))
       (is (empty? (take 3 diffs)) (str matrix " " gstate)))))
 
-(defn- rule [type who id & perms]
+(defn- rule
+  [type who id & perms]
   (merge {:type type :resource-type 8 :resource-id id :permissions (set perms)} who))
 
 (def ^:private kim {:user-id "kim" :groups ["g"]})
 (def ^:private u {:user-id "kim"})
 (def ^:private g {:group-id "g"})
 
-(defn- ok? [& rules]
+(defn- ok?
+  [& rules]
   (authz/authorized? rules kim 8 "a" :read))
 
 (deftest precedence

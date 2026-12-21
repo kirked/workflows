@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.executions
   "/execution (Camunda 7.24). An execution is an open step; a process instance id is also accepted
-  as the id of its root execution."
+   as the id of its root execution."
   (:require [wf.authz.context :as authz]
             [wf.http.dto :as dto]
             [wf.http.eventvars :as vars]
@@ -11,7 +19,8 @@
 
 (def ^:private sorts #{"instanceId" "definitionKey" "definitionId" "tenantId"})
 
-(defn- get-handler [{:keys [instances]}]
+(defn- get-handler
+  [{:keys [instances]}]
   (fn [req]
     (if-let [x (instance/execution instances (dto/path-uuid req :id))]
       (dto/ok (dto/execution {:id (id/uuid->text (:execution-id x))
@@ -19,7 +28,8 @@
       (dto/fail 404 "InvalidRequestException"
                 (str "Execution with id " (dto/path req :id) " does not exist")))))
 
-(defn- subscription-handler [{:keys [ds engine]}]
+(defn- subscription-handler
+  [{:keys [ds engine]}]
   (fn [req]
     (let [exec (dto/path req :id) message (dto/path req :name)
           found (fn [filter]
@@ -36,7 +46,8 @@
                   (str "Message event subscription for execution " exec " named " message
                        " does not exist"))))))
 
-(defn- signal-handler [{:keys [instances]}]
+(defn- signal-handler
+  [{:keys [instances]}]
   (fn [req]
     (let [exec (dto/path req :id)
           vs (vars/decode (:variables (dto/body req)))
@@ -52,7 +63,8 @@
         (missing))
       dto/no-content)))
 
-(defn- trigger-handler [{:keys [instances]}]
+(defn- trigger-handler
+  [{:keys [instances]}]
   (fn [req]
     (let [exec (dto/path req :id) message (dto/path req :name)
           vs (vars/decode (:variables (dto/body req)))]
@@ -64,7 +76,8 @@
                   0))
       dto/no-content)))
 
-(defn- create-incident-handler [{:keys [instances] :as svc}]
+(defn- create-incident-handler
+  [{:keys [instances] :as svc}]
   (fn [req]
     (let [{:keys [incidentType configuration message]} (dto/body req)
           exec (dto/path req :id)]

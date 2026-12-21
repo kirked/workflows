@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.openapi
   "GET /api/schema: an OpenAPI 3.0 document from the Malli request schemas and the query registry."
   (:require [clojure.string :as str]
@@ -32,18 +40,21 @@
 
 (def ^:private content-types ["application/json" "application/edn"])
 
-(defn- content [schema]
+(defn- content
+  [schema]
   (zipmap content-types (repeat {:schema schema})))
 
 (def ^:private error-ref {:$ref "#/components/schemas/Error"})
 
-(defn- operation [summary schema & {:as extra}]
+(defn- operation
+  [summary schema & {:as extra}]
   (merge {:summary summary
           :responses {"200" {:description "OK" :content (content schema)}
                       "default" {:description "Error" :content (content error-ref)}}}
          extra))
 
-(defn- query-param [n schema]
+(defn- query-param
+  [n schema]
   {:name n :in "query" :required false :schema schema})
 
 (def ^:private id-param [{:name "id" :in "path" :required true :schema (column-schema :uuid)}])
@@ -52,7 +63,8 @@
   [(query-param "limit" {:type "integer" :minimum 1 :maximum 1000})
    (query-param "after" {:type "string"})])
 
-(defn- resource-paths [engine [segment {:keys [entity]}]]
+(defn- resource-paths
+  [engine [segment {:keys [entity]}]]
   (let [e (get-in engine [:registry :entities entity])
         item {:type "object"
               :properties (into (sorted-map)
@@ -74,7 +86,8 @@
                                      [{:name "id" :in "path" :required true :schema (column-schema :text)}]
                                      id-param))}]]))
 
-(defn- report-path [[path summary params]]
+(defn- report-path
+  [[path summary params]]
   [path
    {:get (operation summary {:type "object"}
                     :parameters
@@ -86,7 +99,8 @@
                             (assoc (query-param (str/replace n "*" "") (column-schema t))
                                    :required required?))))}])
 
-(defn document [engine resources]
+(defn document
+  [engine resources]
   (let [[command components] (hoist (js/transform commands/requests))
         paths (-> (sorted-map)
                   (into (mapcat #(resource-paths engine %)) resources)

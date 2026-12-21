@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.stub
   "Local HTTP server for connector tests."
   (:import (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
@@ -6,7 +14,7 @@
 
 (defn serve
   "handler: (fn [{:keys [method path headers body]}] {:status :headers :body}). Returns
-  {:url :requests :stop}."
+   {:url :requests :stop}."
   [handler]
   (let [requests (atom [])
         server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)

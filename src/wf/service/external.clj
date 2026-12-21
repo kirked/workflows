@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.external
   "External tasks (DESIGN 8.2), for both HTTP APIs. `svc` is (service command poller); opts:
-  :actor. Refusals are ex-info {:type :external/refused :status :error :code} carrying Camunda's
-  status, exception name and message.
+   :actor. Refusals are ex-info {:type :external/refused :status :error :code} carrying Camunda's
+   status, exception name and message.
 
-  A waiting fetch sleeps until a job notification, the next lock expiry or the poll interval; a
-  claim locks each row with SKIP LOCKED and rechecks it, so claimers never wait on each other."
+   A waiting fetch sleeps until a job notification, the next lock expiry or the poll interval; a
+   claim locks each row with SKIP LOCKED and rechecks it, so claimers never wait on each other."
   (:require [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
@@ -28,7 +36,7 @@
 
 (defn poller
   "Wakes waiting fetches. :listen is the config of wf.store.notify/listen!; without it they only
-  poll. Stop with `close!`."
+   poll. Stop with `close!`."
   [& {:keys [listen poll-ms] :or {poll-ms default-poll-ms}}]
   (let [waiters (atom #{})
         wake! #(run! (fn [^Semaphore s] (.release s)) @waiters)]
@@ -45,7 +53,8 @@
   (wake!)
   (stop))
 
-(defn service [command poller]
+(defn service
+  [command poller]
   {:command command :poller poller})
 
 ;;; Common
@@ -55,24 +64,32 @@
   ([status error message code]
    (throw (ex-info message {:type :external/refused :status status :error error :code code}))))
 
-(defn- now ^Instant [{{:keys [clock]} :command}] (clock))
+(defn- now
+  ^Instant [{{:keys [clock]} :command}]
+  (clock))
 
-(defn- odt [^Instant t] (.atOffset t ZoneOffset/UTC))
+(defn- odt
+  [^Instant t]
+  (.atOffset t ZoneOffset/UTC))
 
-(defn- query [{{:keys [store]} :command} db name params]
+(defn- query
+  [{{:keys [store]} :command} db name params]
   (sql/call (:stmts store) name db params))
 
-(defn- in-tx [{{:keys [ds store]} :command} f]
+(defn- in-tx
+  [{{:keys [ds store]} :command} f]
   (events/call-with-commit-lock
    store
    (fn [] (jdbc/with-transaction [tx ds]
             (events/txid! store tx)
             (f tx)))))
 
-(defn- worker! [worker-id]
+(defn- worker!
+  [worker-id]
   (when-not worker-id (refuse 500 "NullValueException" "workerId is null")))
 
-(defn- unknown [id]
+(defn- unknown
+  [id]
   (str "External task with id " id " does not exist"))
 
 (defn- task
@@ -84,13 +101,16 @@
        j
        (refuse 404 "RestException" (unknown id))))))
 
-(defn- ids-of [{{:keys [ds]} :command} j]
+(defn- ids-of
+  [{{:keys [ds]} :command} j]
   (authz/run-ids ds (:run-id j)))
 
-(defn- run-row [svc db run-id]
+(defn- run-row
+  [svc db run-id]
   (query svc db :external-state {:run-id run-id}))
 
-(defn- suspended! [{{:keys [ds]} :command :as svc} j]
+(defn- suspended!
+  [{{:keys [ds]} :command :as svc} j]
   (when (or (:suspended? j) (= "suspended" (:status (run-row svc ds (:run-id j)))))
     (refuse 400 "RestException" (str "ENGINE-03043 ExternalTask with id '" (:job-id j) "' is suspended."))))
 
@@ -125,7 +145,8 @@
                                                               :file-id (:file_id r)})])))
           (reverse (distinct (conj (vec chain) (when-not local? run_id)))))))
 
-(defn- same? [a b]
+(defn- same?
+  [a b]
   (if (and (number? a) (number? b)) (== a b) (= a b)))
 
 (defn- matches?
@@ -143,7 +164,8 @@
              (every? (fn [[n v]] (and (vs n) (same? v (expr/value->plain (vs n)))))
                      process-variables)))))
 
-(defn- last-details [svc db job-id]
+(defn- last-details
+  [svc db job-id]
   (some (fn [r] (:details (codec/decode-data :job/failed (long (:version r)) (:data r) :json)))
         (query svc db :external-failures {:job-id job-id})))
 
@@ -176,7 +198,8 @@
                                    {})
                            {})})
 
-(defn- claim! [svc {:keys [worker-id max-tasks use-priority? newest?]} topics]
+(defn- claim!
+  [svc {:keys [worker-id max-tasks use-priority? newest?]} topics]
   (when (and (pos? max-tasks) (seq topics))
     (in-tx
      svc
@@ -207,7 +230,8 @@
                ;; rows just locked no longer match, which shifts the offset
                (recur (+ offset (- size (- (count out') (count out)))) out')))))))))
 
-(defn- set-lock! [svc tx id owner ^Instant until]
+(defn- set-lock!
+  [svc tx id owner ^Instant until]
   (query svc tx :external-set-lock {:job-id id :owner owner :until (some-> until odt)}))
 
 (defn- release!
@@ -221,7 +245,8 @@
        (catch Exception e
          (mu/log ::release-failed :mulog/level :warn :worker-id worker-id :exception e))))
 
-(defn- next-unlock-ms [{{:keys [ds]} :command :as svc} topics]
+(defn- next-unlock-ms
+  [{{:keys [ds]} :command :as svc} topics]
   (when (seq topics)
     (let [t (now svc)]
       (when-let [u (jobs/->instant
@@ -239,7 +264,8 @@
                    (not (.tryAcquire wake (min left slice-ms) TimeUnit/MILLISECONDS)))
           (recur))))))
 
-(defn- check-request! [{:keys [worker-id max-tasks wait-ms topics]}]
+(defn- check-request!
+  [{:keys [worker-id max-tasks wait-ms topics]}]
   (worker! worker-id)
   (when (neg? max-tasks)
     (refuse 500 "ProcessEngineException" "maxResults is not greater than or equal to 0"))
@@ -255,12 +281,12 @@
 
 (defn fetch-and-lock
   "Locks up to :max-tasks tasks for :worker-id, waiting up to :wait-ms for the first.
-  request: {:worker-id :max-tasks :use-priority? :newest? :wait-ms :topics [topic]}
-  topic: {:topic :lock-ms :variable-names :local? :extension-properties? :business-key
-          :definition-id :definition-ids :definition-key :definition-keys :version-tag
-          :tenant-ids :process-variables {name plain}}
-  :client-gone? (fn [] bool) stops a wait, keeps a claim from being made, and gives back a claim
-  made as the client left."
+   request: {:worker-id :max-tasks :use-priority? :newest? :wait-ms :topics [topic]}
+   topic: {:topic :lock-ms :variable-names :local? :extension-properties? :business-key
+           :definition-id :definition-ids :definition-key :definition-keys :version-tag
+           :tenant-ids :process-variables {name plain}}
+   :client-gone? (fn [] bool) stops a wait, keeps a claim from being made, and gives back a claim
+   made as the client left."
   [{:keys [poller] :as svc} {:keys [wait-ms] :as request} {:keys [client-gone?]}]
   (let [request (update request :max-tasks #(or % 0))
         _ (check-request! request)
@@ -299,7 +325,8 @@
       (refuse 400 "RestException" (refusal j)))
     j))
 
-(defn- held-by [j]
+(defn- held-by
+  [j]
   (str " It is locked by worker '" (or (:lock-owner j) "null") "'."))
 
 (defn- step-command!
@@ -334,7 +361,8 @@
                   :local-variables (or local-variables {})}
                  opts nil))
 
-(defn bpmn-error! [svc id {:keys [worker-id error-code error-message variables]} opts]
+(defn bpmn-error!
+  [svc id {:keys [worker-id error-code error-message variables]} opts]
   (worker! worker-id)
   (when-not error-code (refuse 500 "NullValueException" "errorCode is null"))
   (step-command! svc id worker-id :external-task/fail
@@ -377,7 +405,8 @@
     (authz/check! permission (ids-of svc j))
     j))
 
-(defn lock! [svc id {:keys [worker-id lock-ms]}]
+(defn lock!
+  [svc id {:keys [worker-id lock-ms]}]
   (worker! worker-id)
   (when-not (and lock-ms (pos? lock-ms))
     (refuse 400 "RestException" "lockDuration is not greater than 0"))
@@ -393,7 +422,8 @@
              (set-lock! svc tx id worker-id (.plusMillis t lock-ms)))))
   nil)
 
-(defn extend-lock! [svc id {:keys [worker-id lock-ms]}]
+(defn extend-lock!
+  [svc id {:keys [worker-id lock-ms]}]
   (worker! worker-id)
   (when-not (and lock-ms (pos? lock-ms))
     (refuse 400 "RestException" "lockTime is not greater than 0"))
@@ -413,7 +443,8 @@
              (set-lock! svc tx id worker-id (.plusMillis t lock-ms)))))
   nil)
 
-(defn unlock! [svc id]
+(defn unlock!
+  [svc id]
   (allowed-task svc id :external-task/lock)
   (in-tx svc (fn [tx]
                (task svc tx id :job-for-update)
@@ -423,7 +454,8 @@
 
 ;;; Retries, priority, error details
 
-(defn- update-job! [{:keys [command]} j changes {:keys [actor]}]
+(defn- update-job!
+  [{:keys [command]} j changes {:keys [actor]}]
   (authz/internal
    (cmd/execute! command (:run-id j)
                  (cond-> (assoc changes :type :job/update :job-id (:job-id j))
@@ -441,7 +473,8 @@
     (doseq [j found] (authz/check! :external-task/update (ids-of svc j)))
     (doseq [j found] (update-job! svc j {:retries retries} opts))))
 
-(defn set-priority! [svc id priority opts]
+(defn set-priority!
+  [svc id priority opts]
   (when-not priority
     (refuse 400 "InvalidRequestException" "The priority cannot be null." nil))
   (update-job! svc (allowed-task svc id :external-task/update) {:priority priority} opts)

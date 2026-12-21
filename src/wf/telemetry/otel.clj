@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry.otel
   "mu-log publisher that feeds :wf/metric events to a metrics backend. It is separate from the
-  logging publisher and enabled by :telemetry :otel.
+   logging publisher and enabled by :telemetry :otel.
 
-  Backends implement `Instruments`. `memory-backend` aggregates in memory (tests, REPL);
-  `wf.telemetry.otlp/open` wraps one and exports it as OTLP/HTTP JSON, loaded only when telemetry
-  is enabled. No OpenTelemetry SDK is involved."
+   Backends implement `Instruments`. `memory-backend` aggregates in memory (tests, REPL);
+   `wf.telemetry.otlp/open` wraps one and exports it as OTLP/HTTP JSON, loaded only when telemetry
+   is enabled. No OpenTelemetry SDK is involved."
   (:require [com.brunobonacci.mulog :as mu]
             [com.brunobonacci.mulog.buffer :as rb]
             [com.brunobonacci.mulog.publisher :as pub]
@@ -12,13 +20,14 @@
 
 (defprotocol Instruments
   "What the publisher needs from an exporter. Attributes are a map of string to string. A gauge is
-  the last value set, read at each export; a histogram uses the catalog buckets."
+   the last value set, read at each export; a histogram uses the catalog buckets."
   (counter-add! [b metric value attrs])
   (gauge-set! [b metric value attrs])
   (histogram-record! [b metric value attrs])
   (close! [b]))
 
-(defn- attr-value [v]
+(defn- attr-value
+  [v]
   (if (keyword? v) (name v) (str v)))
 
 (defn- clean-attrs
@@ -30,7 +39,7 @@
 
 (defn apply-event!
   "Feeds one :wf/metric event to the backend. Returns nil, or why it was dropped: :unknown (not in
-  the catalog), :invalid (value not a number, or negative for a counter)."
+   the catalog), :invalid (value not a number, or negative for a counter)."
   [backend {:keys [metric value attrs]}]
   (if-let [{:keys [kind] allowed :attrs} (get t/catalog metric)]
     (let [attrs* (clean-attrs allowed attrs)]
@@ -63,7 +72,9 @@
     nil)
   (close! [_] nil))
 
-(defn memory-backend [] (MemoryBackend. (atom {})))
+(defn memory-backend
+  []
+  (MemoryBackend. (atom {})))
 
 (defn snapshot
   "{:counters {[metric attrs] sum} :gauges {[metric attrs] last} :histograms {[metric attrs] {...}}}"
@@ -93,8 +104,8 @@
 
 (defn start!
   "Starts the publisher when :enabled? is true and turns emission on; returns {:stop fn :dropped atom}
-  or nil when disabled. cfg is the :telemetry :otel map; :backend (an `Instruments`) replaces the
-  OTLP exporter, for tests."
+   or nil when disabled. cfg is the :telemetry :otel map; :backend (an `Instruments`) replaces the
+   OTLP exporter, for tests."
   [{:keys [enabled? backend] :as cfg}]
   (when enabled?
     (let [backend (or backend ((requiring-resolve 'wf.telemetry.otlp/open) cfg))

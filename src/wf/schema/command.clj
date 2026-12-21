@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.schema.command
   "Commands, :invoke requests, decide results and ctx (DESIGN 5.2, 4.4).
-  Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
-  :signal/deliver :timer/fire :job/execute :job/fail :job/update :job/delete :job/recalculate :incident/create
-  :incident/resolve :incident/annotate
-  :variables/set :conditions/evaluate :task/claim :task/assign :task/delegate :task/resolve
-  :task/complete :task/update :task/link :task/bpmn-error :task/escalate
-  :run/suspend :run/activate :run/modify :run/migrate :run/cancel,
-  :batch/suspend :batch/activate :batch/delete,
-  and, sent by the command service to a calling run, :call/return :call/error
-  :call/escalation :call/cancel.
-  Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
+   Command types: :run/start :step/complete :step/bpmn-error :step/fail :message/correlate
+   :signal/deliver :timer/fire :job/execute :job/fail :job/update :job/delete :job/recalculate :incident/create
+   :incident/resolve :incident/annotate
+   :variables/set :conditions/evaluate :task/claim :task/assign :task/delegate :task/resolve
+   :task/complete :task/update :task/link :task/bpmn-error :task/escalate
+   :run/suspend :run/activate :run/modify :run/migrate :run/cancel,
+   :batch/suspend :batch/activate :batch/delete,
+   and, sent by the command service to a calling run, :call/return :call/error
+   :call/escalation :call/cancel.
+   Invoke kinds: :handler :connector :bean. Result: {:events [Decided] :invoke nil-or-Invoke}."
   (:require [malli.core :as m]
             [malli.error :as me]
             [wf.schema.event :as ev]
@@ -19,7 +27,8 @@
 (def Vars [:map-of {:gen/max 3} :string v/Input])
 (def OptVars [:variables {:optional true} Vars])
 
-(defn- cmd [t & fields]
+(defn- cmd
+  [t & fields]
   [t (into [:map {:closed true} [:type [:= t]]
             [:actor {:optional true} [:maybe :string]]]
            fields)])
@@ -196,8 +205,12 @@
                     [:suspended {:optional true} :boolean]
                     [:priority {:optional true} [:maybe :int]]]]]])
 
-(defn- vfn [schema] (m/validator schema))
-(defn- efn [schema] (fn [x] (some-> (m/explain schema x) me/humanize)))
+(defn- vfn
+  [schema]
+  (m/validator schema))
+(defn- efn
+  [schema]
+  (fn [x] (some-> (m/explain schema x) me/humanize)))
 
 (def validator (vfn Command))
 (def explain (efn Command))
@@ -208,7 +221,9 @@
 (def ctx-validator (vfn Ctx))
 (def explain-ctx (efn Ctx))
 
-(defn valid? [c] (validator c))
+(defn valid?
+  [c]
+  (validator c))
 
 (defn generator
   "test.check generator for Command (requires test.check on the classpath)."

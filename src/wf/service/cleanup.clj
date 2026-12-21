@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.cleanup
   "History cleanup (DESIGN 6.7): deletes finished process trees and standalone decision
-  evaluations whose removal time has passed, for the definitions that :history/ttl enforces, in
-  that definition's mode. A tree with any open run is never touched. Each tree is one transaction,
-  so a failure leaves the others done. Also the cleanable reports.
+   evaluations whose removal time has passed, for the definitions that :history/ttl enforces, in
+   that definition's mode. A tree with any open run is never touched. Each tree is one transaction,
+   so a failure leaves the others done. Also the cleanable reports.
 
-  Config (`service`): :history (wf.service.history service), :ttl the :history/ttl config,
-  :clock (default Instant/now), :batch-size (default 100), :removal (wf.service.removal service;
-  given where the service does the `clean` process's work itself, as on H2, and run after each
-  cleanup)."
+   Config (`service`): :history (wf.service.history service), :ttl the :history/ttl config,
+   :clock (default Instant/now), :batch-size (default 100), :removal (wf.service.removal service;
+   given where the service does the `clean` process's work itself, as on H2, and run after each
+   cleanup)."
   (:require [wf.history.ttl :as ttl]
             [wf.id :as id]
             [wf.service.history :as history]
@@ -21,11 +29,14 @@
   [cfg]
   (merge {:clock #(Instant/now) :batch-size 100 :job (atom nil)} cfg))
 
-(defn- odt ^OffsetDateTime [^Instant t] (.atOffset t ZoneOffset/UTC))
+(defn- odt
+  ^OffsetDateTime [^Instant t]
+  (.atOffset t ZoneOffset/UTC))
 
 (def ^:private epoch (odt Instant/EPOCH))
 
-(defn- q [{:keys [history]} name params]
+(defn- q
+  [{:keys [history]} name params]
   (sql/call (:stmts (:store history)) name (:ds history) params))
 
 (defn- pages
@@ -41,13 +52,14 @@
                              (more (:removal_at l) (get l id-key)))))))))
      epoch (UUID. 0 0))))
 
-(defn- enforced [svc row]
+(defn- enforced
+  [svc row]
   (let [{:keys [enforce? mode]} (ttl/enforcement (:ttl svc) (:model_key row))]
     (when (and enforce? mode) mode)))
 
 (defn remove!
   "Carries out the pending erasures and purges where this service does that itself (:removal);
-  the result of wf.service.removal/run-once!, or nil."
+   the result of wf.service.removal/run-once!, or nil."
   [svc]
   (when-let [r (:removal svc)] (removal/run-once! r)))
 
@@ -73,7 +85,9 @@
 
 ;;; Job and configuration (as Camunda's /history/cleanup)
 
-(defn enabled? [svc] (ttl/enabled? (:ttl svc)))
+(defn enabled?
+  [svc]
+  (ttl/enabled? (:ttl svc)))
 
 (defn run-job!
   "POST /history/cleanup: cleans up at once, and remembers the job."
@@ -82,7 +96,9 @@
     (when (enabled? svc) (clean! svc))
     (reset! (:job svc) {:id (str (id/uuid7)) :created now :due (or (ttl/next-start (:window (:ttl svc)) now) now)})))
 
-(defn job [svc] @(:job svc))
+(defn job
+  [svc]
+  @(:job svc))
 
 (defn configuration
   "{:enabled? :window {:start :end} | nil}"
@@ -99,8 +115,8 @@
 
 (defn report
   "Rows {:definition-id :key :name :version :ttl :finished :cleanable} of definitions of `kind`
-  (:process or :decision), in key and version order; for :batch, rows {:type :ttl :finished
-  :cleanable} per batch type, in type order."
+   (:process or :decision), in key and version order; for :batch, rows {:type :ttl :finished
+   :cleanable} per batch type, in type order."
   [svc kind]
   (if (= kind :batch)
     (mapv (fn [r] {:type (:type r) :ttl nil :finished (long (:finished r))

@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.auth.core-test
   (:require [charred.api :as json]
             [clojure.string :as str]
@@ -12,25 +20,33 @@
                                 :body   {:principal (:wf/principal req)
                                          :headers   (keys (:headers req))}})}}])
 
-(defn- app [config accounts & [opts]]
+(defn- app
+  [config accounts & [opts]]
   (routes/handler {:auth         (auth/authenticator config accounts (or opts {}))
                    :extra-routes [whoami]}))
 
-(defn- call [h headers & {:keys [uri addr] :or {uri "/whoami" addr "10.0.0.1"}}]
+(defn- call
+  [h headers & {:keys [uri addr] :or {uri "/whoami" addr "10.0.0.1"}}]
   (let [r (h {:request-method :get :uri uri :headers headers :remote-addr addr})]
     (cond-> r (string? (:body r)) (update :body json/read-json :key-fn keyword))))
 
-(defn- bearer [h token] (call h {"authorization" (str "Bearer " token)}))
-(defn- who [r] (get-in r [:body :principal]))
+(defn- bearer
+  [h token]
+  (call h {"authorization" (str "Bearer " token)}))
+(defn- who
+  [r]
+  (get-in r [:body :principal]))
 
-(defn- oidc [url & {:as extra}]
+(defn- oidc
+  [url & {:as extra}]
   {:auth/mode :direct
    :auth/oidc (merge {:issuer url :audience "workflow"
                       :user-claim ["preferred_username"] :groups-claim ["realm_access" "roles"]
                       :group-map {"ops" "wf-operator"}}
                      extra)})
 
-(defn- claims [url & {:as extra}]
+(defn- claims
+  [url & {:as extra}]
   (let [now (quot (System/currentTimeMillis) 1000)]
     (merge {"iss" url "aud" "workflow" "exp" (+ now 600) "preferred_username" "ann"
             "realm_access" {"roles" ["ops" "unmapped"]}}

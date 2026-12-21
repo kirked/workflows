@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.authz.mapping
   "What Camunda 7.24 has and requires, as data.")
 
@@ -7,7 +15,9 @@
   "Ours, not Camunda's: fetch, lock, complete and fail external tasks and nothing else."
   :work-external-task)
 
-(defn- res [n perms] {:type n :permissions (into #{:none :all} perms)})
+(defn- res
+  [n perms]
+  {:type n :permissions (into #{:none :all} perms)})
 
 (def resources
   {:application (res 0 [:access])
@@ -51,18 +61,21 @@
 ;;; Commands: every clause must pass; a clause passes if any alternative does.
 ;;; Alternative: [resource permission id-key], :any meaning no particular resource.
 
-(defn- one [resource permission id-key] [[[resource permission id-key]]])
+(defn- one
+  [resource permission id-key]
+  [[[resource permission id-key]]])
 
 (defn- instance-op
   "Instance permission or the matching one on its definition; `extra` are finer
-  grained pairs Camunda also accepts."
+   grained pairs Camunda also accepts."
   [pi-perm pd-perm & extra]
   [(vec (concat (for [[a b] (partition 2 extra)
                       alt [[:process-instance a :run-id] [:process-definition b :definition-key]]]
                   alt)
                 [[:process-instance pi-perm :run-id] [:process-definition pd-perm :definition-key]]))])
 
-(defn- task-op [task-perm pd-perm & extra]
+(defn- task-op
+  [task-perm pd-perm & extra]
   [(vec (concat (for [[a b] (partition 2 extra)
                       alt [[:task a :task-id] [:process-definition b :definition-key]]]
                   alt)
@@ -92,9 +105,12 @@
   [[[:process-instance :create :any]]
    [[:process-definition :create-instance :definition-key]]])
 
-(defn- batch [permission] [[[:batch permission :any] [:batch :create :any]]])
+(defn- batch
+  [permission]
+  [[[:batch permission :any] [:batch :create :any]]])
 
-(defn- crud-ops [resource id-key]
+(defn- crud-ops
+  [resource id-key]
   {[resource :create] (one resource :create :any)
    [resource :read]   (one resource :read id-key)
    [resource :update] (one resource :update id-key)
@@ -208,7 +224,8 @@
 ;;; definition, run or task id that leads to the definition key. :read covers open
 ;;; rows and :history closed ones (:open names the flag).
 
-(defn- on [resource permission column & {:as more}]
+(defn- on
+  [resource permission column & {:as more}]
   (merge {:resource resource :permission permission :column column :type :uuid} more))
 
 (defn- instance-rows
@@ -217,7 +234,8 @@
   [(on :process-instance :read run-col)
    (on :process-definition permission definition-col :via via)])
 
-(defn- history [column via]
+(defn- history
+  [column via]
   [(on :process-definition :read-history column :via via)])
 
 (def ^:private subscriptions

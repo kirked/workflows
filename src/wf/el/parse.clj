@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.el.parse
   "Precedence parser: tokens to EDN AST.
-  Nodes: [:el/lit v] [:el/ref name] [:el/prop e name] [:el/index e k] [:el/fn name args]
-  [:el/method e name args] [:el/neg e] [:el/not e] [:el/empty e] [:el/if c a b]
-  [:el/concat parts] and binary [:el/+ a b] ... [:el/and a b] [:el/or a b]."
+   Nodes: [:el/lit v] [:el/ref name] [:el/prop e name] [:el/index e k] [:el/fn name args]
+   [:el/method e name args] [:el/neg e] [:el/not e] [:el/empty e] [:el/if c a b]
+   [:el/concat parts] and binary [:el/+ a b] ... [:el/and a b] [:el/or a b]."
   (:require [wf.el.lex :as lex]))
 
 (def ^:private reserved #{"and" "or" "not" "eq" "ne" "lt" "gt" "le" "ge" "div" "mod" "empty"
@@ -16,7 +24,8 @@
    {"+" :el/+ "-" :el/-}
    {"*" :el/* "/" :el/div "div" :el/div "%" :el/mod "mod" :el/mod}])
 
-(defn- parse-tokens [toks]
+(defn- parse-tokens
+  [toks]
   (let [toks (vec toks)
         n (count toks)
         i (volatile! 0)

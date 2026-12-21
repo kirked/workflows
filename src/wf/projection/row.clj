@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.projection.row
   "Pure mapping from events to projection operations. An operation is [statement-name params]
-  for a statement of resources/sql/*/projection.sql, or [:upsert-variable p] / [:delete-history p]
-  / [:fn f] for the few that need more than one statement (see wf.projection.sql/exec!).
-  Instants stay instants here; the executor converts. Mapping depends only on the event and the
-  context {:run-id :root-id :definition-id :period :stream-kind}, never on current table contents,
-  so incremental projection and rebuild agree."
+   for a statement of resources/sql/*/projection.sql, or [:upsert-variable p] / [:delete-history p]
+   / [:fn f] for the few that need more than one statement (see wf.projection.sql/exec!).
+   Instants stay instants here; the executor converts. Mapping depends only on the event and the
+   context {:run-id :root-id :definition-id :period :stream-kind}, never on current table contents,
+   so incremental projection and rebuild agree."
   (:require [charred.api :as c]
             [clojure.walk :as walk]
             [wf.codec :as codec]
@@ -14,7 +22,7 @@
 
 (defmulti project-event
   "Operations for one event. Extension point: add a method per event type of a table that is not
-  projected yet (see wf.projection/unprojected). Default: no operations."
+   projected yet (see wf.projection/unprojected). Default: no operations."
   (fn [_ctx event] (:type event)))
 
 (defmethod project-event :default [_ _] [])
@@ -31,10 +39,11 @@
 
 (def ^:dynamic *step-type*
   "(fn [definition-id process-step-id]) giving Camunda's activity type, or nil. The log does not
-  carry it; wf.service may bind or set this from the deployed model. Refined by wait events."
+   carry it; wf.service may bind or set this from the deployed model. Refined by wait events."
   (fn [_ _] nil))
 
-(defn- sorted-deep [x]
+(defn- sorted-deep
+  [x]
   (walk/postwalk (fn [v] (if (map? v) (into (sorted-map-by #(compare (str %1) (str %2))) v) v)) x))
 
 (defn canonical-json
@@ -42,7 +51,9 @@
   [x]
   (when (some? x) (c/write-json-str (sorted-deep x))))
 
-(defn- b64 ^String [^bytes bs] (.encodeToString (Base64/getEncoder) bs))
+(defn- b64
+  ^String [^bytes bs]
+  (.encodeToString (Base64/getEncoder) bs))
 
 (defn value-columns
   "Typed value => {:type :text-value :num-value :file-id :meta}; meta is JSON text or nil."
@@ -78,7 +89,9 @@
   (when (and state (#{:active :suspended} (:run/status state)))
     (canonical-json (c/read-json (codec/encode-state state :json)))))
 
-(defn- step-ctx [ctx] (select-keys ctx [:run-id :root-id :definition-id :period]))
+(defn- step-ctx
+  [ctx]
+  (select-keys ctx [:run-id :root-id :definition-id :period]))
 
 (defn next-ctx
   "Context after an event."
@@ -170,7 +183,8 @@
                           :started-at at :seq seq)]
      [:set-run-start-step {:run-id (:run-id ctx) :period (:period ctx) :process-step process-step}]]))
 
-(defn- end-step [ctx {:keys [data at]} status task-status task-reason incident-status]
+(defn- end-step
+  [ctx {:keys [data at]} status task-status task-reason incident-status]
   (let [id (:step-id data)]
     [[:close-step {:step-id id :status status :ended-at at}]
      [:close-step-task-variables {:step-id id}]
@@ -435,7 +449,8 @@
   (into [[:delete-job {:job-id (:job-id data)}]]
         (batch-job (:stream/id e) (:next-job-id data) "monitor" {:due (:due data) :at at})))
 
-(defn- batch-teardown [batch-id]
+(defn- batch-teardown
+  [batch-id]
   [[:delete-batch-incidents {:batch-id batch-id}]
    [:delete-batch-jobs {:batch-id batch-id}]
    [:delete-batch-job-definitions {:batch-id batch-id}]])
@@ -517,18 +532,21 @@
 
 ;;; identity and access
 
-(defn- identity-row [{:keys [stream/id seq]} kind identity-id]
+(defn- identity-row
+  [{:keys [stream/id seq]} kind identity-id]
   {:kind kind :identity-id identity-id :stream-id id :revision seq
    :name nil :type nil :first-name nil :last-name nil :email nil})
 
-(defn- user-row [{:keys [data] :as e}]
+(defn- user-row
+  [{:keys [data] :as e}]
   [[:upsert-identity (merge (identity-row e "user" (:user-id data))
                             (select-keys data [:first-name :last-name :email]))]])
 
 (defmethod project-event :identity/user-created [_ e] (user-row e))
 (defmethod project-event :identity/user-updated [_ e] (user-row e))
 
-(defn- group-row [{:keys [data] :as e}]
+(defn- group-row
+  [{:keys [data] :as e}]
   [[:upsert-identity (assoc (identity-row e "group" (:group-id data))
                             :name (:name data) :type (:group-type data))]])
 
@@ -551,7 +569,8 @@
 (defmethod project-event :identity/membership-removed [_ {:keys [data]}]
   [[:delete-membership (select-keys data [:user-id :group-id])]])
 
-(defn- rule-row [{:keys [data stream/id]}]
+(defn- rule-row
+  [{:keys [data stream/id]}]
   [[:upsert-rule {:access-rule-id id :effect (name (:effect data))
                   :user-id (:user-id data) :group-id (:group-id data)
                   :resource-type (:resource-type data) :resource-id (:resource-id data)
@@ -564,7 +583,8 @@
 (defmethod project-event :access-rule/deleted [_ {:keys [stream/id]}]
   [[:delete-rule {:access-rule-id id}]])
 
-(defn- filter-row [{:keys [data stream/id]}]
+(defn- filter-row
+  [{:keys [data stream/id]}]
   [[:upsert-filter {:filter-id id :resource-type (:resource-type data) :name (:name data)
                     :owner (:owner data) :query (:query data) :properties (:properties data)}]])
 

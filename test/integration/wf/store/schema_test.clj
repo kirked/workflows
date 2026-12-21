@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.schema-test
   "The 21 tables of STORAGE.md on both databases: shape, keys, partitions,
-  role rights and migration round trip."
+   role rights and migration round trip."
   (:require [clojure.set :as set]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -48,10 +56,12 @@
          ~@body)
        (finally (stop#)))))
 
-(defn- q [ds sql & params]
+(defn- q
+  [ds sql & params]
   (jdbc/execute! ds (into [sql] params) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- primary-keys [ds]
+(defn- primary-keys
+  [ds]
   (reduce (fn [acc {:keys [table_name column_name]}]
             (update acc (str/lower-case table_name) (fnil conj #{}) (str/lower-case column_name)))
           {}
@@ -62,7 +72,8 @@
                   AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name
                  WHERE tc.constraint_type = 'PRIMARY KEY' AND lower(tc.table_schema) = 'wf'")))
 
-(defn- denied? [f]
+(defn- denied?
+  [f]
   (try (f) false
        (catch SQLException e (boolean (re-find #"permission denied" (str (.getMessage e)))))))
 
@@ -74,7 +85,8 @@
     (try (f c)
          (finally (jdbc/execute! c ["RESET ROLE"])))))
 
-(defn- rollback-all! [kind ds]
+(defn- rollback-all!
+  [kind ds]
   (repl/rollback {:datastore (rjdbc/sql-database ds) :migrations (migrate/migrations kind)}
                  (count (migrate/migrations kind))))
 

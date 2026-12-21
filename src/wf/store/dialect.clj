@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.dialect
   "Everything that differs between PostgreSQL and H2 apart from SQL text.
-  Nothing outside wf.store.* may test the database kind (D6.10)."
+   Nothing outside wf.store.* may test the database kind (D6.10)."
   (:require [next.jdbc :as jdbc]))
 
 (def kinds #{:h2 :postgres})
@@ -31,8 +39,8 @@
 
 (defn with-migration-lock
   "Calls (f conn) holding the migration lock on one dedicated connection.
-  PostgreSQL: session advisory lock, so nodes starting together queue up.
-  H2: one process only, so no lock."
+   PostgreSQL: session advisory lock, so nodes starting together queue up.
+   H2: one process only, so no lock."
   [kind ds f]
   (with-open [conn (jdbc/get-connection ds)]
     (case (check-kind! kind)

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.runtime-test
   "Process definition, process instance, execution and variable resources through the Jetty
-  adapter, on H2 and, with Docker, PostgreSQL."
+   adapter, on H2 and, with Docker, PostgreSQL."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -29,7 +37,8 @@
   </bpmn:process>
 </bpmn:definitions>")
 
-(defn- send! [port method path {:keys [body content-type]}]
+(defn- send!
+  [port method path {:keys [body content-type]}]
   (let [req (-> (HttpRequest/newBuilder (URI. (str "http://127.0.0.1:" port "/engine-rest" path)))
                 (.method (str/upper-case (name method))
                          (if body
@@ -47,7 +56,8 @@
   ([env method path body]
    (send! (:port env) method path {:body (json/write-json-str body) :content-type "application/json"})))
 
-(defn- deploy! [env]
+(defn- deploy!
+  [env]
   (let [b "xxBOUNDARYxx"
         part (str "--" b "\r\nContent-Disposition: form-data; name=\"a\"; filename=\"inst.bpmn\"\r\n"
                   "Content-Type: application/octet-stream\r\n\r\n" model "\r\n--" b "--\r\n")
@@ -56,7 +66,8 @@
     (assert (= 200 st) (pr-str body))
     (key (first (get body "deployedProcessDefinitions")))))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -77,13 +88,18 @@
             (finally (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
-(defn- enc [s] (URLEncoder/encode (str s) "UTF-8"))
+(defn- enc
+  [s]
+  (URLEncoder/encode (str s) "UTF-8"))
 
-(defn- error [[st b]] [st (get b "type") (get b "message")])
+(defn- error
+  [[st b]]
+  [st (get b "type") (get b "message")])
 
 (deftest definitions
   (run-kinds

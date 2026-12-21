@@ -1,22 +1,30 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.correlate
   "Message correlation (DESIGN 8.1; Camunda 7.24 MessageCorrelationBuilder), over subscription rows
-  (wf.query :message-subscription) and the command service.
+   (wf.query :message-subscription) and the command service.
 
-  Like Camunda, waiting executions are tried first; only when none match is the message a start
-  message, which then ignores correlation keys and the instance id and gives the new run the
-  business key. Start messages and signals match the start subscriptions of definitions that are
-  not suspended (see wf.service.deploy); conditional start events are read from the models.
+   Like Camunda, waiting executions are tried first; only when none match is the message a start
+   message, which then ignores correlation keys and the instance id and gives the new run the
+   business key. Start messages and signals match the start subscriptions of definitions that are
+   not suspended (see wf.service.deploy); conditional start events are read from the models.
 
-  Service (`service`): {:ds :kind :command} where :command is a wf.service.command service.
+   Service (`service`): {:ds :kind :command} where :command is a wf.service.command service.
 
-  `correlate!` takes
-    :name :business-key :run-id (uuid) :run-id-text :correlation-keys {name typed}
-    :local-keys {name typed} :variables {name typed} :all? :variables-in-result? :without-tenant?
-  and returns {:results [...]}, each
-    {:type :execution :run-id :step-id :variables}
-    {:type :start :run-id :definition-id :key :version :business-key :ended? :variables}
-  Failures are ex-info with :type :correlate/mismatch (Camunda's 400 text in the message) or
-  :correlate/invalid."
+   `correlate!` takes
+     :name :business-key :run-id (uuid) :run-id-text :correlation-keys {name typed}
+     :local-keys {name typed} :variables {name typed} :all? :variables-in-result? :without-tenant?
+   and returns {:results [...]}, each
+     {:type :execution :run-id :step-id :variables}
+     {:type :start :run-id :definition-id :key :version :business-key :ended? :variables}
+   Failures are ex-info with :type :correlate/mismatch (Camunda's 400 text in the message) or
+   :correlate/invalid."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -28,16 +36,22 @@
             [wf.service.command :as cmd]
             [wf.store.events :as events]))
 
-(defn service [{:keys [kind] :as cfg}]
+(defn service
+  [{:keys [kind] :as cfg}]
   (assoc cfg :engine (q/engine kind) :models (atom {})))
 
-(defn- fail [type msg & {:as data}] (throw (ex-info msg (assoc data :type type))))
+(defn- fail
+  [type msg & {:as data}]
+  (throw (ex-info msg (assoc data :type type))))
 
-(defn- fetch [{:keys [ds engine]} spec] (:items (q/fetch! ds engine spec)))
+(defn- fetch
+  [{:keys [ds engine]} spec]
+  (:items (q/fetch! ds engine spec)))
 
 ;;; Definitions and their start events
 
-(defn- model [{:keys [ds command models]} definition-id]
+(defn- model
+  [{:keys [ds command models]} definition-id]
   (or (@models definition-id)
       (let [m ((:load-model command) ds definition-id)]
         (swap! models assoc definition-id m)
@@ -54,7 +68,7 @@
 
 (defn start-events
   "[{:definition-id :key :version :element}] of the none-subprocess start events of `kind` in the
-  given definition rows."
+   given definition rows."
   [svc kind defs]
   (vec (for [d defs
              :let [did (id/text->uuid (:id d))
@@ -66,7 +80,7 @@
 
 (defn start-targets
   "Targets for start-run! of the start subscriptions of `kind` (:message :signal) with the name,
-  suspended definitions left out."
+   suspended definitions left out."
   [{:keys [ds]} kind event-name]
   (mapv (fn [r] {:definition-id (:definition_id r) :key (:model_key r) :version (:version r)
                  :element {:id (:process_step_id r)}})
@@ -87,7 +101,8 @@
                   business-key (assoc :business-key business-key)
                   (seq variables) (assoc :variables variables))))
 
-(defn start-result [{:keys [key version definition-id] :as target} business-key r]
+(defn start-result
+  [{:keys [key version definition-id] :as target} business-key r]
   {:type :start :run-id (:run-id r) :op-id (:op-id r) :definition-id definition-id :key key :version version
    :business-key business-key
    :ended? (boolean (#{:completed :canceled :failed} (:run/status (:state r))))})
@@ -103,10 +118,12 @@
         (update-vals (get vs run-id) :value))
       {})))
 
-(defn- with-vars [svc result want?]
+(defn- with-vars
+  [svc result want?]
   (cond-> result want? (assoc :variables (run-variables svc (:run-id result)))))
 
-(defn- var-cond [name t]
+(defn- var-cond
+  [name t]
   (let [x (expr/value->plain t)]
     (when-not (or (nil? x) (string? x) (boolean? x) (number? x) (inst? x))
       (fail :correlate/invalid (str "Correlation key '" name "' of type " (clojure.core/name (:type t))
@@ -117,7 +134,7 @@
 
 (defn subscriptions
   "Subscription rows of an entity (:message-subscription or :signal-subscription) with their ids
-  as uuids, oldest first. Start subscriptions (no run) are left out."
+   as uuids, oldest first. Start subscriptions (no run) are left out."
   [svc entity filter]
   (->> (fetch svc {:entity entity :filter filter :sort [{:by "created" :order "asc"}]})
        (keep (fn [r]
@@ -166,7 +183,8 @@
 
 ;;; Camunda's texts
 
-(defn- show-keys [m]
+(defn- show-keys
+  [m]
   (if (empty? m)
     "null"
     (str "{\n"
@@ -174,24 +192,28 @@
                       (str "  " k " => Untyped value '" (expr/value->plain t) "', isTransient = false\n")))
          "}")))
 
-(defn- correlation-set [{:keys [business-key run-id-text correlation-keys local-keys without-tenant?]}]
+(defn- correlation-set
+  [{:keys [business-key run-id-text correlation-keys local-keys without-tenant?]}]
   (str "CorrelationSet [businessKey=" (or business-key "null") ", processInstanceId=" (or run-id-text "null")
        ", processDefinitionId=null, correlationKeys=" (show-keys correlation-keys)
        ", localCorrelationKeys=" (show-keys local-keys)
        ", tenantId=null, isTenantIdSet=" (boolean without-tenant?) ", isExecutionsOnly=false]"))
 
-(defn- none! [name]
+(defn- none!
+  [name]
   (fail :correlate/mismatch
         (str "Cannot correlate message '" name "': No process definition or execution matches the parameters")))
 
-(defn- many! [req what n]
+(defn- many!
+  [req what n]
   (fail :correlate/mismatch
         (str "ENGINE-13031 Cannot correlate a message with name '" (:name req) "' to a single " what
              ". " n " " what "s match the correlation keys: " (correlation-set req))))
 
 ;;; Delivery
 
-(defn- deliver! [{:keys [command] :as svc} {:keys [name variables variables-in-result?]} sub]
+(defn- deliver!
+  [{:keys [command] :as svc} {:keys [name variables variables-in-result?]} sub]
   (try
     (let [r (cmd/execute! command (:run-id sub)
                           (cond-> {:type :message/correlate :name name :step-id (:step-id sub)}
@@ -203,16 +225,19 @@
         nil
         (throw e)))))
 
-(defn- start! [svc {:keys [business-key variables variables-in-result?]} target]
+(defn- start!
+  [svc {:keys [business-key variables variables-in-result?]} target]
   (let [r (start-run! svc target business-key variables)]
     (with-vars svc (start-result target business-key r) variables-in-result?)))
 
-(defn- check-delivery! [{:keys [ds]} subs]
+(defn- check-delivery!
+  [{:keys [ds]} subs]
   (when authz/*authz*
     (doseq [run-id (distinct (map :run-id subs))]
       (authz/check! :message/correlate (authz/run-ids ds run-id)))))
 
-(defn- check-starts! [targets]
+(defn- check-starts!
+  [targets]
   (doseq [t targets]
     (authz/check! :run/start {:definition-key (:key t)})))
 

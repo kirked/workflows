@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.dmn.parse-test
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
@@ -5,10 +13,13 @@
             [wf.schema.dmn :as schema]
             [wf.xml :as xml]))
 
-(defn- load-model [n]
+(defn- load-model
+  [n]
   (p/parse (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models/dmn" n)))))
 
-(defn- kinds [ms k] (set (map :kind (get ms k))))
+(defn- kinds
+  [ms k]
+  (set (map :kind (get ms k))))
 
 (deftest all-fixtures-validate
   (doseq [n ["discount.dmn" "policies.dmn" "languages.dmn" "broken.dmn" "modeler.dmn"]]

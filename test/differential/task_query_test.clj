@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.task-query-test
   "Task queries (GET and POST /task, /task/count, with every filter, orQueries and sorting) and
-  saved filters (/filter) against Camunda 7.24 and an in-process target on H2. Camunda's job
-  executor must be off. By design these differ from Camunda and are not asserted:
-  - GET variable values are typed, so numbers are not compared as text.
-  - A filter keeps taskIdIn and withCandidateGroups; Camunda drops them on a round trip.
-  - Expressions evaluate only the forms of wf.http.taskquery."
+   saved filters (/filter) against Camunda 7.24 and an in-process target on H2. Camunda's job
+   executor must be off. By design these differ from Camunda and are not asserted:
+   - GET variable values are typed, so numbers are not compared as text.
+   - A filter keeps taskIdIn and withCandidateGroups; Camunda drops them on a round trip.
+   - Expressions evaluate only the forms of wf.http.taskquery."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clojure.walk :as walk]
@@ -29,17 +37,24 @@
   ([method path body] (cond-> {:method method :path (str "/engine-rest" path)}
                         body (assoc :body body))))
 
-(defn- enc [v] (URLEncoder/encode (str v) "UTF-8"))
+(defn- enc
+  [v]
+  (URLEncoder/encode (str v) "UTF-8"))
 
 ;; values are encoded; ${...} is substituted in the path
-(defn- query [path q]
+(defn- query
+  [path q]
   (req :get (str path "?" (str/join "&" (map (fn [[k v]] (str (name k) "=" (str/replace (enc v) #"%24%7B(\w+)%7D" "\\${$1}")))
                                              q)))))
 
 (def ^:private run-id (subs (str (random-uuid)) 0 8))
-(defn- cid [s] (str s "-" run-id))
+(defn- cid
+  [s]
+  (str s "-" run-id))
 (def ^:private suffix (str "-" run-id))
-(defn- fname [s] (str s suffix))
+(defn- fname
+  [s]
+  (str s suffix))
 
 (def ^:private deploy
   {:method :post :path "/engine-rest/deployment/create"
@@ -48,7 +63,8 @@
    :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
    :save {:dep [:body "id"]}})
 
-(defn- start [who bk save]
+(defn- start
+  [who bk save]
   (assoc (req :post "/process-definition/key/tl/start"
               {:businessKey bk
                :variables {:who {:value who} :fu {:value "2027-02-01T00:00:00Z"} :log {:value ""}
@@ -56,8 +72,12 @@
          :ignore [[:body "links"]]
          :save {save [:body "id"]}))
 
-(defn- create [id body] (req :post "/task/create" (assoc body :id (cid id))))
-(defn- on [method id suffix & [body]] (req method (str "/task/" (cid id) suffix) body))
+(defn- create
+  [id body]
+  (req :post "/task/create" (assoc body :id (cid id))))
+(defn- on
+  [method id suffix & [body]]
+  (req method (str "/task/" (cid id) suffix) body))
 
 (def ^:private setup
   [(start "ann" "BK-1" :pi)

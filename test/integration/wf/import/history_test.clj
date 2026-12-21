@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.history-test
   "Background history import (DESIGN 11.5) against Camunda 7.24: what the compatible history API
-  returns for imported runs is what Camunda returns for the originals, also for a run that was
-  live at import and finished before its earlier history arrived. Needs Docker."
+   returns for imported runs is what Camunda returns for the originals, also for a run that was
+   live at import and finished before its earlier history arrived. Needs Docker."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -32,7 +40,8 @@
 
 ;;; Environment
 
-(defn- service-ds ^HikariDataSource [cfg]
+(defn- service-ds
+  ^HikariDataSource [cfg]
   (if (= :postgres (:db/kind cfg))
     (let [c (HikariConfig.)]
       (.setJdbcUrl c (:db/url cfg))
@@ -43,7 +52,8 @@
       (HikariDataSource. c))
     (datasource/open (assoc cfg :db/pool {:max-size 8}))))
 
-(defn- with-target [kind f]
+(defn- with-target
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -83,7 +93,9 @@
                {:workerId worker :errorMessage "boom" :errorDetails "d" :retries 0 :retryTimeout 0})
       (cam/complete-external! c (:id x) worker {}))))
 
-(defn- start! [c key vars bk] (:id (cam/start-run c key vars bk)))
+(defn- start!
+  [c key vars bk]
+  (:id (cam/start-run c key vars bk)))
 
 (defn- seed!
   "Runs of every outcome, and one live at the import. Returns {:name id}."
@@ -109,7 +121,9 @@
   (when s
     (.toEpochMilli (.toInstant (OffsetDateTime/parse (str/replace s #"([+-]\d\d)(\d\d)$" "$1:$2"))))))
 
-(defn- tree-of [c root] (mapv :id (cam/req c :get (str "/history/process-instance?rootProcessInstanceId=" root))))
+(defn- tree-of
+  [c root]
+  (mapv :id (cam/req c :get (str "/history/process-instance?rootProcessInstanceId=" root))))
 
 (defn- digest
   "The history of the process instances as a comparable value, from `get` (fn [path] -> body)."
@@ -134,7 +148,7 @@
 
 (defn- loose
   "A run that went on in both engines after the import: what its steps and variables are, not when
-  or of which exact type."
+   or of which exact type."
   [d]
   (-> d
       (update :proc select-keys [:businessKey :state :processDefinitionKey])
@@ -153,7 +167,8 @@
 
 ;;; Scenario
 
-(defn- verified? [{:keys [admin kind]}]
+(defn- verified?
+  [{:keys [admin kind]}]
   (let [r (verify/verify {:ds admin :kind kind :ring (keys/from-pair "k1" (keys/generate))} {})]
     (when-not (:ok r) (println (pr-str (:findings r))))
     (:ok r)))
@@ -207,7 +222,9 @@
                           (is (verified? env)))))))))))
         (finally ((:stop c)))))))
 
-(defn- user-task [c run] (:id (first (cam/tasks c run))))
+(defn- user-task
+  [c run]
+  (:id (first (cam/tasks c run))))
 
 (defn- clear!
   "Ends every running instance, so that a scenario starts from the ones it makes."

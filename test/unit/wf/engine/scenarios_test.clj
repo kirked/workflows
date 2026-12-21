@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.scenarios-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :as s]
@@ -54,7 +62,9 @@
     (s/finish-at drv "after")
     (is (s/ended? drv))))
 
-(defn- vars [& ks] (zipmap ks (repeat true)))
+(defn- vars
+  [& ks]
+  (zipmap ks (repeat true)))
 
 (deftest inclusive-basic
   (testing "fork evaluates all conditions; join waits for the taken branches"

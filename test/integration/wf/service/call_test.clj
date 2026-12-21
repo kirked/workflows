@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.call-test
   "Call activities and signal throws across runs, on H2 and, with Docker, PostgreSQL."
   (:require [clojure.java.io :as io]
@@ -11,7 +19,8 @@
             [wf.store.migrate :as migrate]
             [wf.store.test-db :as test-db]))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 4}))]
@@ -22,7 +31,8 @@
               :deploy (deploy/service {:ds ds :kind kind :command command})})))
       (finally (stop)))))
 
-(defn- deploy! [env & models]
+(defn- deploy!
+  [env & models]
   (->> (deploy/deploy! (:deploy env)
                        {:name "call"
                         :resources (for [m models]
@@ -33,11 +43,13 @@
        :definitions
        (into {} (map (juxt :model-key :definition-id)))))
 
-(defn- start! [env definition-id variables]
+(defn- start!
+  [env definition-id variables]
   (:run-id (cmd/execute! (:command env) nil
                          {:type :run/start :definition-id definition-id :variables variables})))
 
-(defn- q [env sql]
+(defn- q
+  [env sql]
   (jdbc/execute! (:ds env) [sql] {:builder-fn rs/as-unqualified-lower-maps}))
 
 (defn- runs
@@ -47,7 +59,9 @@
         (q env (str "SELECT d.model_key, r.status FROM wf.runs r JOIN wf.definitions d"
                     " ON d.definition_id = r.definition_id ORDER BY r.run_id"))))
 
-(defn- string [s] {:type :string :value s})
+(defn- string
+  [s]
+  {:type :string :value s})
 
 (deftest call-and-cancel
   (doseq [kind (test-db/kinds)]

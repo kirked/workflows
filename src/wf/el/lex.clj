@@ -1,17 +1,31 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.el.lex
   "Template splitting and expression tokenizer. Tokens: [:num n] [:str s] [:word w] [:op o] with :pos meta.")
 
-(defn fail [msg pos]
+(defn fail
+  [msg pos]
   (throw (ex-info (str "EL parse error: " msg " at " pos) {:type :el/parse-error :pos pos})))
 
 (def ^:private num-re #"(?:\d+\.\d+|\d+|\.\d+)(?:[eE][+-]?\d+)?")
 (def ^:private ops3 ["==" "!=" "<=" ">=" "&&" "||"])
 (def ^:private ops1 (set "+-*/%()[].,?:<>!"))
 
-(defn- word-start? [c] (Character/isJavaIdentifierStart (char c)))
-(defn- word-part? [c] (Character/isJavaIdentifierPart (char c)))
+(defn- word-start?
+  [c]
+  (Character/isJavaIdentifierStart (char c)))
+(defn- word-part?
+  [c]
+  (Character/isJavaIdentifierPart (char c)))
 
-(defn- read-string-lit [^String s i]
+(defn- read-string-lit
+  [^String s i]
   (let [q (.charAt s i)
         sb (StringBuilder.)]
     (loop [j (inc i)]
@@ -25,16 +39,19 @@
                        (fail "invalid escape" j)))
           :else (do (.append sb c) (recur (inc j))))))))
 
-(defn- parse-num [^String t]
+(defn- parse-num
+  [^String t]
   (if (re-matches #"\d+" t)
     (try (Long/parseLong t) (catch NumberFormatException _ (bigint (biginteger t))))
     (Double/parseDouble t)))
 
-(defn- tok [t v pos] (with-meta [t v] {:pos pos}))
+(defn- tok
+  [t v pos]
+  (with-meta [t v] {:pos pos}))
 
 (defn tokenize
   "Tokenize an expression body starting at i; stops after the closing }.
-  Returns [tokens next-index]."
+   Returns [tokens next-index]."
   [^String s i]
   (let [n (count s)]
     (loop [j i, out []]

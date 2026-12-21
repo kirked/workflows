@@ -1,13 +1,27 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.timer-test
   (:require [clojure.test :refer [deftest is testing]]
             [wf.engine.timer :as timer])
   (:import (java.time Duration Instant LocalDateTime Period ZoneOffset ZonedDateTime)))
 
 (def now (Instant/parse "2026-01-31T10:00:00Z"))
-(defn- i [s] (Instant/parse s))
-(defn- due [k v & [opts]] (:due (timer/arm k v now opts)))
-(defn- err [k v] (try (timer/arm k v now) nil
-                      (catch clojure.lang.ExceptionInfo e (::timer/error (ex-data e)))))
+(defn- i
+  [s]
+  (Instant/parse s))
+(defn- due
+  [k v & [opts]]
+  (:due (timer/arm k v now opts)))
+(defn- err
+  [k v]
+  (try (timer/arm k v now) nil
+       (catch clojure.lang.ExceptionInfo e (::timer/error (ex-data e)))))
 
 (deftest durations
   (is (= (i "2026-01-31T11:00:00Z") (due :duration "PT1H")))

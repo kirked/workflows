@@ -19,7 +19,7 @@ JSON and EDN. The response format follows `Accept` (`application/json` or `appli
 
 Every `/api` route except `GET /api/status/live` and `/api/status/ready` needs credentials: `Authorization: Basic ...` for a local account, `Authorization: Bearer <jwt>` when OIDC is configured, or the gateway's headers in upstream mode (OPERATIONS.md). No credentials gives 401 with `WWW-Authenticate: Basic realm="default"`.
 
-Authorization uses Camunda's model of global, grant and revoke rules by user, group and resource (DESIGN 9.2). Lists return only what the caller may read, and counts and paging agree with that. A denied command or read is 403 `authorization/denied`.
+Authorization uses a model of global, grant and revoke rules by user, group and resource, similar to Camunda 7's (DESIGN 9.2). Lists return only what the caller may read, and counts and paging agree with that. A denied command or read is 403 `authorization/denied`.
 
     curl -u alice:secret http://localhost:8080/api/definitions
 

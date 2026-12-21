@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.preflight.db
   "Read-only Camunda 7 source: model XML and counts (DESIGN 11.2, 11.3 step 1).
-  SQL is plain enough to run on PostgreSQL and H2. Every query is a SELECT."
+   SQL is plain enough to run on PostgreSQL and H2. Every query is a SELECT."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs])
@@ -15,29 +23,35 @@
     (.setAutoCommit true)
     (.setReadOnly true)))
 
-(defn- q [conn sql & params]
+(defn- q
+  [conn sql & params]
   (jdbc/execute! conn (into [sql] params) {:builder-fn rs/as-unqualified-lower-maps}))
 
 ;; optional tables (CMMN, batches) may be absent; nil then
-(defn- try-q [conn sql]
+(defn- try-q
+  [conn sql]
   (try (q conn sql) (catch SQLException _ nil)))
 
-(defn- tbl [{:keys [schema prefix]} n]
+(defn- tbl
+  [{:keys [schema prefix]} n]
   (str (when schema (str schema ".")) prefix n))
 
-(defn- ->bytes ^bytes [b]
+(defn- ->bytes
+  ^bytes [b]
   (cond (bytes? b) b
         (instance? Blob b) (.getBytes ^Blob b 1 (int (.length ^Blob b)))))
 
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-(defn id-format [s]
+(defn id-format
+  [s]
   (cond (nil? s) nil
         (re-matches #"[0-9]+" s) :numeric
         (re-matches uuid-re s) :uuid
         :else :other))
 
-(defn- id-formats [conn o]
+(defn- id-formats
+  [conn o]
   (let [tally (fn [sql f]
                 (reduce (fn [m row] (update m (id-format (f (:id_ row))) (fnil inc 0)))
                         {} (jdbc/plan conn [sql] {:builder-fn rs/as-unqualified-lower-maps})))]
@@ -46,7 +60,8 @@
      :definitions (tally (str "SELECT ID_ FROM " (tbl o "ACT_RE_PROCDEF")) #(last (str/split % #":")))
      :runs (tally (str "SELECT ID_ FROM " (tbl o "ACT_RU_EXECUTION") " WHERE PARENT_ID_ IS NULL") identity)}))
 
-(defn- grouped-sources [conn o table kind runs]
+(defn- grouped-sources
+  [conn o table kind runs]
   (->> (q conn (str "SELECT ID_, KEY_, VERSION_, DEPLOYMENT_ID_, RESOURCE_NAME_, TENANT_ID_ FROM "
                     (tbl o table) " ORDER BY KEY_, VERSION_"))
        (group-by (juxt :deployment_id_ :resource_name_))
@@ -67,7 +82,8 @@
                            (throw (ex-info "model resource missing in ACT_GE_BYTEARRAY"
                                            {:deployment dep :resource res}))))}))))
 
-(defn- tenants [conn o]
+(defn- tenants
+  [conn o]
   (let [by (fn [k table where]
              (for [r (q conn (str "SELECT TENANT_ID_, COUNT(*) AS C FROM " (tbl o table)
                                   " WHERE TENANT_ID_ IS NOT NULL" where " GROUP BY TENANT_ID_"))]
@@ -79,7 +95,8 @@
          (reduce (fn [m [t k n]] (assoc-in m [t k] n)) (sorted-map))
          (mapv (fn [[t m]] (merge {:tenant t} m))))))
 
-(defn- java-serialized [conn o labels]
+(defn- java-serialized
+  [conn o labels]
   (->> (q conn (str "SELECT PROC_DEF_ID_, NAME_, TYPE_, TEXT_, TEXT2_, COUNT(*) AS C,"
                     " COUNT(DISTINCT PROC_INST_ID_) AS R FROM " (tbl o "ACT_RU_VARIABLE")
                     " WHERE TYPE_ = 'serializable' OR TEXT_ LIKE '%java-serialized%'"
@@ -90,14 +107,16 @@
                       :count (long (:c r))
                       :runs (long (:r r))}))))
 
-(defn- cmmn [conn o]
+(defn- cmmn
+  [conn o]
   (let [defs (try-q conn (str "SELECT KEY_, VERSION_, TENANT_ID_ FROM " (tbl o "ACT_RE_CASE_DEF")
                               " ORDER BY KEY_, VERSION_"))
         open (try-q conn (str "SELECT COUNT(*) AS C FROM " (tbl o "ACT_RU_CASE_EXECUTION")))]
     {:definitions (mapv (fn [r] {:key (:key_ r) :version (:version_ r) :tenant (:tenant_id_ r)}) defs)
      :open-executions (long (or (:c (first open)) 0))}))
 
-(defn- batches [conn o]
+(defn- batches
+  [conn o]
   (mapv (fn [r] {:type (:type_ r) :count (long (:c r)) :total-jobs (some-> (:j r) long)})
         (try-q conn (str "SELECT TYPE_, COUNT(*) AS C, SUM(TOTAL_JOBS_) AS J FROM " (tbl o "ACT_RU_BATCH")
                          " GROUP BY TYPE_"))))
@@ -114,7 +133,7 @@
 
 (defn scan
   "{:sources [{:name :kind :procs :load}] :db {...}} for an open connection.
-  opts: :schema :prefix select one engine's tables."
+   opts: :schema :prefix select one engine's tables."
   [conn opts]
   (let [o (select-keys opts [:schema :prefix])
         runs (into {} (map (fn [r] [(:proc_def_id_ r) (long (:c r))]))

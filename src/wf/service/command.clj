@@ -1,37 +1,45 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.command
   "Command service (DESIGN 5.3): one call is one transaction.
-    transaction id, root lock, load, decide/invoke loop, append (hash chained), project, commit,
-    then notify.
-  Call activities: the same transaction then starts the called runs, cancels those whose call
-  activity went away, and tells callers that a called run ended or raised a BPMN error. One retry on SQL state 40001 (PostgreSQL raises it when the root's row moved to
-    the closed partition while the command waited); the retry then finds the run ended.
+     transaction id, root lock, load, decide/invoke loop, append (hash chained), project, commit,
+     then notify.
+   Call activities: the same transaction then starts the called runs, cancels those whose call
+   activity went away, and tells callers that a called run ended or raised a BPMN error. One retry on SQL state 40001 (PostgreSQL raises it when the root's row moved to
+     the closed partition while the command waited); the retry then finds the run ended.
 
-  Contract with the projection: the service never writes derived tables. It needs the open row of
-  the run in wf.runs (created by `project!` for :run/started) as the lock and to find the root and
-  period. State and variables are rebuilt by folding the run's stream with evolve.
+   Contract with the projection: the service never writes derived tables. It needs the open row of
+   the run in wf.runs (created by `project!` for :run/started) as the lock and to find the root and
+   period. State and variables are rebuilt by folding the run's stream with evolve.
 
-  Config (`service`):
-    :ds :kind            DataSource and :h2 or :postgres
-    :load-model          (fn [tx definition-id]) => model; required
-    :handlers            handler registry (wf.handlers); supplies :beans and :invoke-handler
-    :invoke-handler      (fn [invoke {:keys [run-id state now]}]) => result stored in ctx :invoked;
-                         default throws {:type :command/no-invoke-handler}
-    :project!            (fn [tx {:keys [run-id root-id op-id period events state-before state-after]}]);
-                         state-before is nil for :run/start; default no-op
-    :notify!             (fn [{:keys [run-id root-id op-id events]}]) after commit; failures are logged
-    :connectors          wf.connectors instance; default one with no config
-    :max-binary-bytes    limit on each file or bytes value; default 10 MiB
-    :beans               {bean {method any}}, only the names reach decide's ctx
-    :languages           language settings (the :languages config)
-    :clock :ids          fns; default Instant/now and wf.id/uuid7
-  Failures are ex-info with :type :command/not-found, :command/run-ended, :command/run-exists,
-  :command/run-held (imported and not yet activated, D11.3), :variable/too-large.
-  A file value given with :content is stored in wf.files under the run, in the same transaction;
-  the events hold its :ref, :size and :sha256 (DESIGN 5.4).
-  execute! returns the given run's events; those of its callers and called runs are in
-  :called-events.
-  execute! opts: :before (fn [tx]) once the root is locked; :before-commit (fn [tx result]) last;
-  :invoked results obtained before the transaction (detached handlers)."
+   Config (`service`):
+     :ds :kind            DataSource and :h2 or :postgres
+     :load-model          (fn [tx definition-id]) => model; required
+     :handlers            handler registry (wf.handlers); supplies :beans and :invoke-handler
+     :invoke-handler      (fn [invoke {:keys [run-id state now]}]) => result stored in ctx :invoked;
+                          default throws {:type :command/no-invoke-handler}
+     :project!            (fn [tx {:keys [run-id root-id op-id period events state-before state-after]}]);
+                          state-before is nil for :run/start; default no-op
+     :notify!             (fn [{:keys [run-id root-id op-id events]}]) after commit; failures are logged
+     :connectors          wf.connectors instance; default one with no config
+     :max-binary-bytes    limit on each file or bytes value; default 10 MiB
+     :beans               {bean {method any}}, only the names reach decide's ctx
+     :languages           language settings (the :languages config)
+     :clock :ids          fns; default Instant/now and wf.id/uuid7
+   Failures are ex-info with :type :command/not-found, :command/run-ended, :command/run-exists,
+   :command/run-held (imported and not yet activated, D11.3), :variable/too-large.
+   A file value given with :content is stored in wf.files under the run, in the same transaction;
+   the events hold its :ref, :size and :sha256 (DESIGN 5.4).
+   execute! returns the given run's events; those of its callers and called runs are in
+   :called-events.
+   execute! opts: :before (fn [tx]) once the root is locked; :before-commit (fn [tx result]) last;
+   :invoked results obtained before the transaction (detached handlers)."
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
@@ -58,7 +66,8 @@
            (java.time Instant LocalDate ZoneOffset)
            (java.time.temporal ChronoUnit)))
 
-(defn- default-invoke [invoke _]
+(defn- default-invoke
+  [invoke _]
   (throw (ex-info "no invoke handler configured" {:type :command/no-invoke-handler :invoke invoke})))
 
 (defn service
@@ -79,9 +88,12 @@
 
 (def ^:private ended? #{:completed :canceled :failed})
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- retryable? [^Throwable t]
+(defn- retryable?
+  [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
           (and (instance? SQLException t) (= "40001" (.getSQLState ^SQLException t))) true
@@ -92,10 +104,12 @@
   ^Instant [^Instant t]
   (.truncatedTo t ChronoUnit/MICROS))
 
-(defn- period-of ^LocalDate [^Instant t]
+(defn- period-of
+  ^LocalDate [^Instant t]
   (.withDayOfMonth (LocalDate/ofInstant t ZoneOffset/UTC) 1))
 
-(defn- locked-root [store tx root-id run-id]
+(defn- locked-root
+  [store tx root-id run-id]
   (or (events/lock-root! store tx root-id)
       (throw (failure :command/run-ended "run has ended" {:run-id run-id}))))
 
@@ -153,7 +167,7 @@
 
 (defn- with-removal-time
   "A root run that ends in this command gets the removal time of its tree: its end plus the time to
-  live of its definition (DESIGN 6.7), recorded so that a rebuild does not depend on later changes."
+   live of its definition (DESIGN 6.7), recorded so that a rebuild does not depend on later changes."
   [{:keys [store]} tx run-id root-id definition-id now decided]
   (if-let [days (when (and (= run-id root-id) (some #(= :run/ended (:type %)) decided))
                   (:time_to_live (sql/call (:stmts store) :definition-ttl tx {:definition-id definition-id})))]
@@ -175,7 +189,7 @@
 
 (defn- caught-by-caller?
   "How a call activity up the chain catches the thrown code: nil, :interrupting or
-  :non-interrupting."
+   :non-interrupting."
   [{:keys [load-model] :as svc} tx {:keys [run-id step-id]} kind code]
   (when-let [{:keys [state]} (load-run svc tx run-id)]
     (or (decide/catches? (load-model tx (:definition/id state)) state step-id kind code)
@@ -250,7 +264,7 @@
 
 (defn- follow-ups
   "Tasks for other runs after a step: cancel, start and signal in the order thrown, then report to
-  the caller."
+   the caller."
   [{:keys [run-id state-before state vs calls raised escalated events]}]
   (let [before (call-waits state-before)
         after (call-waits state)
@@ -376,7 +390,8 @@
                (inc n))
         (recur more result n)))))
 
-(defn- attempt [{:keys [ds store clock] :as svc} run-id command {:keys [before before-commit invoked]}]
+(defn- attempt
+  [{:keys [ds store clock] :as svc} run-id command {:keys [before before-commit invoked]}]
   (jdbc/with-transaction [tx ds]
     (let [txid (events/txid! store tx)
           now (micros (clock))
@@ -410,7 +425,7 @@
 
 (defn execute!
   "Runs one command on a run (run-id nil for :run/start allocates one) in one transaction.
-  Returns {:run-id :root-id :op-id :txid :events [stored] :state :vs}."
+   Returns {:run-id :root-id :op-id :txid :events [stored] :state :vs}."
   ([svc run-id command] (execute! svc run-id command nil))
   ([{:keys [kind store notify!] :as svc} run-id command opts]
    (let [t0 (System/nanoTime)

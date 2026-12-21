@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.events-test
   "Message, signal, condition and event subscription endpoints through the Jetty adapter, on H2
-  and, with Docker, PostgreSQL."
+   and, with Docker, PostgreSQL."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -34,15 +42,19 @@
         b (.body resp)]
     [(.statusCode resp) (when-not (str/blank? b) (json/read-json b))]))
 
-(defn- post [env path body] (call env :post (str "/engine-rest" path) body))
+(defn- post
+  [env path body]
+  (call env :post (str "/engine-rest" path) body))
 
-(defn- get* [env path & [query]]
+(defn- get*
+  [env path & [query]]
   (call env :get (str "/engine-rest" path
                       (when query
                         (str "?" (str/join "&" (map (fn [[k v]] (str k "=" (URLEncoder/encode (str v) "UTF-8")))
                                                     query)))))))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -63,11 +75,13 @@
             (finally (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
-(defn- deploy! [{:keys [svc]} & models]
+(defn- deploy!
+  [{:keys [svc]} & models]
   (let [r (deploy/deploy! svc {:name "events"
                                :resources (for [m models]
                                             {:name (str m ".bpmn")
@@ -83,12 +97,17 @@
                                         business-key (assoc :business-key business-key)
                                         vars (assoc :variables vars))))))
 
-(defn- subs-of [env query] (second (get* env "/event-subscription" query)))
+(defn- subs-of
+  [env query]
+  (second (get* env "/event-subscription" query)))
 
-(defn- waiting-signals [env]
+(defn- waiting-signals
+  [env]
   (filterv #(get % "processInstanceId") (subs-of env {"eventType" "signal"})))
 
-(defn- str-var [s] {:type :string :value s})
+(defn- str-var
+  [s]
+  {:type :string :value s})
 
 (def ^:private no-match
   (str "org.camunda.bpm.engine.MismatchingMessageCorrelationException: Cannot correlate message "
@@ -278,12 +297,16 @@
               (let [[st b] (get* env "/event-subscription" {"firstResult" "x"})] [st (get b "type")])))
        (is (= 400 (first (get* env "/event-subscription" {"withoutTenantId" "abc"}))))))))
 
-(defn- deploy-text! [{:keys [svc]} resource-name text]
+(defn- deploy-text!
+  [{:keys [svc]} resource-name text]
   (deploy/deploy! svc {:name "starts" :resources [{:name resource-name :bytes (.getBytes ^String text "UTF-8")}]}))
 
-(defn- put* [env path body] (call env :put (str "/engine-rest" path) body))
+(defn- put*
+  [env path body]
+  (call env :put (str "/engine-rest" path) body))
 
-(defn- subscription-rows [{:keys [svc]}]
+(defn- subscription-rows
+  [{:keys [svc]}]
   (set (jdbc/execute! (:ds svc) ["SELECT * FROM wf.subscriptions"])))
 
 (deftest start-subscriptions

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.harness
   "Sends the same scenarios to a Camunda 7.24 container and to the target
-  service, normalizes ids and timestamps, and diffs the results."
+   service, normalizes ids and timestamps, and diffs the results."
   (:require [charred.api :as json]
             [clojure.data :as data]
             [clojure.edn :as edn]
@@ -19,7 +27,8 @@
 ;; the JDK image; TARGET_URL is the service under test; TARGET_START=1 starts it via
 ;; wf.system/start. The target needs a login: TARGET_USER and TARGET_PASSWORD, or with
 ;; TARGET_START an administrator created for the run.
-(defn config []
+(defn config
+  []
   {:camunda-url (System/getenv "CAMUNDA_URL")
    :camunda-dist (System/getenv "CAMUNDA_DIST")
    :camunda-image (or (System/getenv "CAMUNDA_IMAGE") "camunda/camunda-bpm-platform:7.24.0")
@@ -29,19 +38,22 @@
    :target-auth (when-let [user (System/getenv "TARGET_USER")]
                   {:user user :pass (System/getenv "TARGET_PASSWORD")})})
 
-(defn docker-available? []
+(defn docker-available?
+  []
   (try (.isDockerAvailable (DockerClientFactory/instance))
        (catch Throwable _ false)))
 
 ;; Lifecycle: each returns {:url ... :stop (fn [])}.
 
-(defn- dist-container [{:keys [camunda-dist jdk-image]}]
+(defn- dist-container
+  [{:keys [camunda-dist jdk-image]}]
   ;; copied, not bind-mounted: the VM may not share the host path, and Run writes to its dir
   (doto (GenericContainer. (DockerImageName/parse jdk-image))
     (.withCopyFileToContainer (MountableFile/forHostPath ^String camunda-dist) "/opt/camunda")
     (.withCommand (into-array String ["bash" "-c" "chmod +x /opt/camunda/internal/run.sh && exec /opt/camunda/internal/run.sh start"]))))
 
-(defn- image-container [{:keys [camunda-image]}]
+(defn- image-container
+  [{:keys [camunda-image]}]
   ;; image may be amd64-only; emulated on arm hosts
   (doto (GenericContainer. (DockerImageName/parse camunda-image))
     (.withCreateContainerCmdModifier
@@ -74,7 +86,8 @@
 
 ;; wf.system is resolved lazily. (start opts) boots the service listening on the port in
 ;; TARGET_URL; (stop) shuts it down.
-(defn start-target [{:keys [target-url target-start? target-auth]}]
+(defn start-target
+  [{:keys [target-url target-start? target-auth]}]
   (if-not target-start?
     {:url target-url :auth target-auth :stop (fn [])}
     (let [start (requiring-resolve 'wf.system/start)
@@ -88,7 +101,8 @@
   ([] (read-scenarios (io/resource "differential/scenarios.edn")))
   ([src] (edn/read-string (slurp src))))
 
-(defn- subst [s vars]
+(defn- subst
+  [s vars]
   (str/replace s #"\$\{([^}]+)\}" (fn [[_ k]] (str (get vars (keyword k))))))
 
 (defn- subst-known
@@ -96,7 +110,8 @@
   [s vars]
   (str/replace s #"\$\{([^}]+)\}" (fn [[m k]] (str (get vars (keyword k) m)))))
 
-(defn- parse-body [{:keys [body headers]}]
+(defn- parse-body
+  [{:keys [body headers]}]
   (let [ct (get headers "content-type" "")]
     (cond
       (str/blank? body) nil
@@ -145,7 +160,8 @@
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 (def ^:private ts-re #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d{2}:?\d{2}|Z)")
 
-(defn- norm-string [ids s]
+(defn- norm-string
+  [ids s]
   (-> s
       (str/replace ts-re "<timestamp>")
       (str/replace uuid-re
@@ -154,7 +170,8 @@
                            m (swap! ids (fn [m] (if (m id) m (assoc m id (inc (count m))))))]
                        (str "<id-" (m id) ">"))))))
 
-(defn- norm-value [ids v]
+(defn- norm-value
+  [ids v]
   (cond
     (string? v) (norm-string ids v)
     (map? v) (into {}
@@ -194,7 +211,8 @@
                                  (normalize steps (run-scenario target-url sc auth)))]))
         scenarios))
 
-(defn -main [& _]
+(defn -main
+  [& _]
   (let [cfg (config)]
     (when-not (or (:camunda-url cfg) (docker-available?))
       (println "Docker is not available and CAMUNDA_URL is not set") (System/exit 2))

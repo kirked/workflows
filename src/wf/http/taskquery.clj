@@ -1,12 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.taskquery
   "Camunda's TaskQueryDto: reads a GET query string, a POST body or a saved filter's query into a
-  canonical map (field name to typed value), and turns that into a wf.query spec. The same map is
-  what a filter stores, so a saved query and an ad hoc one take the same path.
+   canonical map (field name to typed value), and turns that into a wf.query spec. The same map is
+   what a filter stores, so a saved query and an ad hoc one take the same path.
 
-  Differences from Camunda: GET variable values are typed (numbers and booleans are not compared
-  as text); an operator-less variable is a 400, not a 500; expressions are evaluated for the
-  forms `${currentUser()}`, `${currentUserGroups()}`, `${now()}` and `${dateTime()}` with
-  plus/minus Years to Seconds."
+   Differences from Camunda: GET variable values are typed (numbers and booleans are not compared
+   as text); an operator-less variable is a 400, not a 500; expressions are evaluated for the
+   forms `${currentUser()}`, `${currentUserGroups()}`, `${now()}` and `${dateTime()}` with
+   plus/minus Years to Seconds."
   (:require [clojure.string :as str]
             [wf.http.dto :as dto]
             [wf.id :as id])
@@ -15,7 +23,9 @@
 
 ;;; Fields
 
-(defn- names [& groups] (into [] (mapcat #(str/split % #"\s+")) groups))
+(defn- names
+  [& groups]
+  (into [] (mapcat #(str/split % #"\s+")) groups))
 
 (def ^:private field-types
   (merge
@@ -69,17 +79,20 @@
 
 (def ^:private date-format (DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ss.SSSZ"))
 
-(defn- format-date [^OffsetDateTime t]
+(defn- format-date
+  [^OffsetDateTime t]
   (.format date-format (.withOffsetSameInstant t ZoneOffset/UTC)))
 
-(defn- parse-date [s]
+(defn- parse-date
+  [s]
   (when (string? s)
     (try (OffsetDateTime/parse s date-format)
          (catch DateTimeParseException _ nil))))
 
 (def ^:private ^:dynamic *quiet* false)
 
-(defn- cannot [field raw java]
+(defn- cannot
+  [field raw java]
   (dto/bad-request (if *quiet* "" (str "Cannot set query parameter '" field "' to value '" raw "': Cannot convert value "
                         (if (= "java.util.Date" java) (str "\"" raw "\"") raw)
                         " to java type " java))))
@@ -96,10 +109,12 @@
         (re-matches #"-?\d+\.\d+" v) (bigdec v)
         :else v))
 
-(defn- var-label [field]
+(defn- var-label
+  [field]
   (case field "taskVariables" "task" "processVariables" "process" "caseInstanceVariables" "case instance"))
 
-(defn- variable-entry [field {:keys [name operator value] :as m}]
+(defn- variable-entry
+  [field {:keys [name operator value] :as m}]
   (let [op (some-> operator str str/lower-case)]
     (when-not (and (string? name) (not (str/blank? name)))
       (dto/bad-request (str "Variable name is required in " field)))
@@ -110,7 +125,8 @@
     (cond-> {:name name :operator (var-operators op)}
       (contains? m :value) (assoc :value value))))
 
-(defn- get-variables [field raw]
+(defn- get-variables
+  [field raw]
   (into []
         (comp (remove str/blank?)
               (map (fn [item]
@@ -122,22 +138,26 @@
                        (variable-entry field {:name n :operator op :value (typed-text v)})))))
         (str/split raw #",")))
 
-(defn- bool [field raw]
+(defn- bool
+  [field raw]
   (cond (boolean? raw) raw
         (and (string? raw) (#{"true" "false"} (str/lower-case raw))) (= "true" (str/lower-case raw))
         :else (cannot field raw "java.lang.Boolean")))
 
-(defn- int-value [field raw]
+(defn- int-value
+  [field raw]
   (cond (integer? raw) (long raw)
         (and (string? raw) (re-matches #"-?\d{1,9}" raw)) (parse-long raw)
         :else (cannot field raw "java.lang.Integer")))
 
-(defn- date-value [field raw]
+(defn- date-value
+  [field raw]
   (if-let [t (parse-date raw)]
     (format-date t)
     (cannot field raw "java.util.Date")))
 
-(defn- text-list [field raw]
+(defn- text-list
+  [field raw]
   (cond (string? raw) (if (str/blank? raw) [] (vec (str/split raw #",")))
         (sequential? raw) (mapv (fn [x]
                                   (if (or (string? x) (number? x))
@@ -162,12 +182,14 @@
                 (sequential? raw) (mapv #(variable-entry field (update-keys % keyword)) raw)
                 :else (dto/bad-request (str "Invalid value for " field)))))
 
-(defn- type-of [field]
+(defn- type-of
+  [field]
   (or (field-types field) (when (expression-fields field) :string)))
 
 ;;; Sorting
 
-(defn- not-valid [message]
+(defn- not-valid
+  [message]
   (dto/fail 400 "NotValidException" message 0))
 
 (defn- sort-item
@@ -267,7 +289,8 @@
 
 ;;; Expressions
 
-(defn- evaluate-date [^String body]
+(defn- evaluate-date
+  [^String body]
   (let [[head & steps] (str/split body #"\.")]
     (when (#{"now()" "dateTime()"} head)
       (reduce (fn [^OffsetDateTime t step]
@@ -297,7 +320,8 @@
         (if (sequential? v) (first v) (str v))))
     (case type :list (text-list field text) text)))
 
-(defn- resolve-expressions [q expressions? principal]
+(defn- resolve-expressions
+  [q expressions? principal]
   (reduce (fn [m [k v]]
             (if-let [base (expression-fields k)]
               (do
@@ -313,7 +337,8 @@
 
 ;;; Spec
 
-(defn- invalid-usage [what]
+(defn- invalid-usage
+  [what]
   (dto/fail 500 "ProcessEngineException" (str "Invalid query usage: " what) 0))
 
 (defn- candidates
@@ -331,7 +356,8 @@
                 (get m "candidateGroupLike") (assoc (str "candidateGroupLike" sfx)
                                                     (get m "candidateGroupLike"))))))
 
-(defn- group-spec [q or?]
+(defn- group-spec
+  [q or?]
   (when or?
     (doseq [f or-restricted :when (true? (get q f))]
       (invalid-usage (str "cannot set " f "() within 'or' query"))))
@@ -352,7 +378,7 @@
 
 (defn ->spec
   "wf.query spec parts of a canonical query. `expressions?` allows ${...} fields (saved filters);
-  `principal` is {:user-id :groups}."
+   `principal` is {:user-id :groups}."
   [q {:keys [expressions? principal]}]
   (let [res #(resolve-expressions % expressions? principal)
         q' (res (dissoc q "orQueries"))

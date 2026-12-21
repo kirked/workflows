@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.authz.context
   "The caller's rules for the current request (DESIGN 9.2). Services check against it; with none
-  bound (engine work, or enforcement off) everything is allowed.
+   bound (engine work, or enforcement off) everything is allowed.
 
-  Denials are ex-info {:type :authz/denied :user-id :missing [{:permission :resource :id}]}."
+   Denials are ex-info {:type :authz/denied :user-id :missing [{:permission :resource :id}]}."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -27,16 +35,22 @@
    :decision-definition "DecisionDefinition" :batch "Batch" :system "System"
    :decision-requirements-definition "DecisionRequirementsDefinition"})
 
-(defn resource-name [r] (get resource-names r (name r)))
+(defn resource-name
+  [r]
+  (get resource-names r (name r)))
 
-(defn permission-name [p] (str/upper-case (str/replace (name p) "-" "_")))
+(defn permission-name
+  [p]
+  (str/upper-case (str/replace (name p) "-" "_")))
 
 (defn scoped
   "The query spec restricted to what the caller may read."
   [spec]
   (cond-> spec *authz* (assoc :authz *authz*)))
 
-(defn- compiled [] (authz/compile-rules (:rules *authz*) (:principal *authz*)))
+(defn- compiled
+  []
+  (authz/compile-rules (:rules *authz*) (:principal *authz*)))
 
 (defn allowed?
   "May the caller use `permission` on the resource; a nil id means all of them."
@@ -62,9 +76,12 @@
   [command ids]
   (or (nil? *authz*) (nil? (missing command ids))))
 
-(defn- named [id] (when (and id (not= "*" id)) id))
+(defn- named
+  [id]
+  (when (and id (not= "*" id)) id))
 
-(defn- phrase [{:keys [resource permission id]}]
+(defn- phrase
+  [{:keys [resource permission id]}]
   (str "'" (permission-name permission) "' permission on resource "
        (if (named id)
          (str "'" id "' of type '" (resource-name resource) "'")
@@ -83,16 +100,18 @@
 
 (defn check!
   "Throws :authz/denied unless the caller may run `command` of wf.authz.mapping/commands. `ids`
-  names its resources; \"*\" stands for every one."
+   names its resources; \"*\" stands for every one."
   [command ids]
   (when *authz*
     (when-let [m (missing command ids)]
       (deny! m))))
 
-(defn admin? []
+(defn admin?
+  []
   (or (nil? *authz*) (boolean (some #{admin-group} (:groups (:principal *authz*))))))
 
-(defn require-admin! []
+(defn require-admin!
+  []
   (when-not (admin?)
     (throw (ex-info "ENGINE-03029 Required admin authenticated group or user."
                     {:type :authz/denied}))))

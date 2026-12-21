@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.commands
   "POST /api/commands (DESIGN 8.4). `requests` are the request schemas; engine commands are built
-  from them and checked against wf.schema.command. Later phases add their commands here."
+   from them and checked against wf.schema.command. Later phases add their commands here."
   (:require [charred.api :as c]
             [clojure.string :as str]
             [malli.core :as m]
@@ -47,7 +55,8 @@
    [:and v/Input
     [:fn {:error/message "a file is given by its base64 :value"} #(not (:ref %))]]])
 
-(defn- request [t & fields]
+(defn- request
+  [t & fields]
   [t (into [:map {:closed true} [:command [:= t]]] fields)])
 
 (defn- one-of
@@ -309,12 +318,17 @@
 (def ^:private value-keys
   #{:type :value :raw :format :class :filename :mime :ref :size :encoding})
 
-(defn- uuid-in [x]
+(defn- uuid-in
+  [x]
   (if (string? x) (or (parse-uuid x) x) x))
 
-(defn- kw-in [x] (if (string? x) (keyword x) x))
+(defn- kw-in
+  [x]
+  (if (string? x) (keyword x) x))
 
-(defn- keywords [m] (update-keys m kw-in))
+(defn- keywords
+  [m]
+  (update-keys m kw-in))
 
 (defn- typed-form
   "x as a typed value map when it is written as one, else nil."
@@ -327,12 +341,14 @@
                  (or (contains? t :value) (#{:null :file :object} type)))
         (assoc t :type type)))))
 
-(defn- decode64 [x]
+(defn- decode64
+  [x]
   (if (string? x)
     (try (.decode (Base64/getDecoder) ^String x) (catch IllegalArgumentException _ x))
     x))
 
-(defn- coerce-typed [{:keys [type value] :as t}]
+(defn- coerce-typed
+  [{:keys [type value] :as t}]
   (case type
     :null (assoc t :value nil)
     :date (assoc t :value (or (coerce/->instant value) value))
@@ -358,12 +374,14 @@
     (or (map? x) (vector? x)) {:type :json :value x}
     :else x))
 
-(defn- vars-in [m]
+(defn- vars-in
+  [m]
   (if (map? m)
     (into {} (map (fn [[k x]] [(if (keyword? k) (subs (str k) 1) k) (value-in x)])) m)
     m))
 
-(defn- instruction-in [i]
+(defn- instruction-in
+  [i]
   (if (map? i)
     (let [i (keywords i)]
       (reduce (fn [i [k f]] (if (contains? i k) (update i k f) i))
@@ -431,14 +449,16 @@
                n (filter #(= n (:version %)))))
       (fmt/fail 404 :definition/not-found (str "No such definition: " (pr-str ref)))))
 
-(defn- engine! [{:keys [command]} run-id c actor]
+(defn- engine!
+  [{:keys [command]} run-id c actor]
   (let [c (cond-> c actor (assoc :actor actor))]
     (when-not (schema/valid? c)
       (fmt/fail 400 :command/invalid "Invalid command" (schema/explain c)))
     (let [r (cmd/execute! command run-id c)]
       {:op-id (:op-id r) :run {:run-id (:run-id r) :status (:run/status (:state r))}})))
 
-(defn- result [r]
+(defn- result
+  [r]
   (-> r
       (dissoc :variables :key :version :ended?)
       (cond-> (contains? r :ended?) (assoc :ended (:ended? r)))))
@@ -519,7 +539,8 @@
 (defmethod perform :run/suspend [svc c actor] (suspend-runs! svc c true actor))
 (defmethod perform :run/activate [svc c actor] (suspend-runs! svc c false actor))
 
-(defn- task! [{:keys [tasks]} task-id c actor]
+(defn- task!
+  [{:keys [tasks]} task-id c actor]
   (when-not (schema/valid? (assoc c :task-id task-id))
     (fmt/fail 400 :command/invalid "Invalid command" (schema/explain (assoc c :task-id task-id))))
   (let [r (task/execute! tasks task-id c actor)]
@@ -537,7 +558,8 @@
       :else (fmt/fail 400 :command/invalid "A :run-id or :task-id is needed"))))
 
 ;; the engine command has the request's fields; unclaim is a claim by nobody
-(defn- task-command [svc {:keys [command task-id] :as c} actor]
+(defn- task-command
+  [svc {:keys [command task-id] :as c} actor]
   (let [c (-> c (dissoc :command :task-id) (assoc :type command))
         c (if (= :task/unclaim command) {:type :task/claim :user-id nil} c)]
     (task! svc task-id c actor)))
@@ -557,7 +579,8 @@
 (defmethod perform :task/delete [{:keys [tasks]} {:keys [task-id]} actor]
   (select-keys (task/delete! tasks task-id actor) [:op-id]))
 
-(defn- link [op {:keys [user-id group-id role] :as c}]
+(defn- link
+  [op {:keys [user-id group-id role] :as c}]
   (let [role (or role "candidate")]
     (when (or (= (some? user-id) (some? group-id))
               (and group-id (#{"assignee" "owner"} role)))
@@ -618,7 +641,8 @@
                                        :definition-id (:definition-id row)
                                        :definition-text (:text row)}))}))
 
-(defn- suspend! [{:keys [definitions] :as svc} c suspended? actor]
+(defn- suspend!
+  [{:keys [definitions] :as svc} c suspended? actor]
   {:definitions (definition/set-suspended! definitions (definitions-of svc (:definition c)) suspended?
                                            {:include-instances? (:include-instances? c) :actor actor})})
 
@@ -645,7 +669,9 @@
   (let [r (deploy/delete! deploy deployment-id {:cascade? cascade? :actor actor})]
     {:op-id (:op-id r) :deployment-id deployment-id}))
 
-(defn- done [_] {})
+(defn- done
+  [_]
+  {})
 
 (defmethod perform :job/set-retries [{:keys [jobs]} {:keys [job-id retries]} actor]
   (done (job/set-retries! jobs job-id retries {:actor actor})))
@@ -741,7 +767,8 @@
               (str "Step " step-id " has no subscription to message " name)))
   {})
 
-(defn- worker-vars [c]
+(defn- worker-vars
+  [c]
   (select-keys c [:worker-id :variables :local-variables]))
 
 (defmethod perform :external-task/complete [{:keys [external]} {:keys [external-task-id] :as c} actor]
@@ -828,7 +855,8 @@
 (defmethod perform :membership/delete [{:keys [identity]} {:keys [user-id group-id]} actor]
   (done (access/remove-membership! identity user-id group-id actor)))
 
-(defn- rule [c]
+(defn- rule
+  [c]
   (-> (dissoc c :command :effect :access-rule-id)
       (assoc :type (:effect c))
       (update :resource-type identity/resource-types)))
@@ -842,6 +870,6 @@
 
 (defn execute!
   "Runs a parsed request. `svc` has :command :definitions :correlate :deploy :identity :jobs :tasks
-  services."
+   services."
   [svc c actor]
   (perform svc c actor))

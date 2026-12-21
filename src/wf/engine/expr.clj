@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.engine.expr
   "Expression evaluation for decide. Failures throw ex-info with ::error (becomes an incident);
-  a bean call without a recorded result throws ex-info with ::invoke (decide returns :invoke)."
+   a bean call without a recorded result throws ex-info with ::invoke (decide returns :invoke)."
   (:require [clojure.string :as str]
             [wf.el :as el]
             [wf.lang :as lang]
@@ -14,9 +22,12 @@
   ([msg language]
    (throw (ex-info (str msg) (cond-> {::error (str msg)} language (assoc ::language language))))))
 
-(defn- stamp [lang impl] {:name (name lang) :version (lang/version impl)})
+(defn- stamp
+  [lang impl]
+  {:name (name lang) :version (lang/version impl)})
 
-(defn- raws [x]
+(defn- raws
+  [x]
   (case (first x)
     :el/raw [x]
     :el/list (mapcat raws (second x))
@@ -31,7 +42,8 @@
             (some->> (lang/lookup (:languages ctx) lang) (stamp lang))))
         (raws expr)))
 
-(defn- run [lang text {:keys [languages evaluator context] :or {context :mapping} :as ctx}]
+(defn- run
+  [lang text {:keys [languages evaluator context] :or {context :mapping} :as ctx}]
   (let [impl (or (lang/lookup languages lang)
                  (fail (str "unsupported expression language " lang)))
         fail* #(fail % (stamp lang impl))
@@ -44,7 +56,7 @@
 
 (defn evaluate
   "Expr ([:el/lit v] or [:el/raw lang text]) to a plain value. ctx may carry :languages
-  (settings), :context and :evaluator."
+   (settings), :context and :evaluator."
   [expr ctx]
   (case (first expr)
     :el/lit (second expr)
@@ -71,11 +83,13 @@
     (:file) (select-keys v [:filename :mime :encoding :size :ref])
     (:value v)))
 
-(defn- whole-long [^BigDecimal d]
+(defn- whole-long
+  [^BigDecimal d]
   (let [s (.stripTrailingZeros d)]
     (when (and (<= (.scale s) 0) (<= (.precision s) 18)) (.longValueExact s))))
 
-(defn- jsonify [x]
+(defn- jsonify
+  [x]
   (cond
     (or (nil? x) (string? x) (boolean? x)) x
     (integer? x) (if (<= Long/MIN_VALUE x Long/MAX_VALUE) (long x) (str x))
@@ -87,8 +101,8 @@
 
 (defn ->value
   "Plain evaluation result to a typed variable value (DESIGN 5.4). Whole numbers are integer or
-  long, other numbers double; date-times become :date; durations and times become strings;
-  collections become :json. A valid typed value passes through."
+   long, other numbers double; date-times become :date; durations and times become strings;
+   collections become :json. A valid typed value passes through."
   [x]
   (cond
     (nil? x) {:type :null :value nil}

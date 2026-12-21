@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.connectors-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :refer [ended? start-model]]
@@ -112,13 +120,15 @@
             (is (= [200 200] [(:statusCode @held) (:statusCode @queued)]))))
         (finally (deliver release true))))))
 
-(defn- bpmn [body]
+(defn- bpmn
+  [body]
   (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))
 
-(defn- task [connector-id]
+(defn- task
+  [connector-id]
   (str "<startEvent id=\"s\"/><serviceTask id=\"a\"><extensionElements><camunda:connector>
   <camunda:inputOutput>
     <camunda:inputParameter name=\"url\">${base}/items</camunda:inputParameter>
@@ -164,7 +174,8 @@
 
 ;;; SSRF (SECURITY-REVIEW 6)
 
-(defn- addrs [& ips]
+(defn- addrs
+  [& ips]
   (mapv #(InetAddress/getByName ^String %) ips))
 
 (deftest blocked-ranges
@@ -252,7 +263,8 @@
     (.start t)
     {:url (str "http://127.0.0.1:" (.getLocalPort ss)) :stop #(.close ss)}))
 
-(defn- write! [out s]
+(defn- write!
+  [out s]
   (.write out (.getBytes ^String s "ISO-8859-1"))
   (.flush out))
 

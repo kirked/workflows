@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.metrics
   "/metrics and /history/process-definition/{id}/statistics of Camunda 7.24, computed from the
-  step, run and decision rows (no metric tables).
-  Differences from Camunda: job and acquisition metrics are always empty; the reporter is null;
-  statistics ignore the date and process instance filters; task worker and user counts are not
-  supported."
+   step, run and decision rows (no metric tables).
+   Differences from Camunda: job and acquisition metrics are always empty; the reporter is null;
+   statistics ignore the date and process instance filters; task worker and user counts are not
+   supported."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [wf.authz.context :as authz]
@@ -29,7 +37,8 @@
     "history-cleanup-removed-decision-instances" "history-cleanup-removed-batch-operations"
     "history-cleanup-removed-task-metrics"})
 
-(defn- date [req k]
+(defn- date
+  [req k]
   (when-let [v (dto/query req k)]
     (or (coerce/->instant v) (dto/bad-request (str "Cannot set query parameter '" k "' to value '" v "'")))))
 
@@ -47,10 +56,12 @@
          (mapv (comp coerce/->instant :t)))
     []))
 
-(defn bucket [^Instant t interval]
+(defn bucket
+  [^Instant t interval]
   (* interval (quot (.getEpochSecond t) interval)))
 
-(defn- list-handler [svc]
+(defn- list-handler
+  [svc]
   (fn [req]
     (authz/check! :system/read {:any "*"})
     (let [name (dto/query req "name")
@@ -70,7 +81,8 @@
                    (take max-results)
                    vec)))))
 
-(defn- sum-handler [svc]
+(defn- sum-handler
+  [svc]
   (fn [req]
     (authz/check! :system/read {:any "*"})
     (let [name (dto/path req :name)]
@@ -115,7 +127,8 @@
                 (remove (fn [r] (every? zero? (vals (dissoc r :id))))))
           rows)))
 
-(defn- statistics-handler [svc]
+(defn- statistics-handler
+  [svc]
   (fn [req]
     (let [def-id (:id (id/parse-definition (dto/path req :id)))]
       (let [k (:model_key (jdbc/execute-one! (:ds svc)
@@ -127,7 +140,8 @@
 (def ^:private metric-date (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ss.SSSZ"))
 
 ;; task metrics are not stored; the date is validated as Camunda does
-(defn- delete-task-metrics [_]
+(defn- delete-task-metrics
+  [_]
   (fn [req]
     (authz/check! :system/delete {:any "*"})
     (when-let [v (dto/query req "date")]

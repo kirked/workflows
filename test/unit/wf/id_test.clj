@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.id-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -13,7 +21,8 @@
 (def gen-api-uuid
   (gen/such-that #(not= 8 (id/version %)) gen-uuid))
 
-(defn- bytes-cmp [a b]
+(defn- bytes-cmp
+  [a b]
   (java.util.Arrays/compareUnsigned ^bytes (id/uuid->bytes a) ^bytes (id/uuid->bytes b)))
 
 (defspec number-round-trip 300

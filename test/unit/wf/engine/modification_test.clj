@@ -1,10 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.modification-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :refer [check! status]]
             [wf.bpmn.parse :as p]
             [wf.engine.driver :as d]))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
@@ -14,14 +23,18 @@
   ([from to] (flow (str from "-" to) from to))
   ([id from to] (str "<sequenceFlow id=\"" id "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>")))
 
-(defn- user [id & [attrs]] (str "<userTask id=\"" id "\" " attrs "/>"))
+(defn- user
+  [id & [attrs]]
+  (str "<userTask id=\"" id "\" " attrs "/>"))
 
-(defn- run [body vars]
+(defn- run
+  [body vars]
   (let [drv (d/driver (model body))]
     (d/start! drv vars)
     (check! drv)))
 
-(defn- mod! [drv instructions & [opts]]
+(defn- mod!
+  [drv instructions & [opts]]
   (d/modify! drv instructions opts)
   (check! drv))
 
@@ -86,7 +99,8 @@
     (mod! drv (mapv (fn [id] {:kind :cancel :step-id id}) (d/waiting drv "X")))
     (is (= :active (status drv)))))
 
-(defn- refused [f]
+(defn- refused
+  [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
 
 (def ^:private mi

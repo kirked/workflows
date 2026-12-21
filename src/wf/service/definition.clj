@@ -1,27 +1,35 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.definition
   "Definition operations behind the compatible API (DESIGN 8.1): lookup, resources,
-  suspension and deletion. Reads of lists go through wf.query; this ns holds what changes state
-  and the few lookups the command side needs.
+   suspension and deletion. Reads of lists go through wf.query; this ns holds what changes state
+   and the few lookups the command side needs.
 
-  Suspension is a :definition/suspension-set event on the definition's own stream, which also
-  covers its job definitions and start timer jobs; jobs created later start out suspended. With
-  :include-instances? every open run of the affected definitions also gets :run/suspend or
-  :run/activate through the command service. Starting a suspended definition is refused here.
-  Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
-  the history of every run of the definition is deleted in the :history-mode, as for a deployment.
+   Suspension is a :definition/suspension-set event on the definition's own stream, which also
+   covers its job definitions and start timer jobs; jobs created later start out suspended. With
+   :include-instances? every open run of the affected definitions also gets :run/suspend or
+   :run/activate through the command service. Starting a suspended definition is refused here.
+   Deletion hides the definition (:definition/hidden); with :cascade? open runs are cancelled and
+   the history of every run of the definition is deleted in the :history-mode, as for a deployment.
 
-  Decision and decision requirements definitions are looked up by kind. A standalone decision
-  evaluation is one :decision stream holding a :decision/evaluated per decision evaluated; a
-  history time to live change is a :definition/time-to-live-set on the definition's stream.
+   Decision and decision requirements definitions are looked up by kind. A standalone decision
+   evaluation is one :decision stream holding a :decision/evaluated per decision evaluated; a
+   history time to live change is a :definition/time-to-live-set on the definition's stream.
 
-  Config (`service`): :ds :kind :command (wf.service.command) and as wf.service.deploy:
-  :project! :notify! :clock :ids.
+   Config (`service`): :ds :kind :command (wf.service.command) and as wf.service.deploy:
+   :project! :notify! :clock :ids.
 
-  Failures are ex-info with :type
-    :definition/not-found       :definition-id or :key
-    :definition/suspended       start of a suspended definition
-    :definition/has-instances   delete without cascade; :count
-    :definition/bad-request     :message"
+   Failures are ex-info with :type
+     :definition/not-found       :definition-id or :key
+     :definition/suspended       start of a suspended definition
+     :definition/has-instances   delete without cascade; :count
+     :definition/bad-request     :message"
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
@@ -60,17 +68,22 @@
          cfg
          {:store (events/store kind) :stmts (statements kind)}))
 
-(defn- q [{:keys [stmts]} tx name params]
+(defn- q
+  [{:keys [stmts]} tx name params]
   ((or (get stmts name) (throw (ex-info "Unknown statement" {:name name}))) tx params))
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- kebab [r]
+(defn- kebab
+  [r]
   (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) r))
 
 (def ^:private base deploy/base-period)
 
-(defn- row [r]
+(defn- row
+  [r]
   (when r
     (let [r (kebab r)]
       (assoc r :text (id/definition-text (:model-key r) (:version r) (:definition-id r))))))
@@ -79,7 +92,7 @@
 
 (defn get-definition
   "Process definition row ({:definition-id :model-key :version :suspended :deployment-id :file-id
-  :resource :text}) from API id text (`key:version:uuid` or a bare id), or nil."
+   :resource :text}) from API id text (`key:version:uuid` or a bare id), or nil."
   [{:keys [ds] :as svc} id-text]
   (let [{:keys [id] :as p} (id/parse-definition id-text)
         r (row (q svc ds :get-definition {:definition-id id :period base}))]
@@ -122,12 +135,13 @@
 
 (def ^:private diagram-suffixes ["png" "jpg" "gif" "svg"])
 
-(defn- stem [resource]
+(defn- stem
+  [resource]
   (str/replace resource #"\.(bpmn20\.xml|bpmn|dmn11\.xml|dmn)$" ""))
 
 (defn diagram-name
   "Name of the diagram resource among `names` for a BPMN resource and process key, by Camunda's
-  convention (`base.key.png`, then `base.png`), or nil."
+   convention (`base.key.png`, then `base.png`), or nil."
   [resource key names]
   (let [names (set names)
         base (stem resource)]
@@ -137,7 +151,7 @@
 
 (defn diagram-names
   "{definition-id name-or-nil} for rows of definitions (any with :deployment-id :resource
-  :model-key)."
+   :model-key)."
   [{:keys [ds] :as svc} rows]
   (let [files (into {} (map (fn [d] [(:deployment-id d)
                                      (mapv kebab (q svc ds :deployment-file-names
@@ -165,7 +179,7 @@
 
 (defn process-statistics
   "{definition-id {:instances n :failed-jobs n :incidents [{:type :count}]}} of the open runs,
-  failed jobs (with `failed-jobs?`) and incidents (`incidents`: :all or :root, narrowed to `type`)."
+   failed jobs (with `failed-jobs?`) and incidents (`incidents`: :all or :root, narrowed to `type`)."
   [{:keys [ds] :as svc} definition-ids {:keys [failed-jobs? incidents type]}]
   (if (empty? definition-ids)
     {}
@@ -190,9 +204,12 @@
 
 ;;; Transactions
 
-(defn micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
+(defn micros
+  ^Instant [^Instant t]
+  (.truncatedTo t ChronoUnit/MICROS))
 
-(defn- retryable? [^Throwable t]
+(defn- retryable?
+  [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
           (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
@@ -255,7 +272,7 @@
 
 (defn evaluate!
   "Evaluates a decision definition row against {name value} and records it. Returns
-  {:op-id :result rows :decision-ids}. Throws ex-info :type :dmn/error."
+   {:op-id :result rows :decision-ids}. Throws ex-info :type :dmn/error."
   [{:keys [clock ids project! command store] :as svc} {:keys [definition-id model-key]} variables
    {:keys [actor]}]
   (authz/check! :decision/evaluate {:definition-key model-key})
@@ -289,7 +306,7 @@
 
 (defn set-process-time-to-live!
   "Sets the history time to live in days of a process definition row. It applies to runs that end
-  later."
+   later."
   [svc {:keys [definition-id model-key]} days {:keys [actor]}]
   (authz/check! :process-definition/update {:definition-key model-key})
   (event-tx! svc actor [[definition-id [(ev/decided :definition/time-to-live-set
@@ -298,11 +315,13 @@
 
 ;;; Suspension
 
-(defn- run-ids [svc defs]
+(defn- run-ids
+  [svc defs]
   (into [] (mapcat #(map :run_id (q svc (:ds svc) :open-runs-of-definition {:definition-id (:definition-id %)})))
         defs))
 
-(defn- each-run! [{:keys [command]} run-ids command-type actor]
+(defn- each-run!
+  [{:keys [command]} run-ids command-type actor]
   (doseq [r run-ids]
     (try (authz/internal
           (cmd/execute! command r (cond-> {:type command-type} actor (assoc :actor actor))))
@@ -312,7 +331,7 @@
 
 (defn set-suspended!
   "Suspends or activates definitions (rows from get-definition or versions). Returns the number of
-  definitions whose state changed. opts: :include-instances? :actor."
+   definitions whose state changed. opts: :include-instances? :actor."
   [svc defs suspended? {:keys [include-instances? actor]}]
   (doseq [{:keys [model-key]} defs]
     (authz/check! :process-definition/suspend {:definition-key model-key})
@@ -335,7 +354,8 @@
 
 ;;; Deletion
 
-(defn- runs-of [svc defs]
+(defn- runs-of
+  [svc defs]
   (into [] (mapcat (fn [d]
                      (map (fn [r] (-> (kebab r)
                                       (update :period #(if (instance? java.sql.Date %) (.toLocalDate ^java.sql.Date %) %))))
@@ -344,8 +364,8 @@
 
 (defn delete!
   "Deletes definitions (rows). Without :cascade? any open run rejects it (:definition/has-instances,
-  naming the first definition). With :cascade? open runs are cancelled, then the history of every
-  run of the definitions is deleted in the service's :history-mode."
+   naming the first definition). With :cascade? open runs are cancelled, then the history of every
+   run of the definitions is deleted in the service's :history-mode."
   [svc defs {:keys [cascade? actor]}]
   (doseq [{:keys [model-key]} defs]
     (authz/check! :process-definition/delete {:definition-key model-key}))

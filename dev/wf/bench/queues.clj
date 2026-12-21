@@ -1,12 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.queues
   "Cost of claiming work from a large backlog: the job executor's candidate query and the
-  external task fetch (IMPL section 6). Not part of any test run. Needs Docker, or `url=`.
+   external task fetch (IMPL section 6). Not part of any test run. Needs Docker, or `url=`.
 
-    clojure -M:dev:local:test -m wf.bench.queues [sizes=1000,10000,100000,300000] [explain] [rounds=60]
+     clojure -M:dev:local:test -m wf.bench.queues [sizes=1000,10000,100000,300000] [explain] [rounds=60]
 
-  For each size loads that many due background jobs and as many external tasks (20 topics, each
-  with its run) by SQL, then times the queries as the executor and a fetchAndLock issue them
-  (JDBC, warm cache) and, with `explain`, prints their plans."
+   For each size loads that many due background jobs and as many external tasks (20 topics, each
+   with its run) by SQL, then times the queries as the executor and a fetchAndLock issue them
+   (JDBC, warm cache) and, with `explain`, prints their plans."
   (:require [clojure.string :as str]
             [hugsql.core :as hugsql]
             [next.jdbc :as jdbc]
@@ -39,18 +47,22 @@
   (jdbc/execute! db ["VACUUM ANALYZE wf.jobs"])
   (jdbc/execute! db ["VACUUM ANALYZE wf.runs"]))
 
-(defn- sqlvec [stmts name params]
+(defn- sqlvec
+  [stmts name params]
   ((get-in stmts [(keyword (str (clojure.core/name name) "-sqlvec")) :fn]) params))
 
-(defn- time-ms [f]
+(defn- time-ms
+  [f]
   (let [t (System/nanoTime)] (f) (/ (- (System/nanoTime) t) 1e6)))
 
-(defn- measure [db sv rounds]
+(defn- measure
+  [db sv rounds]
   (dotimes [_ 5] (jdbc/execute! db sv))
   (let [ts (vec (sort (repeatedly rounds #(time-ms (fn [] (jdbc/execute! db sv))))))]
     [(env/pct ts 0.5) (env/pct ts 0.95) (peek ts)]))
 
-(defn- cases [stmts]
+(defn- cases
+  [stmts]
   (let [now (OffsetDateTime/now)
         fetch (fn [priority] (sqlvec stmts :external-candidates
                                      {:topics ["w3"] :now now :limit 100 :offset 0
@@ -60,7 +72,8 @@
      ["external fetch, priority" (fetch 1)]
      ["jobs of a closed step" ["SELECT job_id FROM wf.jobs WHERE step_id = ?" (java.util.UUID/randomUUID)]]]))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (let [opts (env/opts-of args)
         sizes (map parse-long (str/split (get opts "sizes" "1000,10000,100000,300000") #","))
         rounds (parse-long (get opts "rounds" "60"))

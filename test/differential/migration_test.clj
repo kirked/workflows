@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.migration-test
   "Process instance migration against Camunda 7.24 and an in-process target on H2: plan
-  generation and validation (Camunda's failure texts), execution errors, and what an executed
-  plan leaves behind (tree, ids, tasks, jobs, subscriptions, variables, history). Each scenario is
-  a function run on both sides; it returns what a caller sees with ids removed, and the two lists
-  must be equal. Camunda's job executor must be off and its REST API needs a login (CAMUNDA_USER and
-  CAMUNDA_PASSWORD, default demo). MIG_ONLY=generate,execute runs some scenarios. By design these
-  differ and are normalized or avoided:
-  - the order of generated instructions (Camunda: hash order) is sorted;
-  - timer due dates are not compared, only whether the job exists;
-  - a null plan (500 NullPointerException) and an instruction without activity ids (500
-    IndexOutOfBounds) are 400 here, so they are not compared."
+   generation and validation (Camunda's failure texts), execution errors, and what an executed
+   plan leaves behind (tree, ids, tasks, jobs, subscriptions, variables, history). Each scenario is
+   a function run on both sides; it returns what a caller sees with ids removed, and the two lists
+   must be equal. Camunda's job executor must be off and its REST API needs a login (CAMUNDA_USER and
+   CAMUNDA_PASSWORD, default demo). MIG_ONLY=generate,execute runs some scenarios. By design these
+   differ and are normalized or avoided:
+   - the order of generated instructions (Camunda: hash order) is sorted;
+   - timer due dates are not compared, only whether the job exists;
+   - a null plan (500 NullPointerException) and an instruction without activity ids (500
+     IndexOutOfBounds) are 400 here, so they are not compared."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.harness :as h]
@@ -21,7 +29,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:mig" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -48,21 +57,24 @@
                         {})]
      (assoc r :ok? (< (:status r) 300)))))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (call method path body)]
     (when-not (:ok? r) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
 
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-(defn- clean [s]
+(defn- clean
+  [s]
   (-> (str s)
       (str/replace uuid-re "<id>")
       (str/replace #"(mig[A-Za-z]+):\d+:" "$1:N:")))
 
 ;;; deployment and starting
 
-(defn- deploy! [& models]
+(defn- deploy!
+  [& models]
   (let [r (h/send-step (str (:url *side*) "/engine-rest")
                        (cond-> {:method :post :path "/deployment/create"
                                 :multipart {:fields {:deployment-name "mig"}
@@ -74,19 +86,26 @@
     (assert (= 200 (:status r)) (pr-str r))
     (get-in r [:body "id"])))
 
-(defn- undeploy! [dep]
+(defn- undeploy!
+  [dep]
   (call :delete (str "/deployment/" dep "?cascade=true&skipCustomListeners=true")))
 
-(defn- start! [key & [vars]]
+(defn- start!
+  [key & [vars]]
   (get (ok! :post (str "/process-definition/key/" key "/start") {:variables (or vars {})}) "id"))
 
 ;;; reading
 
-(defn- instance-tree [pi] (:body (call :get (str "/process-instance/" pi "/activity-instances"))))
+(defn- instance-tree
+  [pi]
+  (:body (call :get (str "/process-instance/" pi "/activity-instances"))))
 
-(defn- key-of [id] (re-find #"^[^:]+" (str id)))
+(defn- key-of
+  [id]
+  (re-find #"^[^:]+" (str id)))
 
-(defn- tree [n]
+(defn- tree
+  [n]
   (let [process? (= "processDefinition" (get n "activityType"))]
     [(if process? (key-of (get n "processDefinitionId")) (get n "activityId"))
      (get n "activityType")
@@ -105,15 +124,18 @@
       (walk (instance-tree pi)))
     (update-vals @out sort)))
 
-(defn- owner [pi v]
+(defn- owner
+  [pi v]
   (let [a (get v "activityInstanceId")]
     (if (= a pi) "process" (str/replace (str a) #":.*" ""))))
 
-(defn- job-defs [pd]
+(defn- job-defs
+  [pd]
   (into {} (map (fn [d] [(get d "id") [(get d "activityId") (get d "jobType") (get d "jobConfiguration")]]))
         (ok! :get (str "/job-definition?processDefinitionId=" pd))))
 
-(defn- snapshot [pi]
+(defn- snapshot
+  [pi]
   (let [at (call :get (str "/process-instance/" pi "/activity-instances"))
         hist (ok! :get (str "/history/process-instance/" pi))]
     (merge
@@ -139,7 +161,7 @@
 
 (defn- activities
   "Historic activity instances of tasks, scopes and events with their definition; gateways and
-  armed boundary events are left out."
+   armed boundary events are left out."
   [pi]
   (vec (sort-by pr-str
                 (for [a (ok! :get (str "/history/activity-instance?processInstanceId=" pi))
@@ -147,32 +169,38 @@
                   [(get a "activityId") (get a "canceled") (some? (get a "endTime"))
                    (key-of (get a "processDefinitionId"))]))))
 
-(defn- operations [pi]
+(defn- operations
+  [pi]
   (vec (sort-by pr-str
                 (for [o (ok! :get (str "/history/user-operation?processInstanceId=" pi))]
                   [(get o "operationType") (get o "entityType") (get o "category")]))))
 
 ;;; actions
 
-(defn- pd-id [key] (get (ok! :get (str "/process-definition/key/" key)) "id"))
+(defn- pd-id
+  [key]
+  (get (ok! :get (str "/process-definition/key/" key)) "id"))
 
 (defn- ins
   ([a] (ins a a))
   ([a b & [update?]]
    (cond-> {:sourceActivityIds [a] :targetActivityIds [b]} update? (assoc :updateEventTrigger true))))
 
-(defn- plan [src tgt instructions & [extra]]
+(defn- plan
+  [src tgt instructions & [extra]]
   (merge {:sourceProcessDefinitionId (pd-id src) :targetProcessDefinitionId (pd-id tgt)
           :instructions instructions}
          extra))
 
-(defn- norm-plan [body]
+(defn- norm-plan
+  [body]
   (-> body
       (update "sourceProcessDefinitionId" clean)
       (update "targetProcessDefinitionId" clean)
       (update "instructions" #(vec (sort-by pr-str %)))))
 
-(defn- generate! [src tgt & [update?]]
+(defn- generate!
+  [src tgt & [update?]]
   (let [r (call :post "/migration/generate"
                 (cond-> {:sourceProcessDefinitionId (pd-id src) :targetProcessDefinitionId (pd-id tgt)}
                   (some? update?) (assoc :updateEventTriggers update?)))]
@@ -181,13 +209,15 @@
        (norm-plan (:body r))
        (clean (get-in r [:body "message"])))]))
 
-(defn- generated [src tgt & [update?]]
+(defn- generated
+  [src tgt & [update?]]
   (let [r (call :post "/migration/generate"
                 (cond-> {:sourceProcessDefinitionId (pd-id src) :targetProcessDefinitionId (pd-id tgt)}
                   (some? update?) (assoc :updateEventTriggers update?)))]
     (:body r)))
 
-(defn- validate! [p]
+(defn- validate!
+  [p]
   (let [r (call :post "/migration/validate" p)]
     [:validate (:status r)
      (if (:ok? r)
@@ -198,7 +228,8 @@
         :variables (update-vals (get-in r [:body "variableReports"]) #(mapv clean (get % "failures")))}
        (clean (get-in r [:body "message"])))]))
 
-(defn- migrate! [p ids & [opts]]
+(defn- migrate!
+  [p ids & [opts]]
   (let [r (call :post "/migration/execute"
                 (merge {:migrationPlan p :processInstanceIds ids} opts))]
     [:migrate (:status r) (some-> r :body (get "type")) (some-> r :body (get "message") clean
@@ -221,7 +252,8 @@
 
 ;;; scenarios
 
-(defn- generating []
+(defn- generating
+  []
   [(generate! "migS" "migT")
    (generate! "migS" "migT" true)
    (generate! "migS" "migT" false)
@@ -240,7 +272,8 @@
                                                                  :targetProcessDefinitionId (pd-id "migT")})]
                         [(:status r) (get-in r [:body "type"]) (get-in r [:body "message"])])]])
 
-(defn- validating []
+(defn- validating
+  []
   [(validate! (plan "migS" "migT" [(ins "U") (ins "X") (ins "SP") (ins "SPU")]))
    (validate! (plan "migS" "migT" [(ins "zz" "U") (ins "U" "zz")]))
    (validate! (plan "migS" "migT" [(ins "U" "X") (ins "X" "AS") (ins "U" "SP") (ins "SP" "SPU")]))
@@ -270,7 +303,8 @@
                                      :instructions []})]
                         [(:status r) (get-in r [:body "type"]) (get-in r [:body "message"])])]])
 
-(defn- execute-errors []
+(defn- execute-errors
+  []
   (let [pi (start! "migS")
         child (start! "migChild")
         p (plan "migS" "migT" [(ins "U") (ins "X")])
@@ -292,7 +326,8 @@
 (def ^:private full [(ins "fork") (ins "U") (ins "X") (ins "AS") (ins "MC") (ins "TC") (ins "SC") (ins "SP")
                      (ins "SPU") (ins "MI#multiInstanceBody") (ins "MI") (ins "CA") (ins "ES") (ins "ESU")])
 
-(defn- executing []
+(defn- executing
+  []
   (let [pi (start! "migS" (into {} [["x" {:value 1 :type "Integer"}]]))
         base (plan "migS" "migT" (conj full (ins "Ubt") (ins "Ubm") (ins "SPbt") (ins "ESs")))]
     [(snapshot pi) (activities pi)
@@ -300,14 +335,16 @@
      (activities pi)
      (operations pi)]))
 
-(defn- updating []
+(defn- updating
+  []
   (let [pi (start! "migS")
         p (assoc (generated "migS" "migT" true) "variables" nil)]
     [(let [g (generated "migS" "migT" true)] (norm-plan g))
      (moved! (-> p (update "instructions" vec)) pi)
      (activities pi)]))
 
-(defn- scopes []
+(defn- scopes
+  []
   (let [pi (start! "migS")
         sp (first (filter #(= "SP" (get % "activityId"))
                           (ok! :get (str "/execution?processInstanceId=" pi))))]
@@ -318,26 +355,30 @@
              pi)
      (activities pi)]))
 
-(defn- execution-options []
+(defn- execution-options
+  []
   (let [pi (start! "migS")]
     [(moved! (plan "migS" "migT" (conj full (ins "Ubt"))
                    {:variables {"added" {:value 7 :type "Integer"} "s" {:value "x" :type "String"}}})
              pi {:skipCustomListeners true :skipIoMappings true})
      (operations pi)]))
 
-(defn- suspended []
+(defn- suspended
+  []
   (let [pi (start! "migS")]
     (ok! :put (str "/process-instance/" pi "/suspended") {:suspended true})
     [(moved! (plan "migS" "migT" (conj full (ins "Ubt"))) pi)
      (snapshot pi)]))
 
-(defn- by-query []
+(defn- by-query
+  []
   (let [a (start! "migS") b (start! "migS")
         p (plan "migS" "migT" (conj full (ins "Ubt")))
         r (call :post "/migration/execute" {:migrationPlan p :processInstanceQuery {:processDefinitionId (pd-id "migS")}})]
     [[(:status r)] (snapshot a) (snapshot b)]))
 
-(defn- back-and-forth []
+(defn- back-and-forth
+  []
   (let [pi (start! "migS")
         p (plan "migS" "migT" (conj full (ins "Ubt") (ins "Ubm") (ins "SPbt") (ins "ESs")))
         q (plan "migT" "migS" (conj full (ins "Ubt") (ins "Ubm") (ins "SPbt") (ins "ESs")))]
@@ -345,7 +386,8 @@
      (moved! q pi)
      (activities pi)]))
 
-(defn- finishing []
+(defn- finishing
+  []
   (let [pi (start! "migS")
         p (plan "migS" "migT" (conj full (ins "Ubt") (ins "Ubm") (ins "SPbt") (ins "ESs")))]
     (migrate! p [pi])
@@ -365,7 +407,8 @@
              (str "  " k "\n    camunda " (pr-str (if (map? a) (a k) a))
                   "\n    target  " (pr-str (if (map? b) (b k) b)) "\n")))))
 
-(defn- calling []
+(defn- calling
+  []
   (let [pi (start! "migS")
         p (plan "migS" "migT" (conj full (ins "Ubt")))
         child (get (first (ok! :get (str "/process-instance?superProcessInstance=" pi))) "id")
@@ -390,11 +433,13 @@
    :back-and-forth [["mig-src" "mig-tgt" "mig-scope" "mig-child"] back-and-forth]
    :finishing [["mig-src" "mig-tgt" "mig-scope" "mig-child"] finishing]})
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 
-(defn- observe [side [models scenario]]
+(defn- observe
+  [side [models scenario]]
   (binding [*side* side]
     (let [dep (apply deploy! models)]
       (try (scenario)

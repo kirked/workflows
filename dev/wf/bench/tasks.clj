@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.tasks
   "Task list latency at scale (IMPL section 6: p95 200 ms at 1 million open tasks).
-  Not part of any test run. Needs Docker; starts its own PostgreSQL 16.
+   Not part of any test run. Needs Docker; starts its own PostgreSQL 16.
 
-    clojure -M:dev:test -m wf.bench.tasks [tasks=1000000] [shared-buffers=1GB] [compare] [explain=<label text>] [rounds=200]
-    [url=<jdbc url> user= password=]   use a running PostgreSQL, loading only when it is short of tasks
+     clojure -M:dev:test -m wf.bench.tasks [tasks=1000000] [shared-buffers=1GB] [compare] [explain=<label text>] [rounds=200]
+     [url=<jdbc url> user= password=]   use a running PostgreSQL, loading only when it is short of tasks
 
-  Loads the data set with SQL, runs each query with random parameters and prints a table
-  of p50, p95 and max milliseconds. With `compare` the table is printed twice: without
-  and with the indexes of migration 015. `explain` prints the plans of the cases whose label contains the text."
+   Loads the data set with SQL, runs each query with random parameters and prints a table
+   of p50, p95 and max milliseconds. With `compare` the table is printed twice: without
+   and with the indexes of migration 015. `explain` prints the plans of the cases whose label contains the text."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [wf.query :as q]
@@ -19,12 +27,13 @@
 (def ^:private groups 200)
 (def ^:private definitions 100)
 
-(defn- exec! [ds & sqls]
+(defn- exec!
+  [ds & sqls]
   (doseq [s sqls] (jdbc/execute! ds [s])))
 
 (defn- load-data!
   "n open tasks: 60% assigned (2% of them to u0), 40% unassigned with a candidate group (a
-  quarter with two) or user; 90% belong to a process instance; every fifth has a variable."
+   quarter with two) or user; 90% belong to a process instance; every fifth has a variable."
   [ds n]
   (exec! ds
         "INSERT INTO wf.deployments (deployment_id, name, created_at)
@@ -69,31 +78,39 @@
                 md5('t' || i)::uuid, 'tag', 'String', 'v' || (i % 100), NULL, 'created', now()
          FROM generate_series(1, " n ") i WHERE i % 5 = 0")))
 
-(defn- statements [resource]
+(defn- statements
+  [resource]
   (->> (str/split (slurp (clojure.java.io/resource resource)) #"--;;")
        (map str/trim)
        (remove str/blank?)))
 
-(defn- percentile [sorted p]
+(defn- percentile
+  [sorted p]
   (nth sorted (min (dec (count sorted)) (long (Math/ceil (* p (count sorted)))))))
 
-(defn- time-ms [f]
+(defn- time-ms
+  [f]
   (let [t (System/nanoTime)]
     (f)
     (/ (- (System/nanoTime) t) 1e6)))
 
-(defn- rules [user keys]
+(defn- rules
+  [user keys]
   (for [k keys] {:type :grant :user-id user :resource-type 6 :resource-id k
                  :permissions #{:read-task}}))
 
-(defn- principal [] {:user-id (str "u" (rand-int users)) :groups [(str "g" (rand-int groups))]})
+(defn- principal
+  []
+  {:user-id (str "u" (rand-int users)) :groups [(str "g" (rand-int groups))]})
 
-(defn- scoped [spec]
+(defn- scoped
+  [spec]
   (let [p (principal)]
     (assoc spec :authz {:principal p
                         :rules (rules (:user-id p) (map #(str "p" %) (range 1 21)))})))
 
-(defn- cases []
+(defn- cases
+  []
   (let [u #(str "u" (rand-int users)) g #(str "g" (rand-int groups))
         newest [{:by "created" :order "desc"}]
         page {:first-result 0 :max-results 50}
@@ -122,7 +139,8 @@
      ["count: all tasks" #(list {}) :count]
      ["count: all tasks, authorized" #(scoped (list {})) :count]]))
 
-(defn- measure [ds engine rounds]
+(defn- measure
+  [ds engine rounds]
   (for [[label spec-fn kind] (cases)
         :let [sample (fn []
                        (let [spec (spec-fn)
@@ -140,14 +158,16 @@
     {:label label :p50 (percentile ts 0.5) :p95 (percentile ts 0.95) :max (last ts)
      :worst (second (last samples))}))
 
-(defn- table [title results]
+(defn- table
+  [title results]
   (println (str "\n" title "\n\n| Query | p50 ms | p95 ms | max ms |\n| --- | --- | --- | --- |"))
   (doseq [{:keys [label p50 p95 max worst]} results]
     (println (format "| %s | %.1f | %.1f | %.1f |" label p50 p95 max))
     (when (> max 100) (println "   slowest:" worst)))
   (flush))
 
-(defn- run [ds opts args n]
+(defn- run
+  [ds opts args n]
   (migrate/migrate! :postgres ds)
   (if (< (:n (jdbc/execute-one! ds ["SELECT count(*) AS n FROM wf.tasks"])) n)
     (do (println "loading" n "tasks")
@@ -176,7 +196,8 @@
         (doseq [r (jdbc/execute! ds (into [(str "EXPLAIN (ANALYZE, BUFFERS) " sql)] ps))]
           (println (val (first r))))))))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (let [opts (into {} (map #(str/split % #"=" 2)) (remove #{"compare"} args))
         n (parse-long (get opts "tasks" "1000000"))]
     (if-let [url (get opts "url")]

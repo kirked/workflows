@@ -1,14 +1,27 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.xml-test
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [wf.xml :as xml])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- bs ^bytes [^String s] (.getBytes s "UTF-8"))
+(defn- bs
+  ^bytes [^String s]
+  (.getBytes s "UTF-8"))
 
-(defn- hostile [n] (io/file "test/models/hostile" n))
+(defn- hostile
+  [n]
+  (io/file "test/models/hostile" n))
 
-(defn- reason [f]
+(defn- reason
+  [f]
   (try (f) nil
        (catch clojure.lang.ExceptionInfo e (or (:reason (ex-data e)) (:type (ex-data e))))))
 

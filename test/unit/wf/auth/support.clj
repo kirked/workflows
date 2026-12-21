@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.auth.support
   "A local OIDC issuer and fake local accounts."
   (:require [buddy.core.keys :as keys]
@@ -7,20 +15,25 @@
   (:import (java.security KeyPairGenerator)
            (java.util Base64)))
 
-(defn key-pair [kid]
+(defn key-pair
+  [kid]
   (let [kp (.generateKeyPair (doto (KeyPairGenerator/getInstance "RSA") (.initialize 2048)))]
     {:kid kid :public (.getPublic kp) :private (.getPrivate kp)}))
 
-(defn sign [{:keys [kid private]} claims]
+(defn sign
+  [{:keys [kid private]} claims]
   (jws/sign (json/write-json-str claims) private {:alg :rs256 :header {:kid kid}}))
 
-(defn b64 [^String s]
+(defn b64
+  [^String s]
   (.encodeToString (.withoutPadding (Base64/getUrlEncoder)) (.getBytes s "UTF-8")))
 
-(defn basic [user password]
+(defn basic
+  [user password]
   (str "Basic " (.encodeToString (Base64/getEncoder) (.getBytes (str user ":" password) "UTF-8"))))
 
-(defn- jwk [{:keys [kid public]}]
+(defn- jwk
+  [{:keys [kid public]}]
   (assoc (update-keys (keys/public-key->jwk public) name) "kid" kid "use" "sig"))
 
 (defn issuer

@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.multi-instance-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :refer [check! complete ended? finish-at start-model]]
@@ -7,35 +15,44 @@
             [wf.engine.driver :as d]
             [wf.job-definition :as jobdef]))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
   <error id=\"E\" errorCode=\"bad\"/>
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))))
 
-(defn- flow [from to] (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
+(defn- flow
+  [from to]
+  (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
 
 (defn- loop-of
   ([attrs] (loop-of attrs ""))
   ([attrs inside]
    (str "<multiInstanceLoopCharacteristics " attrs ">" inside "</multiInstanceLoopCharacteristics>")))
 
-(defn- cardinality [n] (str "<loopCardinality>" n "</loopCardinality>"))
+(defn- cardinality
+  [n]
+  (str "<loopCardinality>" n "</loopCardinality>"))
 
 (defn- line
   "s -> mi -> e"
   [activity]
   (model (str "<startEvent id=\"s\"/>" activity "<endEvent id=\"e\"/>" (flow "s" "mi") (flow "mi" "e"))))
 
-(defn- task [attrs characteristics]
+(defn- task
+  [attrs characteristics]
   (str "<userTask id=\"mi\" " attrs ">" characteristics "</userTask>"))
 
 (def over-items "camunda:collection=\"items\" camunda:elementVariable=\"item\"")
 
-(defn- body-id [drv] (first (d/waiting drv "mi#multiInstanceBody")))
+(defn- body-id
+  [drv]
+  (first (d/waiting drv "mi#multiInstanceBody")))
 
-(defn- counters [drv]
+(defn- counters
+  [drv]
   (let [v (d/local-variables drv (body-id drv))]
     (mapv v ["nrOfInstances" "nrOfActiveInstances" "nrOfCompletedInstances"])))
 

@@ -1,16 +1,24 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.verify
   "Verification of the event log against its seals and the external anchor (DESIGN 6.5).
 
-  Checks, over the whole log or a scope:
-  - seals: ids, links, hashes, Merkle roots and Ed25519 signatures of trusted keys;
-  - events: each stream's hash chain, seqs without gaps, event ids rising with seq;
-  - heads: the highest event of every stream in each seal's range is what the seal recorded, which
-    exposes edits, insertions, truncation and removal of whole streams that a chain alone cannot;
-  - anchor: its own line chain, hashes and signatures, and agreement with the database's seals.
-  Events after the last seal are counted, not checked; a change there is not detectable yet.
-  Not covered: `period` (not hashed), file contents, derived tables.
+   Checks, over the whole log or a scope:
+   - seals: ids, links, hashes, Merkle roots and Ed25519 signatures of trusted keys;
+   - events: each stream's hash chain, seqs without gaps, event ids rising with seq;
+   - heads: the highest event of every stream in each seal's range is what the seal recorded, which
+     exposes edits, insertions, truncation and removal of whole streams that a chain alone cannot;
+   - anchor: its own line chain, hashes and signatures, and agreement with the database's seals.
+   Events after the last seal are counted, not checked; a change there is not detectable yet.
+   Not covered: `period` (not hashed), file contents, derived tables.
 
-  Result {:ok :findings [{:type :severity ...}] ...}; :ok is false on any :error finding."
+   Result {:ok :findings [{:type :severity ...}] ...}; :ok is false on any :error finding."
   (:require [wf.audit.anchor :as anchor]
             [wf.audit.chain :as chain]
             [wf.audit.keys :as keys]
@@ -22,18 +30,24 @@
 
 (set! *warn-on-reflection* true)
 
-(defn- same? [a b] (and (some? a) (some? b) (Arrays/equals ^bytes a ^bytes b)))
+(defn- same?
+  [a b]
+  (and (some? a) (some? b) (Arrays/equals ^bytes a ^bytes b)))
 
-(defn- finding [type & kvs] (apply array-map :type type :severity :error kvs))
+(defn- finding
+  [type & kvs]
+  (apply array-map :type type :severity :error kvs))
 
-(defn- warn [f] (assoc f :severity :warn))
+(defn- warn
+  [f]
+  (assoc f :severity :warn))
 
 ;;; Seals
 
 (defn check-seals
   "Findings about the seals themselves, and each seal's parsed heads map (nil when unreadable).
-  A :partial? run of seals (an export) is taken as starting at its first seal: no gap or link
-  check for it."
+   A :partial? run of seals (an export) is taken as starting at its first seal: no gap or link
+   check for it."
   ([ring seals] (check-seals ring seals nil))
   ([ring seals {:keys [partial?]}]
    (loop [[s & more] seals, prev nil, findings [], expected []]
@@ -77,7 +91,8 @@
 
 ;;; Anchor
 
-(defn- check-anchor [ring anchor seals]
+(defn- check-anchor
+  [ring anchor seals]
   (let [entries (anchor/read-all anchor)
         by-id (into {} (map (juxt :seal-id identity)) seals)
         fs (volatile! [])
@@ -138,7 +153,7 @@
 
 (defn erasable?
   "May the event's data be gone, given what deletions allow for its stream? The deletion records
-  themselves are never erased."
+   themselves are never erased."
   [allowed {:keys [seq type]}]
   (and (not (#{:history/deleted :stream/purged} type))
        (or (= :all allowed) (contains? (or allowed #{}) seq))))
@@ -177,7 +192,8 @@
                 (update acc :unsealed inc)))
             acc events)))
 
-(defn- scan-events [{:keys [st ds kind] :as ctx} scan-opts]
+(defn- scan-events
+  [{:keys [st ds kind] :as ctx} scan-opts]
   (let [flush (fn [acc]
                 (if-let [sid (:cur acc)]
                   (-> (finish-stream ctx acc sid (:buf acc)) (assoc :cur nil :buf []))
@@ -231,10 +247,10 @@
 
 (defn verify
   "Verifies the log. deps: :ds :kind :ring (verifying key ring), :anchor (optional sink),
-  :removal-ok? (fn [stream-id seq hash] -> true) accepting a missing stream backed by a tombstone
-  or an archive export; :extra-findings (fn [] -> findings), such as the state of the exports.
-  opts: :stream-id, :period (LocalDate), :from-seal (check only events sealed from that seal on),
-  :anchor? (default true)."
+   :removal-ok? (fn [stream-id seq hash] -> true) accepting a missing stream backed by a tombstone
+   or an archive export; :extra-findings (fn [] -> findings), such as the state of the exports.
+   opts: :stream-id, :period (LocalDate), :from-seal (check only events sealed from that seal on),
+   :anchor? (default true)."
   [{:keys [ds kind ring anchor removal-ok? extra-findings]}
    {:keys [stream-id period from-seal anchor?] :or {anchor? true}}]
   (let [st (events/store kind)

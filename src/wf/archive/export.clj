@@ -1,21 +1,29 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.archive.export
   "Exports of one period (DESIGN 6.6), written and read without the service.
 
-  Layout of <dir>/<yyyy-mm>/ (format 1):
-    <table>.csv.gz   the ten partitioned tables, as COPY (FORMAT csv, HEADER) writes them, in UTC;
-                     events by stream and seq, the others by id
-    seals.csv.gz     the seals from the one covering the lowest event id to the one covering the
-                     highest, so that they chain
-    streams.csv.gz   stream_id, stream_kind, last_seq, last_hash: the head of every stream
-    manifest.json    format, period, revision, files {name {rows bytes sha256}}, events, seals,
-                     after-seal (the last seal when signed; limits an expired key's reach)
-    manifest.sig     {key-id, signature}: Ed25519 over the SHA-256 of manifest.json
-  The manifest hash (SHA-256 of manifest.json, hex) is what the log records in :period/archived
-  and :period/export-rewritten, so an old or foreign export is noticed. A rewrite replaces the
-  whole directory.
+   Layout of <dir>/<yyyy-mm>/ (format 1):
+     <table>.csv.gz   the ten partitioned tables, as COPY (FORMAT csv, HEADER) writes them, in UTC;
+                      events by stream and seq, the others by id
+     seals.csv.gz     the seals from the one covering the lowest event id to the one covering the
+                      highest, so that they chain
+     streams.csv.gz   stream_id, stream_kind, last_seq, last_hash: the head of every stream
+     manifest.json    format, period, revision, files {name {rows bytes sha256}}, events, seals,
+                      after-seal (the last seal when signed; limits an expired key's reach)
+     manifest.sig     {key-id, signature}: Ed25519 over the SHA-256 of manifest.json
+   The manifest hash (SHA-256 of manifest.json, hex) is what the log records in :period/archived
+   and :period/export-rewritten, so an old or foreign export is noticed. A rewrite replaces the
+   whole directory.
 
-  Rows are read back as strings keyed by column name. This namespace needs no database except to
-  `export!` (a connection that can read the partition tables) and to `load!`."
+   Rows are read back as strings keyed by column name. This namespace needs no database except to
+   `export!` (a connection that can read the partition tables) and to `load!`."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -47,29 +55,43 @@
 
 (def table-names (mapv first tables))
 
-(defn ym ^String [^LocalDate p] (str (YearMonth/from p)))
+(defn ym
+  ^String [^LocalDate p]
+  (str (YearMonth/from p)))
 
-(defn month ^LocalDate [^String s] (.atDay (YearMonth/parse s) 1))
+(defn month
+  ^LocalDate [^String s]
+  (.atDay (YearMonth/parse s) 1))
 
-(defn suffix ^String [^LocalDate p] (str/replace (ym p) "-" "_"))
+(defn suffix
+  ^String [^LocalDate p]
+  (str/replace (ym p) "-" "_"))
 
 (defn table-of
   "Qualified name of the period's partition of `t`, attached or not."
   ^String [t ^LocalDate p]
   (str "wf_part." t "_" (suffix p)))
 
-(defn- hex ^String [^bytes bs] (.formatHex (HexFormat/of) bs))
+(defn- hex
+  ^String [^bytes bs]
+  (.formatHex (HexFormat/of) bs))
 
-(defn- sha-hex [^bytes bs] (hex (chain/sha256 bs)))
+(defn- sha-hex
+  [^bytes bs]
+  (hex (chain/sha256 bs)))
 
-(defn export-dir ^File [dir ^String period] (io/file dir period))
+(defn export-dir
+  ^File [dir ^String period]
+  (io/file dir period))
 
 ;;; Writing
 
-(defn- file-info [^File f rows]
+(defn- file-info
+  [^File f rows]
   {"rows" rows "bytes" (.length f) "sha256" (hex (chain/sha256 (Files/readAllBytes (.toPath f))))})
 
-(defn- pg ^PGConnection [tx]
+(defn- pg
+  ^PGConnection [tx]
   (.unwrap ^java.sql.Connection tx PGConnection))
 
 (defn- copy-file!
@@ -82,7 +104,8 @@
       (.copyOut (.getCopyAPI pg) (str "COPY (" select ") TO STDOUT WITH (FORMAT csv, HEADER true)") w))
     f))
 
-(defn- count-of [tx sql & params]
+(defn- count-of
+  [tx sql & params]
   (let [r (jdbc/execute-one! tx (into [sql] params))] (first (vals r))))
 
 (defn- write-signed!
@@ -106,8 +129,8 @@
 
 (defn export!
   "Exports period `p` (a LocalDate, first of the month) from its partition tables. deps: :ds (a
-  connection that may read them) :dir :ring (signing) :clock. Returns the manifest with
-  :manifest-hash. Throws when an event of the period is not covered by a seal."
+   connection that may read them) :dir :ring (signing) :clock. Returns the manifest with
+   :manifest-hash. Throws when an event of the period is not covered by a seal."
   [{:keys [ds dir ring clock]} ^LocalDate p {:keys [revision] :or {revision 1}}]
   (let [period (ym p)
         target (export-dir dir period)
@@ -159,14 +182,17 @@
 
 ;;; Reading
 
-(defn- gz-reader ^java.io.Reader [^File f]
+(defn- gz-reader
+  ^java.io.Reader [^File f]
   (InputStreamReader. ^InputStream (GZIPInputStream. (io/input-stream f) 65536) StandardCharsets/UTF_8))
 
-(defn- table-file ^File [dir period name] (io/file (export-dir dir period) (str name ".csv.gz")))
+(defn- table-file
+  ^File [dir period name]
+  (io/file (export-dir dir period) (str name ".csv.gz")))
 
 (defn reduce-rows
   "Reduces (f acc row) over the rows of one file of an export (`events`, `files`, `seals`,
-  `streams`, a table), each as a map of column name to string or nil."
+   `streams`, a table), each as a map of column name to string or nil."
   [dir period name f init]
   (with-open [r (gz-reader (table-file dir period name))]
     (let [cols (volatile! nil)]
@@ -189,18 +215,22 @@
          :bytes bs :hash (sha-hex bs)
          :sig (json/read-json (slurp sf))}))))
 
-(defn exists? [dir period] (.exists (io/file (export-dir dir period) "manifest.json")))
+(defn exists?
+  [dir period]
+  (.exists (io/file (export-dir dir period) "manifest.json")))
 
-(defn remove! [dir period]
+(defn remove!
+  [dir period]
   (let [d (export-dir dir period)]
     (run! #(io/delete-file % true) (reverse (file-seq d)))))
 
-(defn- finding [period type & kvs]
+(defn- finding
+  [period type & kvs]
   (apply array-map :type type :severity :error :period period kvs))
 
 (defn check-files
   "Light check of an export: manifest, signature, and size and SHA-256 of every file. `expected`
-  is the manifest hash the log recorded, when known. Returns {:findings [] :manifest m :hash h}."
+   is the manifest hash the log recorded, when known. Returns {:findings [] :manifest m :hash h}."
   [{:keys [dir ring]} period expected]
   (if-let [{:keys [manifest bytes hash sig]} (read-manifest dir period)]
     (let [files (get manifest "files")
@@ -241,15 +271,20 @@
 
 ;;; Rows as events and seals
 
-(defn- ->bytes ^bytes [^String s] (when s (.parseHex (HexFormat/of) (subs s 2))))
+(defn- ->bytes
+  ^bytes [^String s]
+  (when s (.parseHex (HexFormat/of) (subs s 2))))
 
-(defn- ->instant ^Instant [^String s]
+(defn- ->instant
+  ^Instant [^String s]
   (when s
     (let [t (str/replace-first s " " "T")
           t (if (re-find #"[+-]\d\d$" t) (str t ":00") t)]
       (.toInstant (OffsetDateTime/parse t)))))
 
-(defn- ->uuid [^String s] (when s (UUID/fromString s)))
+(defn- ->uuid
+  [^String s]
+  (when s (UUID/fromString s)))
 
 (defn row->event
   "An events row as the map wf.audit.chain hashes."
@@ -262,21 +297,25 @@
    :data-json (r "data") :data-salt (->bytes (r "data_salt")) :data-hash (->bytes (r "data_hash"))
    :prev-hash (->bytes (r "prev_hash")) :hash (->bytes (r "hash"))})
 
-(defn- row->seal [r]
+(defn- row->seal
+  [r]
   {:seal-id (parse-long (r "seal_id")) :last-event-id (parse-long (r "last_event_id"))
    :heads (->bytes (r "heads")) :root (->bytes (r "root")) :prev-hash (->bytes (r "prev_hash"))
    :hash (->bytes (r "hash")) :key-id (r "key_id") :signature (->bytes (r "signature"))})
 
-(defn- decode-deletion [json]
+(defn- decode-deletion
+  [json]
   (try (codec/decode-data :history/deleted 1 json :json) (catch Exception _ nil)))
 
-(defn- same? [a b] (and (some? a) (some? b) (java.util.Arrays/equals ^bytes a ^bytes b)))
+(defn- same?
+  [a b]
+  (and (some? a) (some? b) (java.util.Arrays/equals ^bytes a ^bytes b)))
 
 (defn check-full
   "Full offline check: the light check, then every stream's hash chain, row counts against the
-  manifest, the exported seals (links, hashes, signatures) and the head each seal recorded for
-  every stream in the export. Erased contents are accepted only where a deletion in the export
-  allows them. Returns {:ok :findings :events :streams :hash}."
+   manifest, the exported seals (links, hashes, signatures) and the head each seal recorded for
+   every stream in the export. Erased contents are accepted only where a deletion in the export
+   allows them. Returns {:ok :findings :events :streams :hash}."
   [{:keys [dir ring] :as deps} period expected]
   (let [{:keys [findings manifest hash]} (check-files deps period expected)]
     (if (or (nil? manifest) (some #(#{:archive-signature-invalid :archive-file-changed :archive-missing
@@ -357,7 +396,7 @@
 
 (defn- transform-file!
   "Streams file `name` of the export through (f record) into `out-dir`; f returns the record to
-  keep or nil to drop it. The header goes through unchanged. Returns the file info."
+   keep or nil to drop it. The header goes through unchanged. Returns the file info."
   [dir period out-dir name header-f f]
   (let [out (io/file out-dir (str name ".csv.gz"))
         n (volatile! 0)]
@@ -376,18 +415,20 @@
          nil)))
     (file-info out @n)))
 
-(defn- col-index [rec] (into {} (map-indexed (fn [i c] [c i])) rec))
+(defn- col-index
+  [rec]
+  (into {} (map-indexed (fn [i c] [c i])) rec))
 
 (def ^:private file-refs #"\"(?:ref|file-id)\"\s*:\s*\"([0-9a-f-]{36})\"")
 
 (defn rewrite!
   "Applies erasures and purges to the export of `period`, as :erase and :purge do to the
-  database (wf.service.removal), and replaces it with a new signed revision.
-  edits: {:erase {stream-id #{seq ..} | :all}, :purge #{stream-id ..}}. Erasing nulls `data` and
-  `data_salt` of the events (never deletion records and tombstones) and drops the files the
-  stream owns: all, or those the erased events name. Purging drops the stream's events, files and
-  index entry. The derived tables are not touched (a deletion has removed their rows already).
-  Returns {:manifest-hash h :revision n :purged n :erased n}."
+   database (wf.service.removal), and replaces it with a new signed revision.
+   edits: {:erase {stream-id #{seq ..} | :all}, :purge #{stream-id ..}}. Erasing nulls `data` and
+   `data_salt` of the events (never deletion records and tombstones) and drops the files the
+   stream owns: all, or those the erased events name. Purging drops the stream's events, files and
+   index entry. The derived tables are not touched (a deletion has removed their rows already).
+   Returns {:manifest-hash h :revision n :purged n :erased n}."
   [{:keys [dir ring clock]} period {:keys [erase purge]}]
   (let [{:keys [manifest]} (read-manifest dir period)
         tmp (io/file dir (str period ".tmp"))
@@ -457,7 +498,7 @@
 
 (defn load!
   "Creates the period's partition tables (detached, as `LIKE` the parents) and loads them from the
-  export. `ds` needs the rights to create tables in wf_part. `parent-of` gives a table's parent."
+   export. `ds` needs the rights to create tables in wf_part. `parent-of` gives a table's parent."
   [{:keys [ds dir]} ^LocalDate p parent-of]
   (let [period (ym p)]
     (doseq [t table-names

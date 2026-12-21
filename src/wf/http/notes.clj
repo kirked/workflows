@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.notes
   "Comments and attachments of tasks and process instances (Camunda 7.24)."
   (:require [clojure.string :as str]
@@ -13,18 +21,23 @@
 
 (def ^:private text #(some-> % id/uuid->text))
 
-(defn- self [req id]
+(defn- self
+  [req id]
   [{:method "GET" :href (str (dto/base-url req "") (str/replace (:uri req) #"create$" id)) :rel "self"}])
 
-(defn- task-text [r] (or (:client-id r) (text (:task-id r))))
+(defn- task-text
+  [r]
+  (or (:client-id r) (text (:task-id r))))
 
-(defn- comment-dto [r links]
+(defn- comment-dto
+  [r links]
   {:links links :id (text (:note-id r)) :userId (:author r)
    :time (coerce/format-date (:created-at r)) :taskId (when (:task-id r) (task-text r))
    :message (:text r) :removalTime (some-> (:removal-at r) coerce/format-date) :rootProcessInstanceId (text (:root-id r))
    :processInstanceId (text (:run-id r))})
 
-(defn- attachment-dto [r links]
+(defn- attachment-dto
+  [r links]
   {:links links :id (text (:note-id r)) :name (:name r) :description (:text r)
    :taskId (task-text r) :type (:type r) :url (:url r)
    :createTime (coerce/format-date (:created-at r))
@@ -33,10 +46,12 @@
 
 ;;; Tasks
 
-(defn- no-task [req status]
+(defn- no-task
+  [req status]
   (dto/fail status "InvalidRequestException" (str "No task found for task id " (dto/path req :id))))
 
-(defn- task! [svc req status]
+(defn- task!
+  [svc req status]
   (or (task/find-any svc (dto/path-uuid req :id)) (no-task req status)))
 
 (defn- open-task!
@@ -55,23 +70,27 @@
     (when (and r (= kind (:kind r)) (= (:task-id r) (dto/path-uuid req :id)))
       r)))
 
-(defn- missing [req what param]
+(defn- missing
+  [req what param]
   (dto/fail 404 "InvalidRequestException"
             (str what " with id " (dto/path req param) " does not exist for task id '"
                  (dto/path req :id) "'.")))
 
-(defn- comment-list [svc]
+(defn- comment-list
+  [svc]
   (fn [req]
     (let [t (task! svc req 404)]
       (dto/ok (mapv #(comment-dto % []) (note/task-notes svc "comment" (:task-id t)))))))
 
-(defn- message! [body]
+(defn- message!
+  [body]
   (let [m (:message body)]
     (when (nil? m)
       (dto/fail 400 "InvalidRequestException" "Not enough parameters submitted" 0))
     (str m)))
 
-(defn- comment-create [svc]
+(defn- comment-create
+  [svc]
   (fn [req]
     (let [body (dto/body req)
           t (task! svc req 400)
@@ -83,7 +102,7 @@
 
 (defn- change!
   "PUT of {id, message}; `found` yields the comment for an id, `scope` names it in the error.
-  `ready` runs once the comment is found."
+   `ready` runs once the comment is found."
   [svc req found scope ready]
   (let [{cid :id :keys [message]} (dto/body req)]
     (when (nil? cid) (dto/bad-request "commentId is null"))
@@ -95,7 +114,8 @@
       (note/change-comment! svc r (str message) (dto/actor req))
       dto/no-content)))
 
-(defn- comment-change [svc]
+(defn- comment-change
+  [svc]
   (fn [req]
     (let [t (task! svc req 404)]
       (change! svc req
@@ -105,15 +125,18 @@
                (str "taskId: " (dto/path req :id))
                #(open-task! svc req)))))
 
-(defn- attachments-of [svc req]
+(defn- attachments-of
+  [svc req]
   (task! svc req 404)
   (note/task-notes svc "attachment" (dto/path-uuid req :id)))
 
-(defn- part [params k]
+(defn- part
+  [params k]
   (let [v (get params k)]
     (if (sequential? v) (last v) v)))
 
-(defn- attachment-create [svc]
+(defn- attachment-create
+  [svc]
   (fn [req]
     (let [params (:multipart-params req)]
       (when-not (some-> (get-in req [:headers "content-type"]) (str/starts-with? "multipart/"))
@@ -140,7 +163,8 @@
     (or (str/blank? a)
         (boolean (re-find #"\*/\*|application/\*|application/octet-stream" a)))))
 
-(defn- attachment-data [{:keys [instances] :as svc}]
+(defn- attachment-data
+  [{:keys [instances] :as svc}]
   (fn [req]
     (when-not (acceptable? req)
       (dto/fail 406 "NotAcceptableException" "HTTP 406 Not Acceptable"))

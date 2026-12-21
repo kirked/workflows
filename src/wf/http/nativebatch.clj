@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.nativebatch
   "The native command :batch/create (DESIGN 8.4): one batch of a type over the ids it names. The
-  batch machinery is that of the compatible API (wf.http.batch), whose runner reads a JSON
-  configuration in Camunda's request shape; `spec` translates the native fields into it."
+   batch machinery is that of the compatible API (wf.http.batch), whose runner reads a JSON
+   configuration in Camunda's request shape; `spec` translates the native fields into it."
   (:require [wf.http.eventvars :as vars]
             [wf.id :as id]
             [wf.query.coerce :as coerce]
@@ -24,7 +32,8 @@
   [[:skip-custom-listeners? {:optional true} :boolean]
    [:skip-io-mappings? {:optional true} :boolean]])
 
-(defn- variant [t ids-doc & fields]
+(defn- variant
+  [t ids-doc & fields]
   [t (into [:map {:closed true} [:command [:= :batch/create]] [:kind [:= t]]
             [:ids {:description ids-doc} [:vector {:min 1} :uuid]]]
            fields)])
@@ -104,12 +113,14 @@
                 {:type "cancel" :transitionInstanceId (id/uuid->text step-id)}
                 {:type "cancel" :activityInstanceId (id/uuid->text step-id)}))))
 
-(defn- flags [{:keys [skip-custom-listeners? skip-io-mappings?]}]
+(defn- flags
+  [{:keys [skip-custom-listeners? skip-io-mappings?]}]
   (cond-> {}
     skip-custom-listeners? (assoc :skipCustomListeners true)
     skip-io-mappings? (assoc :skipIoMappings true)))
 
-(defn- removal [{:keys [removal-time clear? hierarchical?]}]
+(defn- removal
+  [{:keys [removal-time clear? hierarchical?]}]
   (cond-> {}
     removal-time (assoc :absoluteRemovalTime (str (coerce/->instant removal-time)))
     clear? (assoc :clearedRemovalTime true)
@@ -117,7 +128,7 @@
 
 (defn spec
   "{:type :items :config} for batch/create of the command `c`. `definition-text` turns a
-  definition reference into the text of its id."
+   definition reference into the text of its id."
   [{:keys [kind ids] :as c} definition-text]
   {:type (stored-type kind)
    :items (mapv id/uuid->text ids)

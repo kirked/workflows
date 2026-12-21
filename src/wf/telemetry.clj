@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry
   "Metrics as mu-log events. The engine calls `record!`; what happens to the events is up to the
-  publishers (wf.telemetry.otel aggregates them; wf.telemetry.otlp exports OTLP JSON). Nothing here
-  depends on an exporter, and while telemetry is off `record!` costs one volatile read.
+   publishers (wf.telemetry.otel aggregates them; wf.telemetry.otlp exports OTLP JSON). Nothing here
+   depends on an exporter, and while telemetry is off `record!` costs one volatile read.
 
-  Event shape: event name :wf/metric with :metric (a name from `catalog`), :value (a number) and
-  :attrs (a map of the attribute keys the catalog lists for that metric).
+   Event shape: event name :wf/metric with :metric (a name from `catalog`), :value (a number) and
+   :attrs (a map of the attribute keys the catalog lists for that metric).
 
-  Names are OpenTelemetry style. For a Prometheus backend through an OTel collector the names
-  become: dots to underscores, a unit suffix (ms -> _milliseconds, s -> _seconds), _total for
-  counters, and _bucket/_sum/_count for histograms (docs/OPERATIONS.md, Metrics). Dimensionless
-  gauges have unit \"\" because \"1\" would add _ratio."
+   Names are OpenTelemetry style. For a Prometheus backend through an OTel collector the names
+   become: dots to underscores, a unit suffix (ms -> _milliseconds, s -> _seconds), _total for
+   counters, and _bucket/_sum/_count for histograms (docs/OPERATIONS.md, Metrics). Dimensionless
+   gauges have unit \"\" because \"1\" would add _ratio."
   (:require [com.brunobonacci.mulog :as mu]))
 
 (def event-name :wf/metric)
@@ -22,8 +30,8 @@
 
 (def catalog
   "Metric name -> {:kind :counter|:gauge|:histogram, :unit, :description, :attrs [keyword], :buckets}.
-  A counter event carries an increment, a gauge event the current value, a histogram event one
-  observation. Attributes outside :attrs are dropped by the publisher."
+   A counter event carries an increment, a gauge event the current value, a histogram event one
+   observation. Attributes outside :attrs are dropped by the publisher."
   {"wf.command.duration"
    (m :histogram "ms" "Time to run one command in its transaction" [:command :outcome]
       :buckets latency-buckets)
@@ -96,11 +104,13 @@
   [on]
   (vreset! on? (boolean on)))
 
-(defn enabled? [] @on?)
+(defn enabled?
+  []
+  @on?)
 
 (defn record!
   "Emits one metric event when telemetry is on. `value` is a number, `attrs` a small map of keywords
-  to strings, keywords or booleans."
+   to strings, keywords or booleans."
   ([metric value] (record! metric value nil))
   ([metric value attrs]
    (when @on?

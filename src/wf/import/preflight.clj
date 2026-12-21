@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.preflight
   "Preflight scanner (DESIGN 11.3 step 1). Reads a directory of .bpmn/.dmn files
-  and/or a Camunda 7 database, changes nothing, and writes an EDN report, a
-  Markdown report and a skeleton handler registry (DESIGN 5.5).
+   and/or a Camunda 7 database, changes nothing, and writes an EDN report, a
+   Markdown report and a skeleton handler registry (DESIGN 5.5).
 
-    clojure -M:dev:local -m wf.import.preflight --dir models --out report
-    clojure -M:dev:local -m wf.import.preflight --jdbc-url jdbc:postgresql://h/db --user u --out report"
+     clojure -M:dev:local -m wf.import.preflight --dir models --out report
+     clojure -M:dev:local -m wf.import.preflight --jdbc-url jdbc:postgresql://h/db --user u --out report"
   (:require [clojure.java.io :as io]
             [clojure.pprint :as pp]
             [clojure.string :as str]
@@ -18,7 +26,8 @@
 
 ;;; sources: {:name :kind :load (fn [] bytes) :procs [{:key :label :runs :tenant}]}
 
-(defn dir-sources [dir]
+(defn dir-sources
+  [dir]
   (let [root (io/file dir)]
     (vec (for [^File f (sort-by #(.getPath ^File %) (file-seq root))
                :when (.isFile f)
@@ -32,14 +41,17 @@
 
 ;;; fact extraction
 
-(defn- proc-info [src key n-models]
+(defn- proc-info
+  [src key n-models]
   (or (some #(when (= key (:key %)) %) (:procs src))
       {:label (if (> n-models 1) (str (:name src) "#" key) (:name src)) :key key}))
 
-(defn- bean-facts [ast]
+(defn- bean-facts
+  [ast]
   (for [c (el/bean-calls ast)] (assoc c :cat :bean)))
 
-(defn- juel-facts [text delegate?]
+(defn- juel-facts
+  [text delegate?]
   (try
     (let [ast (el/parse text)]
       (if (and delegate? (= :el/ref (first ast)))
@@ -47,7 +59,8 @@
         (bean-facts ast)))
     (catch clojure.lang.ExceptionInfo _ nil)))
 
-(defn- script-lang [{:keys [language format]}]
+(defn- script-lang
+  [{:keys [language format]}]
   (if (= :other language) (keyword (str/lower-case (or format "other"))) language))
 
 (defn- walk-facts
@@ -72,14 +85,16 @@
     (map? x) (mapcat walk-facts (vals x))
     (coll? x) (mapcat walk-facts x)))
 
-(defn- form-facts [el]
+(defn- form-facts
+  [el]
   (when-let [f (:form el)]
     (concat (when (:key f) [{:cat :form :kind :key :value (:key f)}])
             (when (:ref f) [{:cat :form :kind :ref :value (:ref f)}])
             (when (or (seq (:fields f)) (seq (:properties f)))
               [{:cat :form :kind :embedded :value "camunda:formData / formProperty"}]))))
 
-(defn- element-facts [el]
+(defn- element-facts
+  [el]
   (let [ctx {:element (:id el) :type (:type el)}]
     (map #(merge ctx %)
          (concat (walk-facts (dissoc el :in :out :form))
@@ -87,7 +102,8 @@
 
 (def ^:private problem-codes #{:expr/feel-parse :expr/feel-leading-equals :expr/juel-parse :expr/empty})
 
-(defn- finding-facts [findings key]
+(defn- finding-facts
+  [findings key]
   (for [f findings
         :when (= key (:process f))
         :let [code (:code f)]
@@ -97,7 +113,8 @@
        :unparseable? (contains? problem-codes code)}
       {:cat :finding :code code :element (:id f) :message (:message f)})))
 
-(defn- analyze-bpmn [src bs]
+(defn- analyze-bpmn
+  [src bs]
   (let [{:keys [errors models]} (validate/validate-source bs)
         n (count models)]
     (if (and (empty? models) (seq errors))
@@ -129,15 +146,18 @@
             models infos)))}))))
 
 ;; Camunda Modeler writes JUEL cells with or without ${}; wrap bare ones so calls are found
-(defn- cell-expr [t]
+(defn- cell-expr
+  [t]
   (if (el/expression? t) t (str "${" t "}")))
 
-(defn- dmn-juel-cells [m]
+(defn- dmn-juel-cells
+  [m]
   (->> (tree-seq coll? seq m)
        (filter #(and (map? %) (= :juel (:lang %)) (string? (:text %))))
        (mapcat #(juel-facts (cell-expr (:text %)) false))))
 
-(defn- analyze-dmn [src bs]
+(defn- analyze-dmn
+  [src bs]
   (let [m (dmn/parse bs)
         procs (:procs src)
         label (if (seq procs) (str/join ", " (map :label procs)) (:name src))
@@ -160,7 +180,8 @@
               {:cat :script :language (keyword (str/lower-case (or (:language u) "other")))})
             (dmn-juel-cells m)))}))
 
-(defn analyze-source [src]
+(defn analyze-source
+  [src]
   (try
     (let [bs ((:load src))]
       (case (:kind src)
@@ -172,20 +193,25 @@
 
 ;;; aggregation
 
-(defn- affected [fs]
+(defn- affected
+  [fs]
   (let [ds (distinct (map (juxt :def :runs) fs))]
     {:defs (vec (sort (distinct (map first ds))))
      :runs (when (some second ds) (reduce + 0 (keep second ds)))}))
 
-(defn- by [facts cat keyfn make]
+(defn- by
+  [facts cat keyfn make]
   (->> (filter #(= cat (:cat %)) facts)
        (group-by keyfn)
        (sort-by (comp str key))
        (mapv (fn [[k fs]] (merge (make k fs) {:usages (count fs)} (affected fs))))))
 
-(defn- id-blockers [db] (when (seq (:tenants db)) nil))
+(defn- id-blockers
+  [db]
+  (when (seq (:tenants db)) nil))
 
-(defn- blockers [{:keys [db unsupported camunda8]}]
+(defn- blockers
+  [{:keys [db unsupported camunda8]}]
   (cond-> []
     (seq (:tenants db)) (conj (str "tenants present (" (count (:tenants db)) "): import is refused"))
     (seq (:batches db)) (conj (str (reduce + (map :count (:batches db))) " open batch(es): finish them before running or full scope"))
@@ -195,7 +221,8 @@
     (seq (:defs camunda8)) (conj "Camunda 8 models found: not supported")
     (> (count (:engines db)) 1) (conj "several engines found: preflight and import each separately (--schema, --prefix)")))
 
-(defn build-report [results db meta]
+(defn build-report
+  [results db meta]
   (let [defs (vec (mapcat :defs results))
         facts (vec (mapcat :facts results))
         c8 (filter #(= :camunda8 (:cat %)) facts)
@@ -242,11 +269,16 @@
 
 ;;; entry points
 
-(defn- redact [url] (some-> url (str/replace #"(?i)(password=)[^&;]*" "$1***")))
+(defn- redact
+  [url]
+  (some-> url (str/replace #"(?i)(password=)[^&;]*" "$1***")))
 
-(defn- clean [s] (str/replace s #"[–—]" "-"))
+(defn- clean
+  [s]
+  (str/replace s #"[–—]" "-"))
 
-(defn- write-all [out report]
+(defn- write-all
+  [out report]
   (let [dir (io/file out)
         edn (fn [x] (clean (with-out-str (binding [*print-namespace-maps* false] (pp/pprint x)))))]
     (.mkdirs dir)
@@ -258,8 +290,8 @@
 
 (defn preflight
   "opts: :dir, :jdbc-url (with :user :password :schema :prefix), :out.
-  Returns the report map; writes preflight.edn, preflight.md and
-  handlers.skeleton.edn under :out when given."
+   Returns the report map; writes preflight.edn, preflight.md and
+   handlers.skeleton.edn under :out when given."
   [{:keys [dir jdbc-url out] :as opts}]
   (when-not (or dir jdbc-url)
     (throw (ex-info "give :dir or :jdbc-url" {:type ::no-source})))
@@ -279,13 +311,15 @@
   {"--dir" :dir "--out" :out "--jdbc-url" :jdbc-url "--user" :user "--password" :password
    "--schema" :schema "--prefix" :prefix})
 
-(defn- parse-args [args]
+(defn- parse-args
+  [args]
   (loop [[a v & more :as as] args opts {}]
     (cond (empty? as) opts
           (and (flags a) v) (recur more (assoc opts (flags a) v))
           :else (throw (ex-info (str "bad argument: " a) {:type ::usage})))))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (try
     (let [opts (-> (parse-args args)
                    (update :password #(or % (System/getenv "WF_PREFLIGHT_PASSWORD"))))

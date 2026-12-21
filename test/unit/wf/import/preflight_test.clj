@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.preflight-test
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -9,9 +17,13 @@
   (:import (java.nio.file Files)
            (java.nio.file.attribute FileAttribute)))
 
-(defn- tmp-dir [] (str (Files/createTempDirectory "pf" (make-array FileAttribute 0))))
+(defn- tmp-dir
+  []
+  (str (Files/createTempDirectory "pf" (make-array FileAttribute 0))))
 
-(defn- one [xs k v] (first (filter #(= v (get % k)) xs)))
+(defn- one
+  [xs k v]
+  (first (filter #(= v (get % k)) xs)))
 
 (deftest directory-scan
   (let [out (tmp-dir)
@@ -67,14 +79,18 @@
 
 ;;; Camunda 7 database (H2 with an excerpt of the 7.24 schema)
 
-(defn- statements []
+(defn- statements
+  []
   (->> (str/split (slurp "test/models/camunda7/h2-schema.sql") #";\s*\n")
        (map #(str/join "\n" (remove (fn [l] (str/starts-with? l "--")) (str/split-lines %))))
        (remove str/blank?)))
 
-(defn- bytes-of [f] (.getBytes ^String (slurp (str "test/models/" f)) "UTF-8"))
+(defn- bytes-of
+  [f]
+  (.getBytes ^String (slurp (str "test/models/" f)) "UTF-8"))
 
-(defn- seed! [c]
+(defn- seed!
+  [c]
   (doseq [s (statements)] (jdbc/execute! c [s]))
   (let [ins (fn [t m] (jdbc/execute! c (into [(str "INSERT INTO " t " (" (str/join "," (map name (keys m)))
                                                    ") VALUES (" (str/join "," (repeat (count m) "?")) ")")]

@@ -1,11 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.auth.core
   "Authentication. Every method yields {:user-id s :groups [s] :method kw}.
 
-  `accounts` is a map of functions over local accounts:
-    :verify-password (fn [user-id password]) => {:user-id :revision} or nil
-    :user-groups     (fn [user-id])
-    :user-exists?    (fn [user-id])
-    :user-revision   (fn [user-id])"
+   `accounts` is a map of functions over local accounts:
+     :verify-password (fn [user-id password]) => {:user-id :revision} or nil
+     :user-groups     (fn [user-id])
+     :user-exists?    (fn [user-id])
+     :user-revision   (fn [user-id])"
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [wf.auth.jwks :as jwks]
@@ -24,7 +32,8 @@
   ([reason] (refuse 401 reason))
   ([status reason] (throw (ex-info "Authentication failed" {::status status ::reason reason}))))
 
-(defn- principal [user-id groups method]
+(defn- principal
+  [user-id groups method]
   {:user-id user-id :groups (vec (distinct groups)) :method method})
 
 (defn- external-principal
@@ -35,10 +44,12 @@
     link? (principal user-id (concat groups (user-groups user-id)) method)
     :else (refuse 403 :local-account-not-linked)))
 
-(defn- map-groups [group-map groups]
+(defn- map-groups
+  [group-map groups]
   (keep #(get group-map %) groups))
 
-(defn- bearer-authenticator [accounts oidc clock]
+(defn- bearer-authenticator
+  [accounts oidc clock]
   (let [{:keys [issuer audience user-claim groups-claim group-map link-accounts?
                 algorithms clock-skew jwks-min-refresh jwks-max-age jwks-allow-private]} oidc
         verifier {:issuer     issuer
@@ -66,7 +77,8 @@
           (refuse :user-claim))
         (external-principal accounts link-accounts? user-id (map-groups group-map groups) :oidc)))))
 
-(defn- decode-basic [^String encoded]
+(defn- decode-basic
+  [^String encoded]
   (try
     (let [s (String. (.decode (Base64/getDecoder) encoded) "UTF-8")
           i (.indexOf s ":")]
@@ -86,7 +98,8 @@
         (.encodeToString (Base64/getEncoder)
                          (.doFinal mac (.getBytes (str user-id ":" password) "UTF-8")))))))
 
-(defn- basic-authenticator [{:keys [verify-password user-groups user-revision]} {:keys [cache-ttl]} clock]
+(defn- basic-authenticator
+  [{:keys [verify-password user-groups user-revision]} {:keys [cache-ttl]} clock]
   (let [digest (digester)
         ttl    (* 1000 (or cache-ttl 30))
         cache  (atom {})
@@ -111,7 +124,8 @@
             id (or (cached k) (verify k user-id password))]
         (principal id (user-groups id) :basic)))))
 
-(defn- direct [{:auth/keys [basic oidc]} accounts clock]
+(defn- direct
+  [{:auth/keys [basic oidc]} accounts clock]
   (let [schemes (cond-> {}
                   (:enabled? basic) (assoc "basic" (basic-authenticator accounts basic clock))
                   oidc (assoc "bearer" (bearer-authenticator accounts oidc clock)))]
@@ -123,14 +137,17 @@
           (assoc req :wf/principal (f value))
           (refuse :no-credentials))))))
 
-(defn- same-secret? [^String expected ^String given]
+(defn- same-secret?
+  [^String expected ^String given]
   (and (some? given)
        (MessageDigest/isEqual (.getBytes expected "UTF-8") (.getBytes given "UTF-8"))))
 
-(defn- address [^String s]
+(defn- address
+  [^String s]
   (some-> s (InetAddress/getByName)))
 
-(defn- upstream [{:auth/keys [upstream]} accounts]
+(defn- upstream
+  [{:auth/keys [upstream]} accounts]
   (let [{:keys [user-header groups-header shared-secret-header shared-secret
                 trusted-proxies group-map link-accounts?]} upstream
         [user-h groups-h secret-h] (map #(some-> % str/lower-case)
@@ -157,7 +174,7 @@
 
 (defn authenticator
   "Builds {:authenticate (fn [req] req') :strip (fn [req] req')} from the config.
-  :clock (millis) is for tests."
+   :clock (millis) is for tests."
   ([config accounts] (authenticator config accounts {}))
   ([config accounts {:keys [clock] :or {clock #(System/currentTimeMillis)}}]
    (let [{:keys [authenticate strip]
@@ -169,7 +186,8 @@
       :challenge?   (boolean (and (= :direct (:auth/mode config))
                                   (:enabled? (:auth/basic config))))})))
 
-(defn- refusal [{::keys [status]} challenge?]
+(defn- refusal
+  [{::keys [status]} challenge?]
   (case (long status)
     ;; Camunda's authentication filter sends an empty 401
     401 {:status 401 :headers (if challenge? {"WWW-Authenticate" "Basic realm=\"default\""} {})}

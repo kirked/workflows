@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.schema.model
   "Malli schema for the compiled process model (DESIGN 4.1): flat, id-indexed
-  :elements and :flows. Expressions are AST placeholders until wf.el and
-  wf.feel land: [:el/lit v] for constants, [:el/raw lang text] for unparsed text."
+   :elements and :flows. Expressions are AST placeholders until wf.el and
+   wf.feel land: [:el/lit v] for constants, [:el/raw lang text] for unparsed text."
   (:require [malli.core :as m]
             [malli.error :as me]))
 
@@ -133,7 +141,9 @@
 
 (def validator (m/validator Model))
 
-(defn valid? [model] (validator model))
+(defn valid?
+  [model]
+  (validator model))
 
 (defn explain
   "Human-readable errors, or nil when valid."

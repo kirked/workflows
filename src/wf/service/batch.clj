@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.batch
   "Batch operations behind the compatible API (DESIGN 8.5): creating a batch of a type, suspension
-  and deletion. `svc` is {:command command-service}; opts: :actor. The work of a batch runs in the
-  job executor (wf.jobs), through the command service's :batch-runner.
+   and deletion. `svc` is {:command command-service}; opts: :actor. The work of a batch runs in the
+   job executor (wf.jobs), through the command service's :batch-runner.
 
-  Failures are ex-info with :type :batch/not-found, :batch/bad-request (:message)."
+   Failures are ex-info with :type :batch/not-found, :batch/bad-request (:message)."
   (:require [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
             [wf.batch :as batch]

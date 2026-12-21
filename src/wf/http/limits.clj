@@ -1,17 +1,27 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.limits
   "Request body size limit. Bodies are read into memory, so an unbounded one is a way to exhaust
-  the heap. A declared length over the limit is refused at once; an undeclared or understated one
-  fails when the stream passes it."
+   the heap. A declared length over the limit is refused at once; an undeclared or understated one
+   fails when the stream passes it."
   (:require [wf.http.errors :as errors]
             [wf.http.format :as fmt])
   (:import (java.io FilterInputStream InputStream)))
 
 (def default-max-bytes 52428800)
 
-(defn- too-large [max-bytes]
+(defn- too-large
+  [max-bytes]
   (ex-info (str "Request body exceeds " max-bytes " bytes") {:type :request/too-large}))
 
-(defn- limited ^InputStream [^InputStream in max-bytes]
+(defn- limited
+  ^InputStream [^InputStream in max-bytes]
   (let [n (volatile! 0)
         bump (fn [k]
                (when (> (vswap! n + k) max-bytes)
@@ -23,7 +33,8 @@
         ([bs off len] (let [k (.read in ^bytes bs (int off) (int len))] (when (pos? k) (bump k)) k)))
       (skip [k] (let [s (.skip in k)] (when (pos? s) (bump s)) s)))))
 
-(defn- refusal [req max-bytes]
+(defn- refusal
+  [req max-bytes]
   (let [message (.getMessage ^Exception (too-large max-bytes))]
     (if (.startsWith ^String (:uri req) "/api/")
       (fmt/response req 413 {:error :request/too-large :message message})

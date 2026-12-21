@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.el
   "JUEL interpreter: parse to EDN, evaluate purely, no reflection."
   (:require [wf.el.coerce :as co]
@@ -15,14 +23,16 @@
   [s]
   (ps/parse s))
 
-(defn literal? [ast] (= :el/lit (first ast)))
+(defn literal?
+  [ast]
+  (= :el/lit (first ast)))
 
 (defn evaluate
   "Pure. ctx: {:vars {} :beans {bean {method fn-or-anything}} :invoked {[bean method args] result}
-  :now inst :user-id :user-groups :authenticated-user-id :execution {} :task {} :external-task {}
-  :local-vars {}}. Returns {:value v} or {:invoke {:bean :method :args}} when a bean call
-  has no entry in :invoked; re-run with the result added to continue. Throws ex-info
-  {:type :el/eval-error} on failure."
+   :now inst :user-id :user-groups :authenticated-user-id :execution {} :task {} :external-task {}
+   :local-vars {}}. Returns {:value v} or {:invoke {:bean :method :args}} when a bean call
+   has no entry in :invoked; re-run with the result added to continue. Throws ex-info
+   {:type :el/eval-error} on failure."
   [ast ctx]
   (ev/evaluate ast ctx))
 
@@ -33,7 +43,8 @@
 
 (def coerce co/coerce)
 
-(defn- nodes [ast]
+(defn- nodes
+  [ast]
   (tree-seq vector? (fn [n]
                       (case (first n)
                         :el/lit nil
@@ -48,8 +59,8 @@
 
 (defn bean-calls
   "Candidate bean calls (receiver is a plain identifier that is not an implicit object, method
-  is not a known String/collection/date/Spin method):
-  [{:bean :method :arity}]. Whether the name is a variable is only known at run time."
+   is not a known String/collection/date/Spin method):
+   [{:bean :method :arity}]. Whether the name is a variable is only known at run time."
   [ast]
   (->> (nodes ast)
        (keep (fn [n]
@@ -70,8 +81,8 @@
 
 (defn check
   "Static check against the allowlist; returns a vector of problems (empty if ok).
-  opts {:beans {bean {method ...}}}: when given, a call on a plain identifier whose method is not
-  a known value method must be a registered bean method."
+   opts {:beans {bean {method ...}}}: when given, a call on a plain identifier whose method is not
+   a known value method must be a registered bean method."
   [ast {:keys [beans]}]
   (vec
    (for [n (nodes ast)

@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.reports
   "History reports of Camunda 7.24 over the history tables: /history/process-instance/report,
-  /history/task/report and /history/decision-requirements-definition/{id}/statistics.
-  Differences: a duration report groups by the month or quarter of the start (processes) or the
-  completion (tasks) of finished items, over every year, as Camunda; processDefinitionIdIn is
-  not applied to task reports, which Camunda ignores too."
+   /history/task/report and /history/decision-requirements-definition/{id}/statistics.
+   Differences: a duration report groups by the month or quarter of the start (processes) or the
+   completion (tasks) of finished items, over every year, as Camunda; processDefinitionIdIn is
+   not applied to task reports, which Camunda ignores too."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
@@ -15,14 +23,16 @@
   ([message] (dto/fail 400 "InvalidRequestException" message))
   ([message code] (dto/fail 400 "InvalidRequestException" message code)))
 
-(defn- check-date [req k]
+(defn- check-date
+  [req k]
   (when-let [v (dto/query req k)]
     (when-not (coerce/->instant v)
       (fail (str "Cannot set query parameter '" k "' to value '" v
                  "': Cannot convert value \"" v "\" to java type java.util.Date")))
     v))
 
-(defn- period-unit [req]
+(defn- period-unit
+  [req]
   (let [v (dto/query req "periodUnit")]
     (when-not v (fail "periodUnit is null" 0))
     (case (some-> v str/upper-case)
@@ -31,7 +41,8 @@
       (fail (str "Cannot set query parameter 'periodUnit' to value '" v
                  "': Cannot convert value " v " to java enum type org.camunda.bpm.engine.query.PeriodUnit")))))
 
-(defn- period [unit t]
+(defn- period
+  [unit t]
   (let [m (.getMonthValue (.atZone (coerce/->instant t) ZoneOffset/UTC))]
     (case unit :month m :quarter (inc (quot (dec m) 3)))))
 
@@ -49,9 +60,12 @@
                   :minimum (apply min ds) :maximum (apply max ds)
                   :average (Math/round (/ (double (reduce + ds)) (count ds)))})))))
 
-(defn- list-of [v] (when v (into [] (remove empty?) (str/split v #","))))
+(defn- list-of
+  [v]
+  (when v (into [] (remove empty?) (str/split v #","))))
 
-(defn- process-instances [svc]
+(defn- process-instances
+  [svc]
   (fn [req]
     (let [report (dto/query req "reportType")
           _ (when-not report (fail "Unknown report type null"))
@@ -72,7 +86,8 @@
                                                      (mapv (comp :id id/parse-definition) ids)))}))]
       (dto/ok (durations unit (map (juxt :startTime :endTime :startTime) rows))))))
 
-(defn task-counts [svc rows group-by-name?]
+(defn task-counts
+  [svc rows group-by-name?]
   (let [names (into {} (map (juxt :id :name))
                     (dto/fetch svc {:entity :process-definition :filter {}}))]
     (->> rows
@@ -90,7 +105,8 @@
                     :taskName n
                     :tenantId nil}))))))
 
-(defn- tasks [svc]
+(defn- tasks
+  [svc]
   (fn [req]
     (let [report (dto/query req "reportType")
           _ (when-not report (fail "Parameter reportType is not set."))
@@ -112,7 +128,8 @@
                      (dto/ok (durations unit (map (juxt :startTime :endTime :endTime) (fetch window)))))
         (fail (str "Cannot set query parameter 'reportType' to value '" report "'"))))))
 
-(defn- requirements-statistics [svc]
+(defn- requirements-statistics
+  [svc]
   (fn [req]
     (let [drd (:id (id/parse-definition (dto/path req :id)))
           instance (dto/query req "decisionInstanceId")

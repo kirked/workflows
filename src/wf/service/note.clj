@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.note
   "Comments and attachments on tasks, as events on the stream of the task (or of its run). Camunda
-  asks no permission to read or add them; callers check the rest. `svc` needs :ds and :command.
-  Failures are ex-info with :type :note/*."
+   asks no permission to read or add them; callers check the rest. `svc` needs :ds and :command.
+   Failures are ex-info with :type :note/*."
   (:require [wf.id :as id]
             [wf.service.files :as files]
             [wf.service.standalone :as standalone]
@@ -14,7 +22,8 @@
        " (SELECT r.removal_at FROM wf.runs r WHERE r.run_id = n.root_id) AS removal_at"
        " FROM wf.notes n LEFT JOIN wf.tasks t ON t.task_id = n.task_id"))
 
-(defn- rows [{:keys [ds]} where params order]
+(defn- rows
+  [{:keys [ds]} where params order]
   (standalone/query ds (into [(str select " WHERE " where " ORDER BY " order)] params)))
 
 (defn task-notes
@@ -28,7 +37,8 @@
   [svc run-id]
   (rows svc "n.run_id = ? AND n.kind = 'comment'" [run-id] "n.created_at DESC, n.note_id DESC"))
 
-(defn note [svc note-id]
+(defn note
+  [svc note-id]
   (first (rows svc "n.note_id = ?" [note-id] "n.note_id")))
 
 ;;; Writing
@@ -46,7 +56,8 @@
            (standalone/lock! tx task-id))
          (f tx ctx (standalone/stream-of command tx t)))))))
 
-(defn- append! [{:keys [command]} tx ctx stream type data]
+(defn- append!
+  [{:keys [command]} tx ctx stream type data]
   (standalone/emit! command tx ctx stream [[type data]]))
 
 (defn add-comment!
@@ -62,7 +73,7 @@
 
 (defn add-attachment!
   "fields: :name :description :type, and :content (bytes, with :filename :mime) or :url. Returns
-  the new note's id."
+   the new note's id."
   [{:keys [command] :as svc} task-id {:keys [description content mime url] :as fields} actor]
   (let [nid ((:ids command))
         n (or (:name fields) (:filename fields))

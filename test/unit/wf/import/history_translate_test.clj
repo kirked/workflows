@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.history-translate-test
   (:require [clojure.test :refer [deftest is testing]]
             [wf.import.history :as hist]
@@ -6,9 +14,12 @@
             [wf.system :as system])
   (:import (java.time Instant)))
 
-(defn- t [s] (Instant/parse (str "2026-03-01T10:00:" s "Z")))
+(defn- t
+  [s]
+  (Instant/parse (str "2026-03-01T10:00:" s "Z")))
 
-(defn- thrown-selection [text]
+(defn- thrown-selection
+  [text]
   (try (hist/parse-selection text) nil
        (catch clojure.lang.ExceptionInfo e (when (= :import/selection (:type (ex-data e))) (ex-message e)))))
 
@@ -37,12 +48,14 @@
 (def ^:private root-id (ids/uuid "p1"))
 (def ^:private def-id (ids/uuid "def"))
 
-(defn- ai [id act type start end & {:as more}]
+(defn- ai
+  [id act type start end & {:as more}]
   (merge {:id id :act-id act :act-type type :start-time start :end-time end :proc-inst-id "p1"
           :parent-act-inst-id "p1" :act-inst-state 4 :sequence-counter 1}
          more))
 
-(defn- tr [mode proc rows & {:as more}]
+(defn- tr
+  [mode proc rows & {:as more}]
   (hist/translate (merge {:proc (merge {:id "p1" :start-time (t "00") :end-time (t "09") :state "COMPLETED"}
                                        proc)
                           :run-id run-id :root-id root-id :definition-id def-id :mode mode :rows rows

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.tasks
   "/task (Camunda 7.24), without its variable resources (wf.http.variables), comments and
-  attachments (wf.http.notes): single task, basic list and count, create, update, delete, the
-  lifecycle operations and identity links. Forms are not provided yet."
+   attachments (wf.http.notes): single task, basic list and count, create, update, delete, the
+   lifecycle operations and identity links. Forms are not provided yet."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.http.dto :as dto]
@@ -36,10 +44,12 @@
                        :camundaFormRef nil :tenantId nil)))
           rows)))
 
-(defn- no-match [req]
+(defn- no-match
+  [req]
   (dto/fail 404 "InvalidRequestException" (str "No matching task with id " (dto/path req :id))))
 
-(defn- row [svc req]
+(defn- row
+  [svc req]
   (first (dto/fetch svc (authz/scoped {:entity :task
                                        :filter {"taskId" (dto/path-uuid req :id)}}))))
 
@@ -72,7 +82,8 @@
       (some-> t namespace #{"engine" "command"}) (dto/fail 500 "RestException" (str prefix (ex-message e)) 0)
       :else (throw e))))
 
-(defn- operate! [svc req op command]
+(defn- operate!
+  [svc req op command]
   (let [task-id (dto/path-uuid req :id)]
     (try
       (task/execute! svc task-id command (dto/actor req))
@@ -81,16 +92,19 @@
 
 ;;; Operations
 
-(defn- decoded [m]
+(defn- decoded
+  [m]
   (let [vs (vars/decode (:variables m))]
     (cond-> {} (seq vs) (assoc :variables vs))))
 
-(defn- user-operation [svc op type]
+(defn- user-operation
+  [svc op type]
   (fn [req]
     (operate! svc req op {:type type :user-id (:userId (dto/body req))})
     dto/no-content))
 
-(defn- complete [svc]
+(defn- complete
+  [svc]
   (fn [req]
     (let [body (dto/body req)
           r (operate! svc req :complete (assoc (decoded body) :type :task/complete))]
@@ -98,18 +112,21 @@
         (dto/ok (vars/encode (update-vals (get (:vs r) (:run-id r) {}) :value)))
         dto/no-content))))
 
-(defn- resolve-task [svc]
+(defn- resolve-task
+  [svc]
   (fn [req]
     (operate! svc req :resolve (assoc (decoded (dto/body req)) :type :task/resolve))
     dto/no-content))
 
-(defn- required [body k]
+(defn- required
+  [body k]
   (let [v (get body k)]
     (when (str/blank? (some-> v str))
       (dto/fail 400 "RestException" (str (name k) (if (nil? v) " is null" " is empty")) 0))
     (str v)))
 
-(defn- bpmn-error [svc]
+(defn- bpmn-error
+  [svc]
   (fn [req]
     (let [{:keys [errorMessage] :as body} (dto/body req)
           code (required body :errorCode)]
@@ -117,14 +134,16 @@
                                            :error-message errorMessage))
       dto/no-content)))
 
-(defn- escalation [svc]
+(defn- escalation
+  [svc]
   (fn [req]
     (let [body (dto/body req)
           code (required body :escalationCode)]
       (operate! svc req :escalate (assoc (decoded body) :type :task/escalate :escalation-code code))
       dto/no-content)))
 
-(defn- date [body k]
+(defn- date
+  [body k]
   (when-let [v (get body k)]
     (or (coerce/->instant v)
         (dto/bad-request (str "Cannot read date value of '" (name k) "': " v)))))
@@ -154,7 +173,8 @@
     (cond-> (assoc (dissoc f :parent-id) :type :task/update)
       (not (:run-id task)) (assoc :parent-id (some-> parent-id id/text->uuid)))))
 
-(defn- update-task [svc]
+(defn- update-task
+  [svc]
   (fn [req]
     (let [t (or (task/lookup svc (dto/path-uuid req :id)) (no-match req))]
       (operate! svc req :update (changes t (dto/body req)))
@@ -173,21 +193,24 @@
         :task/in-process (dto/fail 500 "ProcessEngineException" (ex-message e) 0)
         (throw e)))))
 
-(defn- create-task [svc]
+(defn- create-task
+  [svc]
   (fn [req]
     (let [body (dto/body req)
           f (assoc (fields body) :id (some-> (:id body) str))]
       (guarded #(task/create! svc f (dto/actor req)))
       dto/no-content)))
 
-(defn- delete-task [svc]
+(defn- delete-task
+  [svc]
   (fn [req]
     (guarded #(task/delete! svc (dto/path-uuid req :id) (dto/actor req)))
     dto/no-content))
 
 ;;; Identity links
 
-(defn- link-list [svc]
+(defn- link-list
+  [svc]
   (fn [req]
     (let [t (or (task/lookup svc (dto/path-uuid req :id))
                 (dto/fail 500 "NullValueException" (ex-message (task/not-found (dto/path req :id))) 0))
@@ -196,7 +219,8 @@
                          :when (or (nil? wanted) (= wanted role))]
                      {:userId user-id :groupId group-id :type role}))))))
 
-(defn- identity-link [svc op]
+(defn- identity-link
+  [svc op]
   (fn [req]
     (let [{:keys [userId groupId type]} (dto/body req)
           user (not-empty (some-> userId str))
@@ -229,7 +253,8 @@
                                   group (assoc :group-id group))))
       dto/no-content)))
 
-(defn- query-spec [req]
+(defn- query-spec
+  [req]
   (authz/scoped (assoc (taskquery/spec req) :entity :task)))
 
 (defn task-list
@@ -251,7 +276,8 @@
                                :comment (boolean (seq (note/task-notes svc "comment" u)))))))
            rows (dtos svc rows)))))
 
-(defn- get-task [svc]
+(defn- get-task
+  [svc]
   (fn [req]
     (if-let [r (row svc req)]
       (cond-> (first (dtos svc [r]))
@@ -261,7 +287,8 @@
         true dto/ok)
       (no-match req))))
 
-(defn- candidate-group-count [{:keys [instances] :as svc}]
+(defn- candidate-group-count
+  [{:keys [instances] :as svc}]
   (fn [_]
     (let [ids (map :id (dto/fetch svc (authz/scoped {:entity :task :filter {"unassigned" true}})))]
       (dto/ok (mapv (fn [{:keys [group-name task-count]}] {:groupName group-name :taskCount task-count})

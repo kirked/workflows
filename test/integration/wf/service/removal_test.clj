@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.removal-test
   "History deletion in :erase and :purge mode (DESIGN 6.7) on H2 and, with Docker, PostgreSQL:
-  the `clean` process, seals that stay valid, rebuild, and a search of every table for the values."
+   the `clean` process, seals that stay valid, rebuild, and a search of every table for the values."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -27,7 +35,8 @@
            (java.time Instant)
            (java.util Base64)))
 
-(defn- model [id body]
+(defn- model
+  [id body]
   (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
        " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" id=\"d-" id "\" targetNamespace=\"n\">"
        "<process id=\"" id "\" isExecutable=\"true\" camunda:historyTimeToLive=\"1\">" body
@@ -49,9 +58,12 @@
        "<rule id=\"r1\"><inputEntry><text>\"nothing\"</text></inputEntry><outputEntry><text>\"y\"</text></outputEntry></rule>"
        "</decisionTable></decision></definitions>"))
 
-(defn- b64 [s] (.encodeToString (Base64/getEncoder) (.getBytes ^String s StandardCharsets/UTF_8)))
+(defn- b64
+  [s]
+  (.encodeToString (Base64/getEncoder) (.getBytes ^String s StandardCharsets/UTF_8)))
 
-(defn- hikari [cfg role]
+(defn- hikari
+  [cfg role]
   (doto (com.zaxxer.hikari.HikariDataSource.)
     (.setJdbcUrl (:db/url cfg)) (.setUsername (:db/user cfg)) (.setPassword (:db/password cfg))
     (.setMaximumPoolSize 6) (.setConnectionInitSql (str "SET ROLE " role))))
@@ -76,7 +88,8 @@
                 :removal (removal/service {:ds maint :kind kind :seals? true :retry-ms 0})}))))
       (finally (stop)))))
 
-(defn- send! [{:keys [handler]} method uri & [body content-type]]
+(defn- send!
+  [{:keys [handler]} method uri & [body content-type]]
   (let [[uri query] (str/split uri #"\?" 2)
         text (cond (string? body) body body (json/write-json-str body))
         resp (handler {:request-method method :uri uri :query-string query :scheme :http
@@ -87,7 +100,8 @@
         b (if (instance? java.io.InputStream b) (slurp b) b)]
     [(:status resp) (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b :key-fn keyword) b)]))
 
-(defn- multipart! [env uri parts]
+(defn- multipart!
+  [env uri parts]
   (let [b "xxBOUNDARYxx"
         body (str (str/join (for [[n filename ctype content] parts]
                               (str "--" b "\r\nContent-Disposition: form-data; name=\"" n "\""
@@ -97,13 +111,17 @@
                   "--" b "--\r\n")]
     (send! env :post uri body (str "multipart/form-data; boundary=" b))))
 
-(defn- ok! [[status r]] (assert (< status 300) (pr-str [status r])) r)
+(defn- ok!
+  [[status r]]
+  (assert (< status 300) (pr-str [status r])) r)
 
-(defn- deploy! [env files]
+(defn- deploy!
+  [env files]
   (ok! (multipart! env "/engine-rest/deployment/create"
                    (for [[n content] files] [n (str n ".bpmn") nil content]))))
 
-(defn- start! [env key body]
+(defn- start!
+  [env key body]
   (:id (ok! (send! env :post (str "/engine-rest/process-definition/key/" key "/start") body))))
 
 (defn- ended-run!
@@ -130,13 +148,15 @@
 
 ;;; Looking for values
 
-(defn- tables [ds]
+(defn- tables
+  [ds]
   (mapv (fn [r] (str (:table_schema r) "." (:table_name r)))
         (jdbc/execute! ds ["SELECT table_schema, table_name FROM information_schema.tables
                             WHERE LOWER(table_schema) IN ('wf', 'wf_part') AND table_type = 'BASE TABLE'"]
                        {:builder-fn rs/as-unqualified-lower-maps})))
 
-(defn- text-of ^String [v]
+(defn- text-of
+  ^String [v]
   (cond (nil? v) ""
         (bytes? v) (String. ^bytes v StandardCharsets/ISO_8859_1)
         :else (str v)))
@@ -152,22 +172,28 @@
              :when (str/includes? s sentinel)]
          [t col sentinel])))
 
-(defn- scalar [ds sql & params]
+(defn- scalar
+  [ds sql & params]
   (second (first (first (jdbc/execute! ds (into [sql] params) {:builder-fn rs/as-unqualified-lower-maps})))))
 
-(defn- seal! [{:keys [admin kind ring]}]
+(defn- seal!
+  [{:keys [admin kind ring]}]
   (seal/seal-once! {:ds admin :kind kind :ring ring :wait-ms 2000}))
 
-(defn- verified? [{:keys [admin kind ring]}]
+(defn- verified?
+  [{:keys [admin kind ring]}]
   (let [r (verify/verify {:ds admin :kind kind :ring ring :removal-ok? (tomb/removal-ok kind admin)} {})]
     (when-not (:ok r) (println (pr-str (:findings r))))
     (:ok r)))
 
-(defn- findings [{:keys [admin kind ring]}]
+(defn- findings
+  [{:keys [admin kind ring]}]
   (set (map :type (:findings (verify/verify {:ds admin :kind kind :ring ring
                                              :removal-ok? (tomb/removal-ok kind admin)} {})))))
 
-(defn- api [env method uri] (send! env method (str "/engine-rest" uri)))
+(defn- api
+  [env method uri]
+  (send! env method (str "/engine-rest" uri)))
 
 (defn- shape
   "What the compatible API shows, without ids."
@@ -272,7 +298,8 @@
                                                (id/tombstone-id (parse-uuid (:a ids)))])
                   (is (contains? (findings env) :stream-removed)))))))))))
 
-(defn- partition-exists? [ds name]
+(defn- partition-exists?
+  [ds name]
   (some? (scalar ds "SELECT to_regclass(?)" name)))
 
 (deftest whole-months-are-dropped

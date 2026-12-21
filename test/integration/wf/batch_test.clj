@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.batch-test
   "Batches over HTTP handlers on H2 and, with Docker, PostgreSQL: creation, seeding, execution,
-  monitoring, failures, suspension and deletion, and that rebuilding the projection gives the
-  live tables. Behaviour against Camunda is in differential.batch-test."
+   monitoring, failures, suspension and deletion, and that rebuilding the projection gives the
+   live tables. Behaviour against Camunda is in differential.batch-test."
   (:require [charred.api :as json]
             [clojure.set :as set]
             [clojure.string :as str]
@@ -32,7 +40,8 @@
   </bpmn:process>
 </bpmn:definitions>")
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -62,7 +71,8 @@
   ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions" "batches"
    "job_definitions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
@@ -76,19 +86,28 @@
                  :when (not= x y)]
              [t {:live-only (set/difference x y) :rebuilt-only (set/difference y x)}])))
 
-(defn- error [{:keys [status body]}] [status (get body "type") (get body "message")])
+(defn- error
+  [{:keys [status body]}]
+  [status (get body "type") (get body "message")])
 
-(defn- start [env] (get-in (call env :post "/process-definition/key/bat/start" {}) [:body "id"]))
+(defn- start
+  [env]
+  (get-in (call env :post "/process-definition/key/bat/start" {}) [:body "id"]))
 
-(defn- jobs-of [env batch-id]
+(defn- jobs-of
+  [env batch-id]
   (:body (call env :get (str "/job?" "sortBy=jobId&sortOrder=asc"))))
 
-(defn- run-job! [env job] (call env :post (str "/job/" (get job "id") "/execute")))
+(defn- run-job!
+  [env job]
+  (call env :post (str "/job/" (get job "id") "/execute")))
 
-(defn- batch-jobs [env id]
+(defn- batch-jobs
+  [env id]
   (filter #(= id (get % "batchId")) (jobs-of env id)))
 
-(defn- by-definition [env id type]
+(defn- by-definition
+  [env id type]
   (let [b (:body (call env :get (str "/batch/" id)))
         jd (get b (case type :seed "seedJobDefinitionId" :monitor "monitorJobDefinitionId" :batch "batchJobDefinitionId"))]
     (filter #(= jd (get % "jobDefinitionId")) (batch-jobs env id))))
@@ -292,7 +311,8 @@
                 [state (vec (sort (map #(get % "activityId") (get tree "childActivityInstances"))))])))
        sort vec))
 
-(defn- apply-case! [env async? pd [kind ins]]
+(defn- apply-case!
+  [env async? pd [kind ins]]
   (let [ids (mapv (fn [_] (start env)) (range 3))]
     (case kind
       :modify
@@ -318,7 +338,8 @@
             (call env :post (str "/process-definition/" pd "/restart")
                   {:processInstanceIds ids :instructions ins}))))))
 
-(defn- run-cases [async?]
+(defn- run-cases
+  [async?]
   (with-env :h2
     (fn [env]
       (deploy/deploy! (:deploy env) {:name "m" :resources [{:name "bat.bpmn" :bytes (.getBytes ^String model)}]})

@@ -1,12 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.jobs
   "Job executor (DESIGN 3.1, 8.3): claims due async and timer jobs under a timed lock, runs each
-  as a command in one transaction, and records failures with the element's retry cycle.
+   as a command in one transaction, and records failures with the element's retry cycle.
 
-  A job's result commits only while its lock is still ours and unexpired: the job row is locked
-  inside the command's transaction and the expiry is checked again before commit. A node that
-  dies leaves a lock that runs out; its open transaction rolls back.
+   A job's result commits only while its lock is still ours and unexpired: the job row is locked
+   inside the command's transaction and the expiry is checked again before commit. A node that
+   dies leaves a lock that runs out; its open transaction rolls back.
 
-  Start timer jobs have no run: their events go on the definition stream."
+   Start timer jobs have no run: their events go on the definition stream."
   (:require [charred.api :as c]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
@@ -36,19 +44,26 @@
 (def default-lock-ms 300000)
 (def default-poll-ms 2000)
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- odt [^Instant t] (some-> t (.atOffset ZoneOffset/UTC)))
+(defn- odt
+  [^Instant t]
+  (some-> t (.atOffset ZoneOffset/UTC)))
 
-(defn ->instant [t]
+(defn ->instant
+  [t]
   (cond (instance? Timestamp t) (.toInstant ^Timestamp t)
         (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
         :else t))
 
-(defn- now ^Instant [{:keys [clock]}]
+(defn- now
+  ^Instant [{:keys [clock]}]
   (.truncatedTo ^Instant (clock) ChronoUnit/MICROS))
 
-(defn- query [{:keys [store]} db name params]
+(defn- query
+  [{:keys [store]} db name params]
   (sql/call (:stmts store) name db params))
 
 (defn- in-tx
@@ -73,7 +88,8 @@
       :error-message (:error_message r) :created-at (->instant (:created_at r))
       :batch-id (:batch_id r) :payload (:payload r)})))
 
-(defn- repeat-of [j]
+(defn- repeat-of
+  [j]
   (some-> (:payload j) c/read-json (get "repeat")))
 
 (defn append-definition!
@@ -132,7 +148,8 @@
                                         {:kind (:kind r)}))
                    (recur more (cond-> roots root (conj root)) (conj out (:job_id r))))))))))))
 
-(defn- unlock! [{:keys [command owner]} job-id]
+(defn- unlock!
+  [{:keys [command owner]} job-id]
   (in-tx command #(query command % :job-unlock {:job-id job-id :owner owner})))
 
 ;;; Running
@@ -151,7 +168,8 @@
       (throw (failure :job/lost "job is no longer ours" {:job-id job-id})))
     j))
 
-(defn- check-expiry! [{:keys [command]} j]
+(defn- check-expiry!
+  [{:keys [command]} j]
   (when-not (.isBefore (now command) (:lock-until j))
     (throw (failure :job/lost "lock expired before commit" {:job-id (:job-id j)}))))
 
@@ -162,7 +180,8 @@
                               (concat (:events result) (:called-events result))))]
     (throw (ex-info (str (:message (:data e))) {:type :job/expression}))))
 
-(defn- fire-run-job! [{:keys [command] :as ex} j opts]
+(defn- fire-run-job!
+  [{:keys [command] :as ex} j opts]
   (let [owned (volatile! nil)
         run (fn [invoked]
               (cmd/execute! command (:run-id j)
@@ -227,7 +246,7 @@
 
 (defn- fire-batch-job!
   "Runs a batch job: seeding, one execution job's items (all in this transaction, so they commit
-  or roll back together), or monitoring. Needs :batch-runner in the command service."
+   or roll back together), or monitoring. Needs :batch-runner in the command service."
   [{:keys [command] :as ex} {:keys [job-id batch-id]} opts]
   (in-tx
    command
@@ -252,13 +271,15 @@
        (check-expiry! ex j)
        (query command tx :job-unlock {:job-id job-id :owner (:owner ex)})))))
 
-(defn- stacktrace [^Throwable t]
+(defn- stacktrace
+  [^Throwable t]
   (let [w (StringWriter.)]
     (.printStackTrace t (PrintWriter. w true))
     (let [s (str w)]
       (subs s 0 (min 16000 (count s))))))
 
-(defn- record-start-failure! [{:keys [command owner]} {:keys [job-id definition-id]} message details]
+(defn- record-start-failure!
+  [{:keys [command owner]} {:keys [job-id definition-id]} message details]
   (in-tx
    command
    (fn [tx]
@@ -320,7 +341,7 @@
 
 (defn- run-job!
   "Runs a job locked by us. Returns :done, :skipped (nothing to do now) or :failed; with :manual?
-  in opts a failure is rethrown once recorded."
+   in opts a failure is rethrown once recorded."
   [{:keys [command running? dead?] :as ex} job-id opts]
   (try
     (if-let [j (job command (:ds command) job-id)]
@@ -349,13 +370,14 @@
         (do (mu/log ::job-abandoned :job-id job-id :exception t)
             :skipped)))))
 
-(defn- new-owner []
+(defn- new-owner
+  []
   (str (try (.getHostName (InetAddress/getLocalHost)) (catch Exception _ "node"))
        "/" (random-uuid)))
 
 (defn execute-now!
   "Runs one job in the calling thread, due or not, suspended or not. Throws what the job threw
-  (after recording the failure), or :job/locked while an executor holds it."
+   (after recording the failure), or :job/locked while an executor holds it."
   [command job-id]
   (let [ex {:command command :owner (new-owner) :running? (atom true)}]
     (in-tx command
@@ -373,12 +395,14 @@
 
 ;;; The executor
 
-(defn- signal! [^Semaphore wake]
+(defn- signal!
+  [^Semaphore wake]
   (when (zero? (.availablePermits wake))
     (.release wake)))
 
-(defn- acquire-loop [{:keys [running? ^Semaphore wake ^Semaphore slots ^ExecutorService pool
-                             poll-ms] :as ex}]
+(defn- acquire-loop
+  [{:keys [running? ^Semaphore wake ^Semaphore slots ^ExecutorService pool
+           poll-ms] :as ex}]
   (while @running?
     (try
       (let [free (.availablePermits slots)
@@ -403,7 +427,7 @@
 
 (defn start!
   "Starts an executor over a command service. opts: :concurrency (jobs at once), :lock-ms,
-  :poll-ms, :listen (the :db/* config, for notifications). Returns the executor."
+   :poll-ms, :listen (the :db/* config, for notifications). Returns the executor."
   [command {:keys [concurrency lock-ms poll-ms listen]}]
   (let [ex {:command command
             :owner (new-owner)
@@ -421,7 +445,8 @@
                       (.start))]
     (assoc ex :thread loop-thread :unlisten unlisten)))
 
-(defn- halt! [{:keys [running? wake unlisten ^Thread thread]}]
+(defn- halt!
+  [{:keys [running? wake unlisten ^Thread thread]}]
   (reset! running? false)
   (signal! wake)
   (unlisten)

@@ -1,26 +1,34 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.archive
   "Archiving of a month of history (DESIGN 6.6), PostgreSQL only.
 
-  `archive!` checks that every root run of the month has ended (`:move-open?` moves the open ones
-  to the current month first), that nothing waits to be erased in it and that its events are
-  sealed and verify; detaches the ten partitions with DETACH PARTITION CONCURRENTLY; exports them
-  to <dir>/<yyyy-mm>/ (wf.archive.export), reading the detached tables, which nothing can change
-  any more; checks the export in full and appends :period/archived to the month's archive stream.
-  An interrupted run is finished by running it again.
-  `drop!` re-reads and verifies the export, then drops the detached tables (:period/dropped).
-  `restore!` attaches the detached tables, or loads them from the export first if they are gone,
-  verifies the month and deletes the export (:period/restored), since the database is then the one
-  copy and an export left behind would keep what a later erasure removes.
-  `rewrite-export!` is what `clean` calls for an archived month with erasures still to be carried
-  out: it applies them to the detached tables and the export (:period/export-rewritten).
-  `removal-ok` and `verify-deps` let `verify` accept streams that live only in an export.
+   `archive!` checks that every root run of the month has ended (`:move-open?` moves the open ones
+   to the current month first), that nothing waits to be erased in it and that its events are
+   sealed and verify; detaches the ten partitions with DETACH PARTITION CONCURRENTLY; exports them
+   to <dir>/<yyyy-mm>/ (wf.archive.export), reading the detached tables, which nothing can change
+   any more; checks the export in full and appends :period/archived to the month's archive stream.
+   An interrupted run is finished by running it again.
+   `drop!` re-reads and verifies the export, then drops the detached tables (:period/dropped).
+   `restore!` attaches the detached tables, or loads them from the export first if they are gone,
+   verifies the month and deletes the export (:period/restored), since the database is then the one
+   copy and an export left behind would keep what a later erasure removes.
+   `rewrite-export!` is what `clean` calls for an archived month with erasures still to be carried
+   out: it applies them to the detached tables and the export (:period/export-rewritten).
+   `removal-ok` and `verify-deps` let `verify` accept streams that live only in an export.
 
-  Archive state of a month is the last of :period/archived, -dropped and -restored in its archive
-  stream (a stream of kind :archive in the base period, id wf.id/period-id).
+   Archive state of a month is the last of :period/archived, -dropped and -restored in its archive
+   stream (a stream of kind :archive in the base period, id wf.id/period-id).
 
-  Config (`service`): :ds a connection of the role that owns the tables (see wf.store.archive),
-  :kind, :dir export directory, :ring key ring (signing, to export), :clock, :ids, :cache-ms (how
-  long `verify` may reuse what it read of the exports; default 30000)."
+   Config (`service`): :ds a connection of the role that owns the tables (see wf.store.archive),
+   :kind, :dir export directory, :ring key ring (signing, to export), :clock, :ids, :cache-ms (how
+   long `verify` may reuse what it read of the exports; default 30000)."
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
@@ -46,20 +54,26 @@
          cfg
          {:store (events/store kind)}))
 
-(defn- fail! [type msg & kvs]
+(defn- fail!
+  [type msg & kvs]
   (throw (ex-info msg (apply hash-map :type type kvs))))
 
-(defn- require-postgres! [{:keys [kind]}]
+(defn- require-postgres!
+  [{:keys [kind]}]
   (when (dialect/single-node? kind)
     (fail! :archive/unsupported "archive is available only on PostgreSQL; H2 has no partitions to detach")))
 
-(defn- require-dir! [{:keys [dir]}]
+(defn- require-dir!
+  [{:keys [dir]}]
   (when (str/blank? dir)
     (fail! :archive/no-dir "No export directory configured (:archive :dir, WF_ARCHIVE_DIR)")))
 
-(defn- errors [findings] (filterv #(= :error (:severity %)) findings))
+(defn- errors
+  [findings]
+  (filterv #(= :error (:severity %)) findings))
 
-(defn- findings-message [what findings]
+(defn- findings-message
+  [what findings]
   (str what ": " (str/join "; " (map #(pr-str (dissoc % :severity)) (take 5 findings)))
        (when (> (count findings) 5) (str " (and " (- (count findings) 5) " more)"))))
 
@@ -104,13 +118,16 @@
 
 ;;; Checks
 
-(defn- verify-deps [svc]
+(defn- verify-deps
+  [svc]
   {:ds (:ds svc) :kind (:kind svc) :ring (:ring svc)})
 
-(defn- first-of-month ^LocalDate [svc]
+(defn- first-of-month
+  ^LocalDate [svc]
   (.withDayOfMonth (LocalDate/ofInstant ((:clock svc)) ZoneOffset/UTC) 1))
 
-(defn- check-period! [svc ^LocalDate p]
+(defn- check-period!
+  [svc ^LocalDate p]
   (when (or (not (.isBefore p (first-of-month svc))) (not (.isAfter p deploy/base-period)))
     (fail! :archive/bad-period (str "Only past months can be archived, not " (export/ym p)))))
 
@@ -158,8 +175,8 @@
 
 (defn archive!
   "Archives month `period` (`yyyy-mm`): see the namespace doc. opts: :move-open?, :allow-pending?
-  (leave erasures that wait to `clean`, which then rewrites the export). Returns
-  {:period :events :streams :manifest-hash}."
+   (leave erasures that wait to `clean`, which then rewrites the export). Returns
+   {:period :events :streams :manifest-hash}."
   [svc {:keys [period] :as opts}]
   (require-postgres! svc)
   (require-dir! svc)
@@ -245,7 +262,7 @@
 
 (defn stream-heads
   "For streams of an archived month: {stream-id {:kind :last-seq :last-hash}} from its export, and
-  the rows of the events at `pairs` ([stream-id seq]) as {pair row}."
+   the rows of the events at `pairs` ([stream-id seq]) as {pair row}."
   [svc period stream-ids pairs]
   (require-dir! svc)
   (let [idx (export/index (:dir svc) period)]
@@ -254,7 +271,7 @@
 
 (defn rewrite-export!
   "Carries out erasures in an archived month: items {:stream-id :seqs :mode} are applied to the
-  detached tables, if still there, and the export is replaced by a new signed revision."
+   detached tables, if still there, and the export is replaced by a new signed revision."
   [svc period items]
   (require-dir! svc)
   (let [p (export/month period)
@@ -275,21 +292,25 @@
 
 ;;; Verification support
 
-(defn- cached [svc k f]
+(defn- cached
+  [svc k f]
   (let [now (System/currentTimeMillis)
         c (get @(:cache svc) k)]
     (if (and c (< (- now (:at c)) (long (:cache-ms svc 30000))))
       (:v c)
       (let [v (f)] (swap! (:cache svc) assoc k {:at now :v v}) v))))
 
-(defn- archived-states [svc]
+(defn- archived-states
+  [svc]
   (into {} (filter (fn [[_ st]] (#{:archived :dropped} (:state st)))) (states svc)))
 
-(defn- hex ^String [^bytes bs] (.formatHex (HexFormat/of) bs))
+(defn- hex
+  ^String [^bytes bs]
+  (.formatHex (HexFormat/of) bs))
 
 (defn removal-ok
   "A verify :removal-ok? function: a tombstone, or an export that lists the stream with a head at
-  or beyond the sealed one (and the same hash at that seq), covers a stream missing from the log."
+   or beyond the sealed one (and the same hash at that seq), covers a stream missing from the log."
   [svc]
   (let [tomb-ok (tomb/removal-ok (:kind svc) (:ds svc))
         indexes (fn []

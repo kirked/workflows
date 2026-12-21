@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.tasks-test
   "/task over HTTP handlers on H2 and, with Docker, PostgreSQL. Behaviour against Camunda is in
-  differential.task-test; this covers the SQL of both dialects."
+   differential.task-test; this covers the SQL of both dialects."
   (:require [charred.api :as json]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
@@ -14,7 +22,8 @@
             [wf.store.test-db :as test-db])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -39,7 +48,8 @@
      {:status (:status resp) :headers (:headers resp)
       :body (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b) b)})))
 
-(defn- rows [env sql]
+(defn- rows
+  [env sql]
   (jdbc/execute! (:ds env) [sql] {:builder-fn rs/as-unqualified-lower-maps}))
 
 (deftest task-lifecycle
@@ -100,7 +110,8 @@
 (def ^:private derived
   ["tasks" "participants" "notes" "variables" "files"])
 
-(defn- dump [env]
+(defn- dump
+  [env]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :variable_id :participant_id :content :sha256)
                           (rows env (str "SELECT * FROM wf." t))))])))

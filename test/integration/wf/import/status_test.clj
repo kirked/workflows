@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.status-test
   "GET /api/status/import and the history controls (pause, resume, plan) on H2 and, with Docker,
-  PostgreSQL. Who may read the route is in the matrix of wf.http.authz-test."
+   PostgreSQL. Who may read the route is in the matrix of wf.http.authz-test."
   (:require [charred.api :as json]
             [clojure.test :refer [deftest is testing]]
             [wf.http.routes :as routes]
@@ -15,7 +23,8 @@
   (:import (java.io ByteArrayInputStream)
            (java.time Instant)))
 
-(defn- with-target [kind f]
+(defn- with-target
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -27,7 +36,8 @@
             (f {:ds ds :kind kind :handler (routes/handler {:deploy dsvc})}))))
       (finally (stop)))))
 
-(defn- status [{:keys [handler]}]
+(defn- status
+  [{:keys [handler]}]
   (let [r (handler {:request-method :get :uri "/api/status/import" :scheme :http
                     :server-name "localhost" :server-port 80 :headers {}
                     :body (ByteArrayInputStream. (byte-array 0))})

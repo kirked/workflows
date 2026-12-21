@@ -1,24 +1,32 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.projection
   "Derived tables from events (STORAGE 2, DESIGN 6.3 and 6.7).
 
-  `project!` applies a command's stored events inside the caller's transaction, including closing
-  rows (`open` false, end times; PostgreSQL moves the row to the closed partition). `rebuild!`
-  recreates the same rows from the events table; both run the same mapping (wf.projection.row), so
-  the results are identical.
+   `project!` applies a command's stored events inside the caller's transaction, including closing
+   rows (`open` false, end times; PostgreSQL moves the row to the closed partition). `rebuild!`
+   recreates the same rows from the events table; both run the same mapping (wf.projection.row), so
+   the results are identical.
 
-  Stored events are maps with :stream/kind :stream/id :seq :type :at :data and optionally
-  :actor :op-id :subject-id :root-id :period (the unnamespaced :stream-kind and :stream-id are
-  accepted too).
+   Stored events are maps with :stream/kind :stream/id :seq :type :at :data and optionally
+   :actor :op-id :subject-id :root-id :period (the unnamespaced :stream-kind and :stream-id are
+   accepted too).
 
-  Identity of derived rows that have none in the log (variables, participants, decisions without a
-  subject) is a name-based UUID of stream id, seq and names.
+   Identity of derived rows that have none in the log (variables, participants, decisions without a
+   subject) is a name-based UUID of stream id, seq and names.
 
-  :history/deleted: empty :seqs deletes every derived row of the target stream; otherwise the
-  named :variable/set events hide the variable (open) or delete its closed rows, and named
-  :decision/evaluated events delete their decision rows. Rebuild skips streams deleted whole and
-  events whose data was erased.
+   :history/deleted: empty :seqs deletes every derived row of the target stream; otherwise the
+   named :variable/set events hide the variable (open) or delete its closed rows, and named
+   :decision/evaluated events delete their decision rows. Rebuild skips streams deleted whole and
+   events whose data was erased.
 
-  Never projected: password hashes, lockout counters, job locks (lock_owner, lock_until)."
+   Never projected: password hashes, lockout counters, job locks (lock_owner, lock_until)."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [wf.codec :as codec]
@@ -30,7 +38,7 @@
 
 (def unprojected
   "Tables with no events in the schema yet, or no derived content, mapped to why. Add a
-  `wf.projection.row/project-event` method for the new event types to project one."
+   `wf.projection.row/project-event` method for the new event types to project one."
   {:import_items "not derived (STORAGE 2)"
    :files "not derived (STORAGE 2)"
    :seals "not derived (STORAGE 2)"
@@ -40,19 +48,22 @@
              :participants "candidates and replaced assignees only"
              :subscriptions ":timer subscriptions have no row"}})
 
-(defn- instant ^Instant [x]
+(defn- instant
+  ^Instant [x]
   (cond (instance? Instant x) x
         (instance? Timestamp x) (.toInstant ^Timestamp x)
         (instance? OffsetDateTime x) (.toInstant ^OffsetDateTime x)
         (instance? ZonedDateTime x) (.toInstant ^ZonedDateTime x)
         :else (throw (ex-info "not a time" {:value x}))))
 
-(defn- local-date ^LocalDate [x]
+(defn- local-date
+  ^LocalDate [x]
   (cond (nil? x) nil
         (instance? LocalDate x) x
         :else (.toLocalDate ^java.sql.Date x)))
 
-(defn- normalize [e]
+(defn- normalize
+  [e]
   (let [kind (or (:stream/kind e) (:stream-kind e))
         sid (or (:stream/id e) (:stream-id e))
         t (:type e)]
@@ -86,11 +97,13 @@
       :else (throw (ex-info "run unknown and not started in these events"
                             {:run-id run-id :root-id root-id})))))
 
-(defn- other-ctx [e]
+(defn- other-ctx
+  [e]
   {:stream-kind (:stream/kind e) :period (or (:period e) (row/month-start (:at e)))
    :root-id (:root-id e)})
 
-(defn- caller-id [incident-id]
+(defn- caller-id
+  [incident-id]
   (java.util.UUID/nameUUIDFromBytes (.getBytes (str incident-id) "UTF-8")))
 
 (defn- propagate-incidents!
@@ -108,7 +121,7 @@
 
 (defn- history-contexts
   "{stream-id ctx} for the imported-history streams in `events`: the context comes from the
-  stream's :history/imported header, so its run, step and task events project as a run's do."
+   stream's :history/imported header, so its run, step and task events project as a run's do."
   [events]
   (into {}
         (keep (fn [[sid evs]]
@@ -121,10 +134,10 @@
 
 (defn project!
   "Applies stored events to the derived tables within transaction `tx`.
-  args: :run-id the run whose stream the run events belong to (nil when none); :root-id;
-  :events in order; :state-before; :state-after the run state after the last event (written to
-  runs.state, null once the run ended). Events of other streams are projected with a context of
-  their own. Returns the number of events projected."
+   args: :run-id the run whose stream the run events belong to (nil when none); :root-id;
+   :events in order; :state-before; :state-after the run state after the last event (written to
+   runs.state, null once the run ended). Events of other streams are projected with a context of
+   their own. Returns the number of events projected."
   [tx {:keys [run-id root-id events state-after]}]
   (let [stmts (psql/for-tx tx)
         events (mapv normalize events)
@@ -151,20 +164,22 @@
 
 ;;; Rebuild
 
-(defn- row->event [r]
+(defn- row->event
+  [r]
   (let [t (keyword (:type r))]
     {:stream/kind (keyword (:stream_kind r)) :stream/id (:stream_id r) :seq (:seq r)
      :type t :version (:version r) :at (instant (:at r)) :actor (:actor r) :op-id (:op_id r)
      :subject-id (:subject_id r) :root-id (:root_id r) :period (local-date (:period r))
      :data (codec/decode-data t (:version r) (:data r) :json)}))
 
-(defn- stream-events [stmts tx stream-id]
+(defn- stream-events
+  [stmts tx stream-id]
   (into [] (comp (filter :data) (map row->event))
         (psql/call-stmt stmts tx :select-stream-events {:stream-id stream-id})))
 
 (defn- deletions
   "{target-stream-id [data ...]} for every :history/deleted event, each with :in the stream that
-  holds the event."
+   holds the event."
   [stmts tx]
   (reduce (fn [m r]
             (let [d (assoc (codec/decode-data :history/deleted (:version r) (:data r) :json)
@@ -172,7 +187,8 @@
               (update m (:target-stream-id d) (fnil conj []) d)))
           {} (psql/call-stmt stmts tx :select-deletion-events {})))
 
-(defn- relink-children! [stmts tx run-id events]
+(defn- relink-children!
+  [stmts tx run-id events]
   (when-let [root (:root-id (:data (first (filter #(= :run/started (:type %)) events))))]
     (doseq [r (psql/call-stmt stmts tx :select-child-starts {:root-id root})
             :let [d (codec/decode-data :run/started (:version r) (:data r) :json)]
@@ -191,7 +207,7 @@
 
 (defn- delete-history-rows!
   "The rows an imported-history stream made, by id: its run, if it holds the run itself, shares
-  its id with live rows of the run, and steps and tasks of a live run do too."
+   its id with live rows of the run, and steps and tasks of a live run do too."
   [tx evs]
   (let [ids (fn [t k] (into [] (comp (filter #(= t (:type %))) (map #(get-in % [:data k]))) evs))
         del (fn [table col xs]
@@ -211,7 +227,8 @@
     (when (some #(= :run/started (:type %)) evs)
       (del "wf.runs" "run_id" [(get-in header [:data :run-id])]))))
 
-(defn- replay-stream! [stmts tx {:keys [stream_kind stream_id]} dels relink?]
+(defn- replay-stream!
+  [stmts tx {:keys [stream_kind stream_id]} dels relink?]
   (when-not (= "run-history" stream_kind) (psql/delete-stream-rows! stmts tx stream_id))
   (let [ds (get dels stream_id)]
     (if (some (comp empty? :seqs) ds)
@@ -226,7 +243,8 @@
         (when (and run? relink?) (relink-children! stmts tx stream_id evs))
         n))))
 
-(defn- rebuild-stream! [stmts tx {:keys [stream_kind stream_id] :as stream} dels relink?]
+(defn- rebuild-stream!
+  [stmts tx {:keys [stream_kind stream_id] :as stream} dels relink?]
   (let [secrets (when (= "identity" stream_kind)
                   (psql/call-stmt stmts tx :select-identity-secrets {:stream-id stream_id}))
         n (replay-stream! stmts tx stream dels relink?)]
@@ -241,9 +259,9 @@
 
 (defn rebuild!
   "Recreates the projected tables from the events table in one transaction. `ds` is a DataSource
-  or connection. opts: :stream-id (or :run-id) rebuilds one stream; :root-id the streams of one
-  run tree; neither, everything. Tables in `unprojected` are left alone. :progress, if given, is
-  called with {:done n :total n} after every 1000 streams. Returns {:streams n :events n}."
+   or connection. opts: :stream-id (or :run-id) rebuilds one stream; :root-id the streams of one
+   run tree; neither, everything. Tables in `unprojected` are left alone. :progress, if given, is
+   called with {:done n :total n} after every 1000 streams. Returns {:streams n :events n}."
   [ds {:keys [stream-id run-id root-id progress]}]
   (let [stream-id (or stream-id run-id)]
     (jdbc/with-transaction [tx ds]
@@ -267,8 +285,8 @@
 
 (defn rebuild-command
   "The `rebuild` subcommand over ds. opts: :stream-id or :root-id to scope, :force? to go on
-  although a node seems to be serving the database. `say` prints a line. Returns the exit code:
-  0 done, 1 refused, nothing found or failed."
+   although a node seems to be serving the database. `say` prints a line. Returns the exit code:
+   0 done, 1 refused, nothing found or failed."
   [ds {:keys [stream-id root-id force?] :as opts} say]
   (let [{:keys [locked-jobs listeners]} (service-active ds)
         scope (cond stream-id (str "stream " stream-id) root-id (str "run tree " root-id) :else "all streams")]
@@ -291,8 +309,8 @@
 
 (defn service-active
   "Evidence that a node is serving the database: {:locked-jobs n :listeners n}, the unexpired
-  job locks and (PostgreSQL) sessions listening for job notifications. Both zero is not proof
-  that no node runs, as an idle node holds neither when jobs are disabled."
+   job locks and (PostgreSQL) sessions listening for job notifications. Both zero is not proof
+   that no node runs, as an idle node holds neither when jobs are disabled."
   [ds]
   (let [stmts (psql/for-tx ds)]
     (jdbc/with-transaction [tx ds {:rollback-only true}]

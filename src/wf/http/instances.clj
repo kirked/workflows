@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.instances
   "/process-instance (Camunda 7.24), without the variable resources (wf.http.variables)."
   (:require [wf.http.dto :as dto]
@@ -8,17 +16,20 @@
 
 (def ^:private sorts #{"instanceId" "definitionKey" "definitionId" "tenantId" "businessKey"})
 
-(defn- rows [svc filters]
+(defn- rows
+  [svc filters]
   (dto/fetch svc {:entity :process-instance :filter filters}))
 
-(defn- get-handler [svc]
+(defn- get-handler
+  [svc]
   (fn [req]
     (if-let [r (first (rows svc {"processInstanceIds" [(dto/path-uuid req :id)]}))]
       (dto/ok (first (dto/process-instances svc [r])))
       (dto/fail 404 "InvalidRequestException"
                 (str "Process instance with id " (dto/path req :id) " does not exist")))))
 
-(defn- delete-handler [{:keys [instances]}]
+(defn- delete-handler
+  [{:keys [instances]}]
   (fn [req]
     (try
       (instance/cancel! instances (dto/path-uuid req :id)
@@ -34,12 +45,14 @@
                                "': processInstance is null")
                           0))))))
 
-(defn- suspend-one [{:keys [instances]}]
+(defn- suspend-one
+  [{:keys [instances]}]
   (fn [req]
     (instance/suspend! instances (dto/path-uuid req :id) (vars/flag (:suspended (dto/body req))) (dto/actor req))
     dto/no-content))
 
-(defn- suspend-many [{:keys [instances] :as svc}]
+(defn- suspend-many
+  [{:keys [instances] :as svc}]
   (fn [req]
     (let [{:keys [suspended processDefinitionId processDefinitionKey processInstanceIds]} (dto/body req)
           ids (cond
@@ -55,7 +68,8 @@
         (instance/suspend! instances u (vars/flag suspended) (dto/actor req)))
       dto/no-content)))
 
-(defn- activity-handler [{:keys [instances]}]
+(defn- activity-handler
+  [{:keys [instances]}]
   (fn [req]
     (if-let [tree (instance/activity-tree instances (dto/path-uuid req :id))]
       (dto/ok (dto/activity-tree tree))

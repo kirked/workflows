@@ -1,13 +1,22 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.authz.sql
   "Authorization as a WHERE predicate for wf.query. The rules are resolved here
-  with wf.authz/decide into one default and a list of exceptions per resource
-  type, so SQL only tests membership. Each list is one array parameter."
+   with wf.authz/decide into one default and a list of exceptions per resource
+   type, so SQL only tests membership. Each list is one array parameter."
   (:require [clojure.string :as str]
             [wf.authz :as authz]
             [wf.authz.mapping :as mapping]
             [wf.id :as id]))
 
-(defn- parse-id [type s]
+(defn- parse-id
+  [type s]
   (case type
     :text s
     ;; only the API's own form, since `decide` compares strings
@@ -58,14 +67,16 @@
       (empty? parts) true
       :else (into [(str "(" (str/join " AND " parts) ")")] ps))))
 
-(defn- any-of [compiled alternatives]
+(defn- any-of
+  [compiled alternatives]
   (let [rs (keep #(alternative compiled %) alternatives)]
     (cond
       (some true? rs) true
       (empty? rs) nil
       :else (into [(str "(" (str/join " OR " (map first rs)) ")")] (mapcat rest) rs))))
 
-(defn- prefixed [prefix r]
+(defn- prefixed
+  [prefix r]
   (cond
     (nil? r) nil
     (true? r) [prefix]
@@ -73,7 +84,7 @@
 
 (defn predicate
   "[sql & params] restricting `entity` rows to what {:principal :rules} may see, or
-  nil when everything is. `open` is the query's true, false or :any."
+   nil when everything is. `open` is the query's true, false or :any."
   [{:keys [principal rules]} entity open]
   (let [m        (or (get mapping/entities entity)
                      (throw (ex-info "Entity has no authorization mapping" {:entity entity})))

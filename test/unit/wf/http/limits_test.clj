@@ -1,9 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.limits-test
   (:require [clojure.test :refer [deftest is testing]]
             [wf.http.limits :as limits])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- request [uri n declared]
+(defn- request
+  [uri n declared]
   (cond-> {:uri uri :request-method :post :headers {}
            :body (ByteArrayInputStream. (byte-array n))}
     declared (assoc-in [:headers "content-length"] (str declared))))

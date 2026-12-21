@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.size
   "Effect of history size on commands and history queries (IMPL section 6). Not part of any test
-  run. Needs Docker, or `url=` of a running PostgreSQL 16.
+   run. Needs Docker, or `url=` of a running PostgreSQL 16.
 
-    clojure -M:dev:local:test -m wf.bench.size [scales=100000,1000000] [months=60] [reuse=1] [secs=45] [rounds=100] [url=...]
+     clojure -M:dev:local:test -m wf.bench.size [scales=100000,1000000] [months=60] [reuse=1] [secs=45] [rounds=100] [url=...]
 
-  Starts from an empty database with `months` monthly partitions. For each scale (cumulative number
-  of closed runs) it loads synthetic history with SQL, spread evenly over the months, then measures
-  the engine at full speed with two nodes (steps per second, start and complete latency) and the
-  history queries without a month (p50, p95). A run of the load is 5 steps, 22 events, 2 variables
-  and half a task, so a scale of N runs is about 30 N closed rows. The first measurement is before
-  any history. The synthetic events carry no valid hash chain; the database is for timing only."
+   Starts from an empty database with `months` monthly partitions. For each scale (cumulative number
+   of closed runs) it loads synthetic history with SQL, spread evenly over the months, then measures
+   the engine at full speed with two nodes (steps per second, start and complete latency) and the
+   history queries without a month (p50, p95). A run of the load is 5 steps, 22 events, 2 variables
+   and half a task, so a scale of N runs is about 30 N closed rows. The first measurement is before
+   any history. The synthetic events carry no valid hash chain; the database is for timing only."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [wf.audit.seal :as seal]
@@ -19,7 +27,9 @@
   (:import (java.time Instant LocalDate)
            (java.util.concurrent.atomic AtomicLong)))
 
-(defn- exec! [db sql] (jdbc/execute! db [sql]))
+(defn- exec!
+  [db sql]
+  (jdbc/execute! db [sql]))
 
 (defn- months-back
   "First of the month for each of the last n months, oldest first."
@@ -61,7 +71,8 @@
                       sha256(convert_to(k::text || i, 'UTF8'))
                FROM (" base ") b, generate_series(1, 22) k"))))
 
-(defn- history-rows [db]
+(defn- history-rows
+  [db]
   (:n (env/q1 db "SELECT (SELECT count(*) FROM wf.runs WHERE NOT open) + (SELECT count(*) FROM wf.steps WHERE NOT open)
                          + (SELECT count(*) FROM wf.variables WHERE NOT open) + (SELECT count(*) FROM wf.tasks WHERE NOT open)
                          + (SELECT count(*) FROM wf.events) AS n")))
@@ -158,15 +169,18 @@
                  (recur (inc n)))))
            (assoc (env/summary rec) :label label))))))
 
-(defn- print-queries [rows]
+(defn- print-queries
+  [rows]
   (println "| Query | p50 ms | p95 ms | max ms |\n| --- | --- | --- | --- |")
   (doseq [{:keys [label p50 p95 max]} rows]
     (println (format "| %s | %.1f | %.1f | %.1f |" label (double p50) (double p95) (double max)))))
 
-(defn- db-size [db]
+(defn- db-size
+  [db]
   (:s (env/q1 db "SELECT pg_size_pretty(pg_database_size(current_database())) AS s")))
 
-(defn size [cfg opts]
+(defn size
+  [cfg opts]
   (let [scales (map parse-long (str/split (get opts "scales" "100000,1000000") #","))
         n-months (parse-long (get opts "months" "60"))
         secs (long (env/opt opts "secs" 45))
@@ -194,7 +208,8 @@
           (println "  external complete:" (env/fmt (:complete r)))))
       (finally (load/close-env! e)))))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (let [opts (env/opts-of args)]
     (try
       (env/with-pg opts #(size % opts))

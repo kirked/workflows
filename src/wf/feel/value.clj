@@ -1,45 +1,56 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.feel.value
   "Clojure data <-> FEEL engine values. Only plain JVM types cross the
-  boundary; Scala wrappers returned by the engine are copied into Clojure data.
+   boundary; Scala wrappers returned by the engine are copied into Clojure data.
 
-  Into the engine:
-    nil, boolean, string      unchanged
-    integers                  long (BigInt/BigInteger become BigDecimal)
-    double, float             BigDecimal via valueOf (shortest decimal; NaN/Inf rejected)
-    ratio                     BigDecimal, 34 digits
-    keyword, uuid, char       string (keyword keeps its namespace as ns/name)
-    Instant                   ZonedDateTime at UTC
-    other java.time           unchanged (LocalDate, LocalTime, LocalDateTime,
-                              OffsetTime, ZonedDateTime, Duration)
-    Period                    year-month (days must be 0) or Duration of days
-                              (years and months must be 0)
-    map                       context (keys: string or keyword)
-    sequential, set, List     list
+   Into the engine:
+     nil, boolean, string      unchanged
+     integers                  long (BigInt/BigInteger become BigDecimal)
+     double, float             BigDecimal via valueOf (shortest decimal; NaN/Inf rejected)
+     ratio                     BigDecimal, 34 digits
+     keyword, uuid, char       string (keyword keeps its namespace as ns/name)
+     Instant                   ZonedDateTime at UTC
+     other java.time           unchanged (LocalDate, LocalTime, LocalDateTime,
+                               OffsetTime, ZonedDateTime, Duration)
+     Period                    year-month (days must be 0) or Duration of days
+                               (years and months must be 0)
+     map                       context (keys: string or keyword)
+     sequential, set, List     list
 
-  Out of the engine:
-    whole numbers             long, otherwise BigDecimal
-    ZonedDateTime at UTC      Instant (D5.4 :date); other zones stay ZonedDateTime
-    context / list            map with string keys / vector
-    anything else (java.time, boolean, string, nil) unchanged
+   Out of the engine:
+     whole numbers             long, otherwise BigDecimal
+     ZonedDateTime at UTC      Instant (D5.4 :date); other zones stay ZonedDateTime
+     context / list            map with string keys / vector
+     anything else (java.time, boolean, string, nil) unchanged
 
-  Round trip is exact for these except: doubles come back as BigDecimal or
-  long, whole BigDecimals as long, keywords as strings, sets as vectors."
+   Round trip is exact for these except: doubles come back as BigDecimal or
+   long, whole BigDecimals as long, keywords as strings, sets as vectors."
   (:import (java.math BigDecimal BigInteger MathContext)
            (java.time Duration Instant LocalDate LocalDateTime LocalTime
                       OffsetTime Period ZoneOffset ZonedDateTime)
            (java.util ArrayList Collection LinkedHashMap List Map UUID)))
 
-(defn- unsupported [x what]
+(defn- unsupported
+  [x what]
   (throw (ex-info (str "unsupported " what ": " (some-> x class .getName))
                   {:type :unsupported-value :class (some-> x class .getName)})))
 
-(defn- key-name [k]
+(defn- key-name
+  [k]
   (cond
     (string? k)  k
     (keyword? k) (subs (str k) 1)
     :else        (unsupported k "context key")))
 
-(defn- period->feel [^Period p]
+(defn- period->feel
+  [^Period p]
   (let [ym (+ (* 12 (.getYears p)) (.getMonths p))
         d  (.getDays p)]
     (cond
@@ -77,7 +88,8 @@
     (let [l (ArrayList.)] (doseq [v x] (.add l (->feel v))) l)
     :else (unsupported x "value")))
 
-(defn- number<- [n]
+(defn- number<-
+  [n]
   (if (or (instance? Long n) (instance? Integer n) (instance? Short n) (instance? Byte n))
     (long n)
     (let [^BigDecimal bd (cond (instance? BigDecimal n) n

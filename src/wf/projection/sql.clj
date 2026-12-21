@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.projection.sql
   "Loads the projection statements and executes operations from wf.projection.row. The two
-  dialect statements (jsonb columns) are chosen from the connection, since project! receives only
-  a transaction."
+   dialect statements (jsonb columns) are chosen from the connection, since project! receives only
+   a transaction."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [wf.codec :as codec]
@@ -10,7 +18,8 @@
   (:import (java.sql Connection)
            (java.time Instant LocalDate)))
 
-(defn- product-kind [^Connection conn]
+(defn- product-kind
+  [^Connection conn]
   (let [n (.getDatabaseProductName (.getMetaData conn))]
     (cond (re-find #"(?i)postgres" n) :postgres
           (re-find #"(?i)h2" n) :h2
@@ -31,12 +40,14 @@
              (merge (sql/file-statements common "projection")
                     (sql/file-statements dial "projection")))))))
 
-(defn- coerce [x]
+(defn- coerce
+  [x]
   (cond (instance? Instant x) (java.sql.Timestamp/from x)
         (instance? LocalDate x) (java.sql.Date/valueOf ^LocalDate x)
         :else x))
 
-(defn- call [stmts tx name params]
+(defn- call
+  [stmts tx name params]
   (if-let [f (get stmts name)]
     (f tx (update-vals params coerce))
     (throw (ex-info "Unknown projection statement" {:name name}))))
@@ -95,7 +106,8 @@
   (call stmts tx :delete-rule {:access-rule-id stream-id})
   (call stmts tx :delete-filter {:filter-id stream-id}))
 
-(defn- delete-history! [stmts tx {:keys [target-stream-id seqs]}]
+(defn- delete-history!
+  [stmts tx {:keys [target-stream-id seqs]}]
   (if (empty? seqs)
     (delete-stream-rows! stmts tx target-stream-id)
     (do
@@ -109,12 +121,14 @@
         (call stmts tx :delete-closed-variable p))
       (call stmts tx :delete-decisions-by-seqs {:stream-id target-stream-id :seqs (vec seqs)}))))
 
-(defn- upsert-variable! [stmts tx p]
+(defn- upsert-variable!
+  [stmts tx p]
   (when (zero? (call stmts tx :update-variable p))
     (call stmts tx :insert-variable p))
   (call stmts tx :set-variable-meta p))
 
-(defn- upsert! [stmts tx update insert p]
+(defn- upsert!
+  [stmts tx update insert p]
   (when (zero? (call stmts tx update p))
     (call stmts tx insert p)))
 

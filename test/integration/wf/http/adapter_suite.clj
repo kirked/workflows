@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns integration.wf.http.adapter-suite
   "Checks an adapter against the table in DESIGN.md section 3.4.
-  An adapter under test is a map:
-    :start     adapter start fn (symbol, so a child JVM can load it)
-    :options   adapter options for the ordinary cases
-    :idle      adapter options giving a short connection idle timeout (ms) as :idle-ms
-    :features  set of :large-body, :client-gone"
+   An adapter under test is a map:
+     :start     adapter start fn (symbol, so a child JVM can load it)
+     :options   adapter options for the ordinary cases
+     :idle      adapter options giving a short connection idle timeout (ms) as :idle-ms
+     :features  set of :large-body, :client-gone"
   (:require [clojure.test :refer [is testing]]
             [wf.http.adapter :as adapter])
   (:import (java.io ByteArrayInputStream InputStream)
@@ -15,7 +23,8 @@
 
 (def gone-log (atom {}))
 
-(defn- param [req k]
+(defn- param
+  [req k]
   (some->> (:query-string req) (re-find (re-pattern (str k "=([^&]*)"))) second))
 
 (defn- zeros
@@ -32,13 +41,15 @@
              -1
              (do (swap! left - k) k))))))))
 
-(defn- drain [^InputStream in]
+(defn- drain
+  [^InputStream in]
   (let [buf (byte-array 65536)]
     (loop [n 0]
       (let [r (.read in buf)]
         (if (neg? r) n (recur (+ n r)))))))
 
-(defn test-handler [req]
+(defn test-handler
+  [req]
   (case (:uri req)
     "/ping"  {:status 200 :body "pong"}
     "/wait"  (do (Thread/sleep (long (Long/parseLong (param req "ms"))))
@@ -61,18 +72,21 @@
                      {:status 200 :body "x"})
     {:status 404 :body "?"}))
 
-(defn client ^HttpClient []
+(defn client
+  ^HttpClient []
   (-> (HttpClient/newBuilder)
       (.version java.net.http.HttpClient$Version/HTTP_1_1)
       (.connectTimeout (Duration/ofSeconds 10))
       .build))
 
-(defn- req ^HttpRequest [port path & [publisher]]
+(defn- req
+  ^HttpRequest [port path & [publisher]]
   (let [b (-> (HttpRequest/newBuilder (URI. (str "http://127.0.0.1:" port path)))
               (.timeout (Duration/ofMinutes 5)))]
     (.build (if publisher (.POST b publisher) (.GET b)))))
 
-(defn start! [{:keys [start options]} extra]
+(defn start!
+  [{:keys [start options]} extra]
   (let [stop (adapter/start test-handler {:adapter start :host "127.0.0.1" :port 0
                                           :options (merge options extra)})]
     [stop (:port (meta stop))]))
@@ -81,17 +95,20 @@
   `(let [[stop# ~port-sym] (start! ~adapter ~extra)]
      (try ~@body (finally (stop#)))))
 
-(defn- get-str [^HttpClient c port path]
+(defn- get-str
+  [^HttpClient c port path]
   (let [r (.send c (req port path) (HttpResponse$BodyHandlers/ofString))]
     [(.statusCode r) (.body r) r]))
 
-(defn- await-until [timeout-ms pred]
+(defn- await-until
+  [timeout-ms pred]
   (let [end (+ (System/currentTimeMillis) timeout-ms)]
     (loop []
       (or (pred)
           (when (< (System/currentTimeMillis) end) (Thread/sleep 50) (recur))))))
 
-(defn basic [adapter]
+(defn basic
+  [adapter]
   (with-server [port adapter nil]
     (let [[status body r] (get-str (client) port "/ping")]
       (is (= [200 "pong"] [status body]))
@@ -124,7 +141,8 @@
         (is (= [200 "done"] [status body]))
         (is (> (/ (- (System/nanoTime) t0) 1e6) (* 3 idle)))))))
 
-(defn disconnects [adapter]
+(defn disconnects
+  [adapter]
   (with-server [port adapter nil]
     (testing "client leaving during a wait"
       (with-open [s (Socket.)]
@@ -193,7 +211,8 @@
       (println out))
     (zero? (.waitFor p))))
 
-(defn -main [adapter-edn]
+(defn -main
+  [adapter-edn]
   (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]
     (large-bodies (read-string adapter-edn))
     (let [{:keys [fail error]} @clojure.test/*report-counters*]

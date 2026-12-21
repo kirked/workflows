@@ -1,14 +1,27 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.bpmn.validate-test
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [wf.bpmn.validate :as v]))
 
-(defn- run [dir n]
+(defn- run
+  [dir n]
   (v/validate-source (java.nio.file.Files/readAllBytes (.toPath (io/file "test/models" dir n)))))
 
-(defn- codes [r k] (set (map (juxt :code :id) (k r))))
-(defn- has? [r k code id] (contains? (codes r k) [code id]))
+(defn- codes
+  [r k]
+  (set (map (juxt :code :id) (k r))))
+(defn- has?
+  [r k code id]
+  (contains? (codes r k) [code id]))
 
 (deftest valid-fixtures
   (doseq [n ["simple.bpmn" "activiti-ns.bpmn" "tasks.bpmn"]]

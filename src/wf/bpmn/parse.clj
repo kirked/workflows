@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bpmn.parse
   "BPMN XML to model EDN (DESIGN 4.1, 4.2). Parses every element in the
-  coverage table, including ones the engine cannot run; constructs that are
-  rejected at deployment are recorded under :unsupported, never thrown.
-  Expressions are placeholders: [:el/lit v] or [:el/raw lang text]."
+   coverage table, including ones the engine cannot run; constructs that are
+   rejected at deployment are recorded under :unsupported, never thrown.
+   Expressions are placeholders: [:el/lit v] or [:el/raw lang text]."
   (:require [clojure.string :as str]
             [wf.xml :as xml]))
 
@@ -12,36 +20,65 @@
 
 ;;; node access
 
-(defn- bpmn? [n] (= bpmn-ns (first (:tag n))))
-(defn- camunda? [n] (contains? camunda-nss (first (:tag n))))
-(defn- lname [n] (second (:tag n)))
+(defn- bpmn?
+  [n]
+  (= bpmn-ns (first (:tag n))))
+(defn- camunda?
+  [n]
+  (contains? camunda-nss (first (:tag n))))
+(defn- lname
+  [n]
+  (second (:tag n)))
 
 (defn- kids
   ([n] (:content n))
   ([n pred] (filter pred (:content n))))
 
-(defn- bkids [n local] (filter #(and (bpmn? %) (= local (lname %))) (:content n)))
-(defn- bkid [n local] (first (bkids n local)))
-(defn- ckids [n local] (filter #(and (camunda? %) (= local (lname %))) (:content n)))
-(defn- ckid [n local] (first (ckids n local)))
+(defn- bkids
+  [n local]
+  (filter #(and (bpmn? %) (= local (lname %))) (:content n)))
+(defn- bkid
+  [n local]
+  (first (bkids n local)))
+(defn- ckids
+  [n local]
+  (filter #(and (camunda? %) (= local (lname %))) (:content n)))
+(defn- ckid
+  [n local]
+  (first (ckids n local)))
 
-(defn- attr [n local] (get (:attrs n) ["" local]))
-(defn- cattr [n local] (some #(get (:attrs n) [% local]) camunda-nss))
+(defn- attr
+  [n local]
+  (get (:attrs n) ["" local]))
+(defn- cattr
+  [n local]
+  (some #(get (:attrs n) [% local]) camunda-nss))
 
-(defn- ext [n] (bkid n "extensionElements"))
+(defn- ext
+  [n]
+  (bkid n "extensionElements"))
 (defn- cext
   "Camunda elements under extensionElements."
   [n local] (some-> (ext n) (ckids local)))
 
-(defn- text [n] (some-> n :text str/trim not-empty))
-(defn- bool [s default] (if (nil? s) default (= "true" (str/lower-case (str/trim s)))))
-(defn- csv [s] (when s (->> (str/split s #",") (map str/trim) (remove empty?) vec)))
+(defn- text
+  [n]
+  (some-> n :text str/trim not-empty))
+(defn- bool
+  [s default]
+  (if (nil? s) default (= "true" (str/lower-case (str/trim s)))))
+(defn- csv
+  [s]
+  (when s (->> (str/split s #",") (map str/trim) (remove empty?) vec)))
 
 ;;; expressions
 
-(defn- juel-text? [s] (boolean (re-find #"[$#]\{" s)))
+(defn- juel-text?
+  [s]
+  (boolean (re-find #"[$#]\{" s)))
 
-(defn- lang-kw [s]
+(defn- lang-kw
+  [s]
   (case (some-> s str/trim str/lower-case)
     ("feel" "feel-scala") :feel
     ("juel" "" nil) :juel
@@ -55,15 +92,19 @@
   (when (some? s)
     (if (juel-text? s) [:el/raw :juel s] [:el/lit s])))
 
-(defn- juel [s] (when (some? s) [:el/raw :juel s]))
+(defn- juel
+  [s]
+  (when (some? s) [:el/raw :juel s]))
 
-(defn- lang-expr [lang s]
+(defn- lang-expr
+  [lang s]
   (let [l (lang-kw lang)]
     (if (= l :juel) (lit-or-expr s) [:el/raw l s])))
 
 ;;; parse context
 
-(defn- note! [ctx kind node & [detail]]
+(defn- note!
+  [ctx kind node & [detail]]
   (swap! (:unsupported ctx) conj
          (cond-> {:kind kind :id (some-> node (attr "id")) :loc (:loc node)}
            detail (assoc :detail detail))))
@@ -76,13 +117,15 @@
                        (str/replace #"(?s)/\*.*?\*/" "")
                        (str/replace #"(?m)//.*$" "")))))
 
-(defn- script-lang! [ctx node lang body]
+(defn- script-lang!
+  [ctx node lang body]
   (when-not (or (= :feel (lang-kw lang)) (noop-script? lang body))
     (note! ctx :non-feel-script node (str "script language: " (or lang "none")))))
 
 ;;; extension elements
 
-(defn- field-value [f]
+(defn- field-value
+  [f]
   (cond
     (attr f "stringValue") [:el/lit (attr f "stringValue")]
     (attr f "expression") (juel (attr f "expression"))
@@ -90,10 +133,12 @@
     (ckid f "expression") (juel (text (ckid f "expression")))
     :else [:el/lit nil]))
 
-(defn- field-list [fs]
+(defn- field-list
+  [fs]
   (vec (for [f fs] {:name (attr f "name") :value (field-value f)})))
 
-(defn- script-node [ctx n]
+(defn- script-node
+  [ctx n]
   (let [lang (attr n "scriptFormat")
         resource (attr n "resource")]
     (script-lang! ctx n lang (text n))
@@ -104,7 +149,8 @@
 
 (declare timer-definition)
 
-(defn- listener [ctx l]
+(defn- listener
+  [ctx l]
   (let [impl (cond
                (attr l "class") {:kind :class :class (attr l "class")}
                (attr l "delegateExpression") {:kind :delegate-expression
@@ -117,16 +163,19 @@
       (bkid l "timerEventDefinition") (assoc :timer (timer-definition (bkid l "timerEventDefinition")))
       (seq (ckids l "field")) (assoc :fields (field-list (ckids l "field"))))))
 
-(defn- listeners [ctx n local]
+(defn- listeners
+  [ctx n local]
   (some->> (cext n local) (mapv #(listener ctx %)) not-empty))
 
-(defn- timer-definition [d]
+(defn- timer-definition
+  [d]
   (let [t (or (bkid d "timeDuration") (bkid d "timeDate") (bkid d "timeCycle"))
         k ({"timeDuration" :duration "timeDate" :date "timeCycle" :cycle} (some-> t lname))]
     (cond-> {}
       t (assoc k (lit-or-expr (text t))))))
 
-(defn- param-value [ctx p]
+(defn- param-value
+  [ctx p]
   (cond
     (ckid p "script")
     (let [s (ckid p "script")
@@ -146,22 +195,27 @@
 
     :else (if-let [t (text p)] (lit-or-expr t) [:el/lit nil])))
 
-(defn- params [ctx kind io]
+(defn- params
+  [ctx kind io]
   (not-empty (vec (for [p (ckids io kind)]
                     {:name (attr p "name") :value (param-value ctx p)}))))
 
-(defn- io-params [ctx n kind]
+(defn- io-params
+  [ctx n kind]
   (some->> (first (cext n "inputOutput")) (params ctx kind)))
 
-(defn- retry-cycle [n]
+(defn- retry-cycle
+  [n]
   (or (some-> (cattr n "failedJobRetryTimeCycle") lit-or-expr)
       (some-> (first (cext n "failedJobRetryTimeCycle")) text lit-or-expr)))
 
-(defn- properties [n]
+(defn- properties
+  [n]
   (when-let [ps (first (cext n "properties"))]
     (not-empty (into {} (for [p (ckids ps "property")] [(attr p "name") (attr p "value")])))))
 
-(defn- form [n]
+(defn- form
+  [n]
   (let [fd (first (cext n "formData"))
         key (cattr n "formKey")
         props (cext n "formProperty")]
@@ -184,7 +238,8 @@
 
 ;;; task implementation
 
-(defn- impl [ctx n]
+(defn- impl
+  [ctx n]
   (let [cls (cattr n "class")
         de (cattr n "delegateExpression")
         ex (cattr n "expression")
@@ -214,7 +269,8 @@
       (some? type) {:kind :other :type type}
       :else nil)))
 
-(defn- external-errors [defs n]
+(defn- external-errors
+  [defs n]
   (not-empty
    (vec (for [e (cext n "errorEventDefinition")
               :let [r (attr e "errorRef")]]
@@ -235,7 +291,8 @@
    "compensateEventDefinition" :compensation "cancelEventDefinition" :cancel
    "linkEventDefinition" :link "terminateEventDefinition" :terminate})
 
-(defn- event-def [ctx d]
+(defn- event-def
+  [ctx d]
   (let [kind (event-def-tags (lname d))
         defs (:defs ctx)]
     (case kind
@@ -268,7 +325,8 @@
       :link {:kind :link :name (lit-or-expr (attr d "name"))}
       {:kind kind})))
 
-(defn- event [ctx n]
+(defn- event
+  [ctx n]
   (let [ds (vec (for [d (kids n bpmn?) :when (event-def-tags (lname d))] (event-def ctx d)))]
     (case (count ds)
       0 {:kind :none}
@@ -277,7 +335,8 @@
 
 ;;; multi-instance
 
-(defn- multi-instance [n]
+(defn- multi-instance
+  [n]
   (when-let [mi (bkid n "multiInstanceLoopCharacteristics")]
     (cond-> {:sequential? (bool (attr mi "isSequential") false)
              :exclusive? (bool (cattr mi "exclusive") true)}
@@ -297,7 +356,8 @@
 
 ;;; call activity
 
-(defn- call-mapping [m]
+(defn- call-mapping
+  [m]
   (cond-> {}
     (attr m "source") (assoc :source (attr m "source"))
     (attr m "sourceExpression") (assoc :source-expression (juel (attr m "sourceExpression")))
@@ -305,7 +365,8 @@
     (attr m "variables") (assoc :all? (= "all" (attr m "variables")))
     (attr m "local") (assoc :local? (bool (attr m "local") false))))
 
-(defn- call [ctx n]
+(defn- call
+  [ctx n]
   (when (cattr n "caseRef") (note! ctx :cmmn-call n "caseRef"))
   (let [ins (cext n "in")
         bk (some #(when (attr % "businessKey") %) ins)]
@@ -348,15 +409,19 @@
 
 (declare parse-scope!)
 
-(defn- anon-id [n] (let [[l c] (:loc n)] (str "_anon_" l "_" c)))
+(defn- anon-id
+  [n]
+  (let [[l c] (:loc n)] (str "_anon_" l "_" c)))
 
-(defn- base [scope n type]
+(defn- base
+  [scope n type]
   (cond-> {:id (or (attr n "id") (anon-id n)) :type type :scope scope :loc (:loc n)
            :in [] :out []}
     (attr n "name") (assoc :name (attr n "name"))
     (attr n "default") (assoc :default (attr n "default"))))
 
-(defn- common [ctx e n]
+(defn- common
+  [ctx e n]
   (let [ins (io-params ctx n "inputParameter")
         outs (io-params ctx n "outputParameter")
         el (listeners ctx n "executionListener")
@@ -378,7 +443,8 @@
       (cattr n "resultVariable") (assoc :result-variable (cattr n "resultVariable"))
       (bool (attr n "isForCompensation") false) (assoc :compensation? true))))
 
-(defn- user-props [n]
+(defn- user-props
+  [n]
   (let [g (fn [k] (some-> (cattr n k) lit-or-expr))]
     (not-empty
      (cond-> {}
@@ -391,10 +457,12 @@
        (g "formKey") (assoc :form-key (g "formKey"))
        (some-> (bkid n "documentation") text) (assoc :documentation (lit-or-expr (text (bkid n "documentation"))))))))
 
-(defn- add-element! [ctx e]
+(defn- add-element!
+  [ctx e]
   (swap! (:elements ctx) assoc (:id e) e))
 
-(defn- parse-flow! [ctx scope n]
+(defn- parse-flow!
+  [ctx scope n]
   (let [id (or (attr n "id") (anon-id n))
         ce (bkid n "conditionExpression")
         lang (some-> ce (attr "language"))
@@ -409,10 +477,12 @@
              ce (assoc :condition (lang-expr lang (or (text ce) "")))
              el (assoc :execution-listeners el)))))
 
-(defn- with-mi [e n]
+(defn- with-mi
+  [e n]
   (cond-> e (multi-instance n) (assoc :multi-instance (multi-instance n))))
 
-(defn- parse-task [ctx scope n]
+(defn- parse-task
+  [ctx scope n]
   (let [t (task-types (lname n))
         e (common ctx (base scope n t) n)
         e (case t
@@ -446,7 +516,8 @@
           fs (assoc :fields fs)
           rv (assoc :result-variable rv))))))
 
-(defn- parse-event [ctx scope n]
+(defn- parse-event
+  [ctx scope n]
   (let [t (event-types (lname n))
         i (impl ctx n)]
     (add-element!
@@ -460,7 +531,8 @@
        i (assoc :impl i)
        (#{:end-event :intermediate-throw-event} t) (merge (message-impl ctx n))))))
 
-(defn- parse-container [ctx scope n]
+(defn- parse-container
+  [ctx scope n]
   (let [local (lname n)
         t (cond
             (= "transaction" local) :transaction
@@ -472,7 +544,8 @@
     (add-element! ctx e)
     (parse-scope! ctx (:id e) n)))
 
-(defn- parse-element! [ctx scope n]
+(defn- parse-element!
+  [ctx scope n]
   (let [local (lname n)]
     (cond
       (= "sequenceFlow" local) (parse-flow! ctx scope n)
@@ -489,12 +562,14 @@
       (ignored local) nil
       :else (note! ctx :unknown-element n local))))
 
-(defn- parse-scope! [ctx scope n]
+(defn- parse-scope!
+  [ctx scope n]
   (doseq [c (kids n bpmn?)] (parse-element! ctx scope c)))
 
 ;;; zeebe scan
 
-(defn- zeebe-scan [n id]
+(defn- zeebe-scan
+  [n id]
   (let [id (or (attr n "id") id)
         z-tag? (= zeebe-ns (first (:tag n)))
         z-attr? (some #(= zeebe-ns (first %)) (keys (:attrs n)))]
@@ -506,7 +581,8 @@
 
 ;;; entry
 
-(defn- definitions-index [root]
+(defn- definitions-index
+  [root]
   (letfn [(idx [local k] (into {} (for [m (bkids root local)] [(attr m "id") (attr m k)])))]
     {:messages (idx "message" "name")
      :signals (idx "signal" "name")
@@ -514,7 +590,8 @@
      :error-messages (into {} (for [m (bkids root "error")] [(attr m "id") (cattr m "errorMessage")]))
      :escalations (idx "escalation" "escalationCode")}))
 
-(defn- link-flows [elements flows]
+(defn- link-flows
+  [elements flows]
   (let [add (fn [els k fid eid]
               (if (contains? els eid) (update-in els [eid k] conj fid) els))]
     (reduce (fn [els [fid f]] (-> els (add :out fid (:from f)) (add :in fid (:to f))))
@@ -531,7 +608,8 @@
               els))
           elements associations))
 
-(defn- parse-process [defs outside p]
+(defn- parse-process
+  [defs outside p]
   (let [ctx {:defs defs :elements (atom {}) :flows (atom (array-map)) :unsupported (atom [])
              :associations (atom [])}
         key (or (attr p "id") "_process")
@@ -552,8 +630,8 @@
 
 (defn parse
   "Parse BPMN XML (bytes or InputStream) into a vector of models, one per
-  process. The caller keeps the original bytes. Throws on hostile or
-  ill-formed XML (see wf.xml) and when the root is not bpmn:definitions."
+   process. The caller keeps the original bytes. Throws on hostile or
+   ill-formed XML (see wf.xml) and when the root is not bpmn:definitions."
   ([src] (parse src nil))
   ([src opts]
    (let [root (xml/parse src opts)]

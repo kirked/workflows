@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.core
   "Import from Camunda 7 (DESIGN 11): orchestration of the steps and the reports.
 
-  A config map `cfg` holds :ds :kind (the target), :source (wf.import.source handle) and optional
-  :clock :ids :max-binary-bytes (limit of a file variable, default 10 MiB). `import-scope!` does scopes :definitions, :running and :full in one go; the steps can also
-  be called singly: `warm!`, `delta!`, `activate!`, `verify`, `dry-run`. Everything is recorded in
-  wf.import_items, so each call resumes where the last stopped."
+   A config map `cfg` holds :ds :kind (the target), :source (wf.import.source handle) and optional
+   :clock :ids :max-binary-bytes (limit of a file variable, default 10 MiB). `import-scope!` does scopes :definitions, :running and :full in one go; the steps can also
+   be called singly: `warm!`, `delta!`, `activate!`, `verify`, `dry-run`. Everything is recorded in
+   wf.import_items, so each call resumes where the last stopped."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -38,12 +46,13 @@
 
 ;;; Progress
 
-(defn- put-import! [svc status data]
+(defn- put-import!
+  [svc status data]
   (items/put! svc (:ds svc) :import "camunda7" {:status status :data data :now (Instant/now)}))
 
 (defn status
   "Progress for GET /api/status/import: the import record, the background history and item counts
-  per kind and status."
+   per kind and status."
   [{:keys [ds kind]}]
   (let [svc {:ds ds :kind kind}
         main (items/get-item svc ds :import "camunda7")]
@@ -59,7 +68,8 @@
   (cond-> []
     (seq (source/tenants src)) (conj {:what :tenants :reason "the source has tenants, which are not supported"})))
 
-(defn- open-batches [src]
+(defn- open-batches
+  [src]
   (try (-> (source/row src "SELECT COUNT(*) AS n FROM {ACT_RU_BATCH}") :n long)
        (catch Exception _ 0)))
 
@@ -74,7 +84,9 @@
     {:identity (dissoc i :skipped) :definitions (dissoc d :skipped)
      :skipped (into (vec (:skipped i)) (:skipped d))}))
 
-(defn- roots [src] (mapv :id (source/root-runs src)))
+(defn- roots
+  [src]
+  (mapv :id (source/root-runs src)))
 
 (defn warm!
   "Imports every open run tree not yet imported, as held runs. Returns counts and the report."
@@ -96,7 +108,7 @@
 
 (defn delta!
   "After quiesce: re-imports trees whose source rows changed, withdraws those that ended or
-  vanished, adds new ones. Returns counts."
+   vanished, adds new ones. Returns counts."
   [{:keys [source ds] :as cfg}]
   (let [{svc :items} (services cfg)
         current (set (roots source))
@@ -139,7 +151,7 @@
 
 (defn activate!
   "Releases the held runs and arms the start events. Refuses while skipped runs are not
-  acknowledged. Returns the number of runs activated."
+   acknowledged. Returns the number of runs activated."
   [{:keys [source ds] :as cfg}]
   (let [{svc :items dsvc :deploy} (services cfg)
         skipped (skipped-runs cfg)
@@ -153,7 +165,8 @@
 
 ;;; Verification
 
-(defn- count-wf [ds sql ids]
+(defn- count-wf
+  [ds sql ids]
   (if (empty? ids)
     0
     (:n (jdbc/execute-one! ds (into [(str sql " IN (" (str/join "," (repeat (count ids) "?")) ")")] ids)
@@ -161,7 +174,7 @@
 
 (defn verify
   "Row counts of the source against what the target holds for the imported runs. Skipped
-  things (see the item data) account for any difference. Returns {:ok? :checks [..]}."
+   things (see the item data) account for any difference. Returns {:ok? :checks [..]}."
   [{:keys [source ds] :as cfg}]
   (let [{svc :items} (services cfg)
         done (filter #(= :done (:status %)) (items/items svc ds :run))
@@ -187,7 +200,7 @@
 
 (defn dry-run
   "Translates every open run against the models in the source (nothing is written) and advances
-  each in memory with stub handlers. Returns {:runs [{:source-id :status ..}] :skipped [..]}."
+   each in memory with stub handlers. Returns {:runs [{:source-id :status ..}] :skipped [..]}."
   [{:keys [source]}]
   (let [defs (into {} (map (fn [d] [(ids/definition-uuid (:id d)) d])) (source/process-definitions source))
         models (memoize (fn [def-uuid]
@@ -229,7 +242,7 @@
 
 (defn import-scope!
   "scope :definitions, :running or :full. :full also queues the background history, which
-  wf.import.history runs after activation. Returns a report."
+   wf.import.history runs after activation. Returns a report."
   [{:keys [source] :as cfg} scope]
   (put-import! (:items (services cfg)) :running {:scope scope})
   (when (#{:running :full} scope)

@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.runs
   "Import of running process instances (DESIGN 11.4): warm copy, delta, activation, withdrawal.
 
-  A tree (a root run and the runs it calls) is one transaction. Its streams keep the source ids
-  (wf.id) and carry :run/started and :run/imported first, then the events that put every token in
-  place (wf.import.tree). Until :run/import-activated the runs are held: their jobs do not run,
-  commands are refused and messages and signals do not reach them."
+   A tree (a root run and the runs it calls) is one transaction. Its streams keep the source ids
+   (wf.id) and carry :run/started and :run/imported first, then the events that put every token in
+   place (wf.import.tree). Until :run/import-activated the runs are held: their jobs do not run,
+   commands are refused and messages and signals do not reach them."
   (:require [clojure.walk :as walk]
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
@@ -29,14 +37,16 @@
 
 (defn service
   "cfg: :ds :kind :load-model (fn [tx definition-id]) and optional :clock :ids :max-binary-bytes
-  (the limit of a file variable; larger ones are left out and reported)."
+   (the limit of a file variable; larger ones are left out and reported)."
   [{:keys [kind] :as cfg}]
   (merge {:clock #(Instant/now) :ids id/uuid7 :max-binary-bytes tree/default-max-bytes}
          cfg
          {:store (events/store kind)
           :identity (identity/service (select-keys cfg [:ds :kind :clock :ids]))}))
 
-(defn- micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
+(defn- micros
+  ^Instant [^Instant t]
+  (.truncatedTo t ChronoUnit/MICROS))
 
 (defn fingerprint
   "Hash of the source rows of a tree, stable across reads."
@@ -93,7 +103,8 @@
 
 ;;; Reading a tree
 
-(defn- proc-def [rows proc-id]
+(defn- proc-def
+  [rows proc-id]
   (:proc-def-id (first (filter #(= proc-id (:id %)) (:executions rows)))))
 
 (defn- plan
@@ -126,7 +137,8 @@
     {:rows rows :root-run root-run :plans plans :fingerprint (fingerprint rows)
      :period (row/month-start (or (:start-time (first (filter #(= root-source-id (:proc-inst-id %)) (:started rows)))) now))}))
 
-(defn- translate-all [plans {:keys [now max-binary-bytes]}]
+(defn- translate-all
+  [plans {:keys [now max-binary-bytes]}]
   (mapv (fn [p]
           (if (:missing p)
             (assoc p :skipped [{:what :run :id (:proc-id p)
@@ -139,20 +151,23 @@
 
 ;;; Import
 
-(defn- skipped-of [translated]
+(defn- skipped-of
+  [translated]
   (vec (mapcat (fn [t] (map #(assoc % :run (:proc-id t)) (:skipped t))) translated)))
 
-(defn- item-data [translated revision]
+(defn- item-data
+  [translated revision]
   {:revision revision
    :runs (mapv (fn [t] {:source-id (:proc-id t) :run-id (str (:run-id t)) :tokens (:tokens t)}) translated)
    :skipped (skipped-of translated)})
 
-(defn- put-item! [svc tx kind source-id status extra]
+(defn- put-item!
+  [svc tx kind source-id status extra]
   (items/put! svc tx kind source-id (assoc extra :status status :now ((:clock svc)))))
 
 (defn import-tree!
   "Imports (or re-imports as a new revision) the tree of one root source instance. Returns
-  {:status :done|:skipped :reason :runs [run-id] :skipped [..]}."
+   {:status :done|:skipped :reason :runs [run-id] :skipped [..]}."
   [{:keys [ds clock] :as svc} src root-source-id {:keys [revision] :or {revision 0}}]
   (let [now (micros (clock))
         pre (jdbc/with-transaction [tx ds]
@@ -179,12 +194,14 @@
 
 ;;; Withdraw and activate
 
-(defn- stream-state [{:keys [store]} tx run-id]
+(defn- stream-state
+  [{:keys [store]} tx run-id]
   (when-let [r (events/find-run store tx run-id)]
     (let [prior (events/stream-events store tx (:period r) run-id)]
       {:run r :prior prior :state (reduce evolve/evolve nil prior)})))
 
-(defn- append-decided! [svc tx run-id pairs ctx]
+(defn- append-decided!
+  [svc tx run-id pairs ctx]
   (let [{:keys [run prior state]} (stream-state svc tx run-id)
         target {:run-id run-id :root-id (:root-id run) :period (:period run)}
         stored (append! svc tx target prior pairs ctx)
@@ -193,11 +210,13 @@
                        :events stored :state-before state :state-after after})
     stored))
 
-(defn- pair [t data] {:event (ev/decided t data)})
+(defn- pair
+  [t data]
+  {:event (ev/decided t data)})
 
 (defn withdraw!
   "Ends the imported runs of a source tree without a trace in the live views: every open step is
-  cancelled, the run ends canceled and its derived rows are hidden."
+   cancelled, the run ends canceled and its derived rows are hidden."
   [{:keys [ds clock] :as svc} root-source-id reason]
   (jdbc/with-transaction [tx ds]
     (events/txid! (:store svc) tx)

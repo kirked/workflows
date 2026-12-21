@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.backup-drill-test
   "Backup and restore drill (OPERATIONS.md, Backup and restore) on PostgreSQL 16: a dump of a
-  database with an archived and dropped month, restored into a fresh container and checked with
-  `verify` against the anchor and the exports, then `rebuild` equivalence, then `archive --restore`.
-  Also the loss a stale backup shows against the anchor."
+   database with an archived and dropped month, restored into a fresh container and checked with
+   `verify` against the anchor and the exports, then `rebuild` equivalence, then `archive --restore`.
+   Also the loss a stale backup shows against the anchor."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -35,7 +43,8 @@
   ["deployments" "definitions" "runs" "steps" "variables" "tasks" "participants" "incidents"
    "jobs" "subscriptions"])
 
-(defn- derived-rows [ds]
+(defn- derived-rows
+  [ds]
   (into {} (for [t derived]
              [t (set (jdbc/execute! ds [(str "SELECT * FROM wf." t)] {:builder-fn rs/as-unqualified-lower-maps}))])))
 
@@ -47,7 +56,9 @@
       (throw (ex-info (str "command failed: " (str/join " " args)) {:stderr (.getStderr r)})))
     r))
 
-(defn- errors [r] (filterv #(= :error (:severity %)) (:findings r)))
+(defn- errors
+  [r]
+  (filterv #(= :error (:severity %)) (:findings r)))
 
 (defn- verification
   [ds ring anch archive-svc]

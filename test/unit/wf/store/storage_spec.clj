@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.storage-spec
   "Table spec parsed from STORAGE.md section 3, and the checks that compare it
-  with a migrated database or with the SQL directories."
+   with a migrated database or with the SQL directories."
   (:require [clojure.java.io :as io]
             [clojure.set :as set]
             [clojure.string :as str]
@@ -27,7 +35,8 @@
             (recur (rest lines) table acc)))
         acc))))
 
-(defn load-spec []
+(defn load-spec
+  []
   (parse-storage (slurp "docs/STORAGE.md")))
 
 (defn live-schema
@@ -45,8 +54,8 @@
 
 (defn schema-problems
   "Differences between spec and live schema, as strings. With complete? false
-  (before Phase 3) spec tables may be absent, but any table that exists must
-  match; set complete? true once all 21 tables are migrated."
+   (before Phase 3) spec tables may be absent, but any table that exists must
+   match; set complete? true once all 21 tables are migrated."
   [spec live {:keys [complete?]}]
   (concat
    (for [t (sort (set/difference (set (keys live)) (set (keys spec))))]
@@ -68,10 +77,12 @@
 
 ;; Statement and migration parity
 
-(defn- names [dir file]
+(defn- names
+  [dir file]
   (set (keys (sql/file-statements dir file))))
 
-(defn- disk-files [dir]
+(defn- disk-files
+  [dir]
   (some->> (io/resource dir) io/file .list
            (filter #(str/ends-with? % ".sql"))
            (map #(str/replace % #"\.sql$" ""))
@@ -79,7 +90,7 @@
 
 (defn statement-problems
   "A statement is in common, or under the same file and name in both dialect
-  dirs; never in both places, never in one dialect only."
+   dirs; never in both places, never in one dialect only."
   []
   (let [pg "sql/postgres" h2 "sql/h2" cm "sql/common"]
     (concat
@@ -95,7 +106,8 @@
                 (for [n (set/difference h p)] (str f "/" n " missing from postgres")))]
        msg))))
 
-(defn migration-problems []
+(defn migration-problems
+  []
   (let [p (migrate/migration-ids :postgres) h (migrate/migration-ids :h2)]
     (when (not= p h)
       [(str "migration ids differ: postgres " p ", h2 " h)])))

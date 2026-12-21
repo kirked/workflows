@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.dmn.eval
   "Pure evaluation of a parsed DMN model (wf.dmn.parse) with Camunda 7.24 results.
-  Result rows are ordered maps of output name to typed value; an unnamed output has key nil.
-  FEEL failures give null, as in Camunda. Errors are ex-info with :type :dmn/error."
+   Result rows are ordered maps of output name to typed value; an unnamed output has key nil.
+   FEEL failures give null, as in Camunda. Errors are ex-info with :type :dmn/error."
   (:require [clojure.string :as str]
             [wf.el :as el]
             [wf.engine.expr :as expr]
@@ -10,12 +18,14 @@
   (:import (java.time Instant LocalDateTime ZoneOffset)
            (java.time.format DateTimeFormatter DateTimeParseException)))
 
-(defn- fail [msg]
+(defn- fail
+  [msg]
   (throw (ex-info msg {:type :dmn/error})))
 
 ;;; expressions
 
-(defn- lenient [parse-fn eval-fn]
+(defn- lenient
+  [parse-fn eval-fn]
   (reify lang/Language
     (version [_] "1")
     (contexts [_] lang/all-contexts)
@@ -64,12 +74,16 @@
     (sequential? x) (mapv context-value x)
     :else x))
 
-(defn- context-vars [vars]
+(defn- context-vars
+  [vars]
   (into {} (keep (fn [[k v]] (when-not (bytes? v) [(name k) (context-value v)]))) vars))
 
-(defn- plain [typed] (context-value (:value typed)))
+(defn- plain
+  [typed]
+  (context-value (:value typed)))
 
-(defn- untyped [x]
+(defn- untyped
+  [x]
   (cond
     (integer? x) (if (<= Long/MIN_VALUE x Long/MAX_VALUE)
                    {:type :long :value (long x)}
@@ -77,7 +91,8 @@
     (decimal? x) {:type :double :value (.doubleValue ^BigDecimal x)}
     :else (expr/->value x)))
 
-(defn- whole [x lo hi]
+(defn- whole
+  [x lo hi]
   (cond
     (string? x) (whole (parse-long x) lo hi)
     (and (number? x) (<= lo x hi) (== x (Math/floor (double x)))) (long x)))
@@ -121,20 +136,24 @@
 
 ;;; decision table
 
-(defn- blank-test? [{:keys [text]}]
+(defn- blank-test?
+  [{:keys [text]}]
   (or (nil? text) (= "-" text)))
 
-(defn- input-value [opts {:keys [expr type-ref]} vars]
+(defn- input-value
+  [opts {:keys [expr type-ref]} vars]
   (transform type-ref (when (:text expr) (run opts expr :dmn-input :expression {:vars vars}))))
 
-(defn- matches? [opts cell {:keys [input-variable]} value vars]
+(defn- matches?
+  [opts cell {:keys [input-variable]} value vars]
   (or (blank-test? cell)
       (let [nm (or input-variable "cellInput")
             x (plain value)
             vars (assoc vars nm x "inputVariableName" nm)]
         (true? (run opts cell :dmn-input :tests {:vars vars :input x})))))
 
-(defn- row [pairs]
+(defn- row
+  [pairs]
   (apply array-map (mapcat identity pairs)))
 
 (defn- rule-outputs
@@ -184,7 +203,8 @@
                   [(array-map)])))
       (fail (str "unsupported hit policy " hit-policy)))))
 
-(defn- eval-table [opts {:keys [inputs outputs rules] :as table} vars]
+(defn- eval-table
+  [opts {:keys [inputs outputs rules] :as table} vars]
   (let [values (mapv #(input-value opts % vars) inputs)
         ;; column by column, as Camunda does
         hits (reduce (fn [rs i]
@@ -205,7 +225,8 @@
 
 ;;; requirement graph
 
-(defn- eval-logic [opts {:keys [kind table literal variable] :as d} vars]
+(defn- eval-logic
+  [opts {:keys [kind table literal variable] :as d} vars]
   (case kind
     :table (eval-table opts table vars)
     :literal {:inputs []
@@ -240,13 +261,13 @@
 
 (defn evaluate
   "Evaluates decision `key` of a parsed model against plain variables.
-  opts: :languages (settings), :evaluator.
-  {:result rows
-   :decisions [{:decision-key :decision-name :hit-policy? :aggregation? :collect-value?
-                :inputs [{:id :label :value typed}]
-                :matched-rules [{:rule-id :rule-order :outputs [{:id :label :name :value typed}]}]
-                :result rows}]}
-  :decisions is in evaluation order, `key` last."
+   opts: :languages (settings), :evaluator.
+   {:result rows
+    :decisions [{:decision-key :decision-name :hit-policy? :aggregation? :collect-value?
+                 :inputs [{:id :label :value typed}]
+                 :matched-rules [{:rule-id :rule-order :outputs [{:id :label :name :value typed}]}]
+                 :result rows}]}
+   :decisions is in evaluation order, `key` last."
   ([model key vars] (evaluate model key vars nil))
   ([{:keys [decisions]} key vars opts]
    (when-not (get decisions key) (fail (str "no decision with key '" key "'")))
@@ -262,10 +283,12 @@
 
 ;;; history
 
-(defn- present [m]
+(defn- present
+  [m]
   (into {} (remove (comp nil? val)) m))
 
-(defn- history-data [{:keys [matched-rules result collect-value hit-policy aggregation] :as d}]
+(defn- history-data
+  [{:keys [matched-rules result collect-value hit-policy aggregation] :as d}]
   (present
    {:decision-key (:decision-key d)
     :definition-id (:definition-id d)
@@ -282,8 +305,8 @@
 
 (defn history
   "[[id data] ...] of :decision/evaluated events for an evaluation whose :decisions carry
-  :definition-id: the evaluated decision first, then those it required, which name it as
-  :parent-id. `extra` is added to every data map."
+   :definition-id: the evaluated decision first, then those it required, which name it as
+   :parent-id. `extra` is added to every data map."
   [{:keys [decisions]} new-id extra]
   (when (every? :definition-id decisions)
     (let [root (new-id)]

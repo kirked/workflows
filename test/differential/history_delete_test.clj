@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.history-delete-test
   "History deletion, history time to live and cleanup (DESIGN 6.7) against Camunda 7.24 and an
-  in-process target on H2. Needs CAMUNDA_URL (or Docker) with the job executor off. Not compared
-  (see README): removal times (the integration tests check end plus time to live), cleanup job
-  ids and dates, and the cleanup configuration, which reports enforcement off here."
+   in-process target on H2. Needs CAMUNDA_URL (or Docker) with the job executor off. Not compared
+   (see README): removal times (the integration tests check end plus time to live), cleanup job
+   ids and dates, and the cleanup configuration, which reports enforcement off here."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.events-test :as events]
@@ -15,7 +23,9 @@
   ([method path body] (cond-> {:method method :path (str "/engine-rest" path)}
                         body (assoc :body body))))
 
-(defn- ignoring [step & paths] (assoc step :ignore (vec paths)))
+(defn- ignoring
+  [step & paths]
+  (assoc step :ignore (vec paths)))
 
 (def ^:private deploy
   {:method :post :path "/engine-rest/deployment/create"
@@ -24,7 +34,8 @@
    :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
    :save {:dep [:body "id"]}})
 
-(defn- start [key vars save]
+(defn- start
+  [key vars save]
   (assoc (req :post (str "/process-definition/key/" key "/start") {:variables vars})
          :ignore [[:body "links"]]
          :save {save [:body "id"]}))
@@ -36,7 +47,9 @@
    [:body 0 "processDefinitionId"] [:body "processDefinitionId"]
    [:body 0 "createTime"] [:body 0 "executionId"] [:body 0 "activityInstanceId"]])
 
-(defn- ttl-put [path body] (req :put (str "/process-definition/" path "/history-time-to-live") body))
+(defn- ttl-put
+  [path body]
+  (req :put (str "/process-definition/" path "/history-time-to-live") body))
 
 (def ^:private report "/history/process-definition/cleanable-process-instance-report")
 
@@ -97,10 +110,12 @@
    (assoc (req :get "/history/process-instance/count?processDefinitionKey=hdq") :ignore [])
    (assoc (req :delete "/deployment/${dep}") :query {:cascade "true"})])
 
-(defn- observe [url scenario auth]
+(defn- observe
+  [url scenario auth]
   (h/normalize (:steps scenario) (h/run-scenario url scenario auth)))
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 

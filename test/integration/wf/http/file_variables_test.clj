@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.file-variables-test
   "File and Bytes variables over both APIs on H2 and, with Docker, PostgreSQL. DTOs are those
-  recorded from Camunda 7.24."
+   recorded from Camunda 7.24."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -80,7 +88,8 @@
     (send! (:port env) :post (str "/engine-rest" path) (.toByteArray out)
            (str "multipart/form-data; boundary=" boundary))))
 
-(defn- with-server [kind f]
+(defn- with-server
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -107,7 +116,8 @@
             (finally (external/close! poller) (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-server kind f))))
 
@@ -117,12 +127,16 @@
    {:type "File" :value value
     :valueInfo (cond-> {:filename filename} mime (assoc :mimeType mime))}))
 
-(defn- start [env variables & {:as opts}]
+(defn- start
+  [env variables & {:as opts}]
   (call env :post "/process-definition/key/files/start" (merge {:variables variables} opts)))
 
-(defn- same? [^bytes a ^bytes b] (Arrays/equals a b))
+(defn- same?
+  [^bytes a ^bytes b]
+  (Arrays/equals a b))
 
-(defn- download [env path]
+(defn- download
+  [env path]
   (let [[st body headers] (call env :get path)]
     (is (= 200 st) path)
     [body headers]))

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.rebuild-test
   "The `rebuild` subcommand (wf.projection/rebuild-command) on H2 and, with Docker, PostgreSQL:
-  derived tables equal the live ones after a rebuild, also after damage, scoped rebuilds, and
-  the refusal while a node seems to be serving the database."
+   derived tables equal the live ones after a rebuild, also after damage, scoped rebuilds, and
+   the refusal while a node seems to be serving the database."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -36,7 +44,8 @@
   </bpmn:process>
 </bpmn:definitions>")
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -65,21 +74,25 @@
   ["deployments" "definitions" "runs" "steps" "variables" "tasks" "participants" "incidents"
    "jobs" "subscriptions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
                                          {:builder-fn rs/as-unqualified-lower-maps})))])))
 
-(defn- start [env vars]
+(defn- start
+  [env vars]
   (get-in (call env :post "/process-definition/key/reb/start" {:variables vars}) [:body "id"]))
 
-(defn- run-command [env opts]
+(defn- run-command
+  [env opts]
   (let [lines (atom [])
         code (proj/rebuild-command (:ds env) opts #(swap! lines conj %))]
     {:code code :lines @lines}))
 
-(defn- scenario! [env]
+(defn- scenario!
+  [env]
   (deploy/deploy! (:deploy env) {:name "m" :resources [{:name "reb.bpmn" :bytes (.getBytes ^String model)}]})
   (let [a (start env {"v" {:value 1 :type "Integer"} "s" {:value "text" :type "String"}})
         b (start env {})

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns licences
   "Licence check and third-party notices over the resolved dependency graph.
-  Run: clojure -T:build licences/check    (fails on unapproved licences)
-       clojure -T:build licences/notices  (writes target/THIRD-PARTY-NOTICES.md)"
+   Run: clojure -T:build licences/check    (fails on unapproved licences)
+        clojure -T:build licences/notices  (writes target/THIRD-PARTY-NOTICES.md)"
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -12,15 +20,21 @@
 
 (def config (edn/read-string (slurp "dev/licences.edn")))
 
-(defn- startparse [^File f ch]
+(defn- startparse
+  [^File f ch]
   (let [fac (doto (SAXParserFactory/newInstance)
               (.setFeature "http://apache.org/xml/features/disallow-doctype-decl" true))]
     (.parse (.newSAXParser fac) f ch)))
 
-(defn- child [el tag] (first (filter #(= tag (:tag %)) (:content el))))
-(defn- text [el tag] (some-> (child el tag) :content first str/trim))
+(defn- child
+  [el tag]
+  (first (filter #(= tag (:tag %)) (:content el))))
+(defn- text
+  [el tag]
+  (some-> (child el tag) :content first str/trim))
 
-(defn- pom-file [^String jar]
+(defn- pom-file
+  [^String jar]
   (let [f (io/file (str/replace jar #"\.jar$" ".pom"))]
     (when (.exists f) f)))
 
@@ -42,15 +56,18 @@
                   f (io/file (repo-root pom depth) (str (str/replace g "." "/") "/" a "/" v "/" a "-" v ".pom"))]
               (pom-licences f (+ 2 (count (str/split g #"\."))))))))))
 
-(defn- normalise [[nm url]]
+(defn- normalise
+  [[nm url]]
   (let [s (str nm " " url)]
     (or (some (fn [[re id]] (when (re-find (re-pattern re) s) id)) (:patterns config))
         (str "UNKNOWN:" s))))
 
-(defn- project-url [^File pom]
+(defn- project-url
+  [^File pom]
   (when (and pom (.exists pom)) (text (xml/parse pom startparse) :url)))
 
-(defn- libs [aliases]
+(defn- libs
+  [aliases]
   (:libs (deps/create-basis {:project "deps.edn" :aliases aliases})))
 
 (defn report
@@ -67,7 +84,8 @@
                  :ok? (boolean (some (:approved config) ids))})))
        (sort-by (comp str :lib))))
 
-(defn check [_]
+(defn check
+  [_]
   (let [rows (report)
         bad (remove :ok? rows)]
     (doseq [{:keys [lib version licences]} bad]
@@ -75,7 +93,8 @@
     (println (count rows) "libraries checked," (count bad) "unapproved")
     (when (seq bad) (System/exit 1))))
 
-(defn notices [_]
+(defn notices
+  [_]
   (let [f (io/file "target/THIRD-PARTY-NOTICES.md")]
     (io/make-parents f)
     (spit f (str "# Third-party notices\n\n"

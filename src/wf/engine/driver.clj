@@ -1,12 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.engine.driver
   "In-memory driver for tests and the REPL: decide/invoke/evolve loop to quiescence over a
-  fake clock and a deterministic id generator.
+   fake clock and a deterministic id generator.
 
-    (def d (driver model {:beans {\"pricing\" {\"discount\" (fn [& args] ...)}}}))
-    (start! d {\"amount\" 5})
-    (waiting d \"approve\") ;=> token ids
-    (complete! d (first (waiting d \"approve\")) {\"ok\" true})
-    (state d) (events d) (assert-replay! d)"
+     (def d (driver model {:beans {\"pricing\" {\"discount\" (fn [& args] ...)}}}))
+     (start! d {\"amount\" 5})
+     (waiting d \"approve\") ;=> token ids
+     (complete! d (first (waiting d \"approve\")) {\"ok\" true})
+     (state d) (events d) (assert-replay! d)"
   (:require [wf.dmn.eval :as dmn-eval]
             [wf.engine.decide :as decide]
             [wf.engine.evolve :as evolve]
@@ -27,12 +35,14 @@
   "Plain Clojure value to a typed variable value."
   expr/->value)
 
-(defn ->values [m] (into {} (map (fn [[k v]] [(name k) (->value v)])) m))
+(defn ->values
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (->value v)])) m))
 
 (defn driver
   "opts: :beans {bean {method fn}} (called with evaluated args), :delegates (as in wf.handlers),
-  :connector (fn [invoke] response),
-  :handler (fn [invoke] result) taking precedence, :decisions {key parsed-dmn-model}, :now Instant, :ids generator fn, :definition-id, :languages (settings)."
+   :connector (fn [invoke] response),
+   :handler (fn [invoke] result) taking precedence, :decisions {key parsed-dmn-model}, :now Instant, :ids generator fn, :definition-id, :languages (settings)."
   ([model] (driver model nil))
   ([model {:keys [beans delegates decisions connector handler now ids definition-id languages]}]
    (let [ids (or ids (id-generator))]
@@ -49,19 +59,24 @@
       :run-id (ids)
       :a (atom {:state nil :events [] :vs {}})})))
 
-(defn state [d] (:state @(:a d)))
-(defn events [d] (:events @(:a d)))
+(defn state
+  [d]
+  (:state @(:a d)))
+(defn events
+  [d]
+  (:events @(:a d)))
 (defn variable-store
   "{scope-id {name {:value typed :seq n}}} for the whole run."
   [d]
   (:vs @(:a d)))
 
-(defn- chain [s scope]
+(defn- chain
+  [s scope]
   (take-while some? (iterate #(get-in s [:scopes % :parent]) scope)))
 
 (defn variables
   "Plain variable values visible from a scope or step id (default: the root scope), nearest
-  scope winning."
+   scope winning."
   ([d] (variables d (:run-id d)))
   ([d id]
    (let [s (state d)
@@ -77,9 +92,12 @@
   [d scope]
   (into {} (map (fn [[k v]] [k (expr/value->plain (:value v))])) (get-in (variable-store d) [scope])))
 
-(defn advance! [d millis] (swap! (:clock d) #(.plusMillis ^Instant % millis)))
+(defn advance!
+  [d millis]
+  (swap! (:clock d) #(.plusMillis ^Instant % millis)))
 
-(defn- invoke [d req]
+(defn- invoke
+  [d req]
   (cond
     (:handler d) ((:handler d) req)
     (= :decision (:kind req)) (let [k (get-in req [:decision :key])]
@@ -88,11 +106,13 @@
     (= :connector (:kind req)) ((:connector d) req)
     :else (handlers/call d req)))
 
-(defn- header [d run-id op-id n e]
+(defn- header
+  [d run-id op-id n e]
   (assoc e :stream/kind :run :stream/id run-id :seq n :op-id op-id :subject-id (:subject-id e)
          :actor nil :at @(:clock d) :tenant-id nil))
 
-(defn- append! [d evs]
+(defn- append!
+  [d evs]
   (let [run-id (:run-id d) op-id ((:ids d))]
     (swap! (:a d)
            (fn [m]
@@ -161,7 +181,7 @@
 
 (defn modify!
   "Process instance modification; opts {:skip-custom-listeners? :skip-io-mappings? :annotation}.
-  Instruction variables are plain maps, converted with ->values."
+   Instruction variables are plain maps, converted with ->values."
   ([d instructions] (modify! d instructions nil))
   ([d instructions opts]
    (let [typed (fn [i] (cond-> i
@@ -171,7 +191,7 @@
 
 (defn migrate!
   "Migrates the run to the model of `target` (a parsed process) by instructions
-  [{:source :target :update-event-trigger?}]; opts as for modify! plus :variables (plain)."
+   [{:source :target :update-event-trigger?}]; opts as for modify! plus :variables (plain)."
   ([d target instructions] (migrate! d target instructions nil))
   ([d target instructions opts]
    (let [definition-id ((:ids d))
@@ -187,7 +207,9 @@
      (swap! a assoc :model target)
      (:state @a))))
 
-(defn fire-timer! [d job-id] (execute! d {:type :timer/fire :job-id job-id}))
+(defn fire-timer!
+  [d job-id]
+  (execute! d {:type :timer/fire :job-id job-id}))
 
 (defn evaluate-conditions!
   "Set the variables (plain map) and evaluate every waiting conditional."
@@ -198,7 +220,7 @@
 
 (defn open-waits
   "{:subscriptions {id data} :jobs {id data}} still open according to the event log: opened and
-  neither consumed (:job/completed) nor closed by the end of their step."
+   neither consumed (:job/completed) nor closed by the end of their step."
   [d]
   (reduce (fn [m {:keys [type data]}]
             (let [end (fn [m step] (let [drop-step (fn [x] (into {} (remove #(= step (:step-id (val %)))) x))]
@@ -214,7 +236,7 @@
 
 (defn timer-jobs
   "Open timer jobs as [{:job-id :step-id :due :process-step}] sorted by due, for the process
-  step (all when omitted)."
+   step (all when omitted)."
   ([d] (timer-jobs d nil))
   ([d process-step]
    (->> (vals (:jobs (open-waits d)))
@@ -225,7 +247,7 @@
 
 (defn assert-no-open-waits!
   "Throws when the run has ended but subscriptions or jobs are still open, or when an open one
-  belongs to a step that has no token."
+   belongs to a step that has no token."
   [d]
   (let [{:keys [subscriptions jobs] :as w} (open-waits d)
         s (state d)
@@ -265,7 +287,7 @@
 
 (defn dangling-references
   "Variable events whose :replaces or :set-seq does not name an earlier :variable/set of the same
-  name and scope. Empty when the log is consistent."
+   name and scope. Empty when the log is consistent."
   [d]
   (let [by-seq (into {} (map (juxt :seq identity)) (events d))]
     (vec (for [e (events d)
@@ -280,7 +302,7 @@
 
 (defn assert-replay!
   "Throws unless replaying the log gives the driver's state and variables, variable references
-  are consistent and the state is schema valid."
+   are consistent and the state is schema valid."
   [d]
   (let [r (replay d) s (state d)]
     (when-not (= r s) (throw (ex-info "replay differs from state" {:replay r :state s})))

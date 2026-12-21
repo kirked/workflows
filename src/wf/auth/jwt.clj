@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.auth.jwt
   "Verification of bearer tokens."
   (:require [buddy.sign.jws :as jws]
@@ -10,16 +18,19 @@
   "Asymmetric only: `none` and the HMAC family can never be allowed."
   #{:rs256 :rs384 :rs512 :ps256 :ps384 :ps512 :es256 :es384 :es512})
 
-(defn- invalid [reason]
+(defn- invalid
+  [reason]
   (throw (ex-info "Invalid token" {::reason reason})))
 
-(defn- header [token]
+(defn- header
+  [token]
   (try
     (let [[h] (str/split token #"\." 2)]
       (json/read-json (String. (.decode (Base64/getUrlDecoder) ^String h) "UTF-8")))
     (catch Exception _ (invalid :malformed))))
 
-(defn- signed-claims [token key alg]
+(defn- signed-claims
+  [token key alg]
   (try
     (json/read-json (String. ^bytes (jws/unsign token key {:alg alg}) "UTF-8"))
     (catch Exception _ (invalid :signature))))

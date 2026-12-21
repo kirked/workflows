@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.coverage-test
   "The rows of the D4.2 coverage table and nestings of them (cov-* models), against Camunda 7.24
-  and an in-process target on H2. Camunda's job executor must be off."
+   and an in-process target on H2. Camunda's job executor must be off."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [differential.call-activity-test :as ca]
@@ -16,14 +24,17 @@
 (def ^:private es-act! @#'es/act!)
 (def ^:private incident @#'es/incident)
 
-(defn- all-instances []
+(defn- all-instances
+  []
   (for [i (ok! :get "/process-instance")]
     (first (instances (get i "id")))))
 
-(defn- ids [i path]
+(defn- ids
+  [i path]
   (ok! :get (str path "?processInstanceId=" (:id i))))
 
-(defn- snapshot [omit]
+(defn- snapshot
+  [omit]
   (let [is (all-instances)
         incidents (mapcat #(ids % "/incident") is)
         by-id (into {} (map (juxt #(get % "id") identity)) incidents)
@@ -36,7 +47,8 @@
                               [(get s "eventType") (get s "eventName") (get s "activityId")]))
      :incidents (sorted (map #(incident by-id %) incidents))}))
 
-(defn- jobs-of [activity]
+(defn- jobs-of
+  [activity]
   (for [i (all-instances)
         j (ok! :get (str "/job?processInstanceId=" (:id i)))
         :let [d (ok! :get (str "/job-definition/" (get j "jobDefinitionId")))]
@@ -60,7 +72,8 @@
           (:status (send! :post (str "/external-task/" (get t "id") "/" op) (assoc body :workerId "w"))))
       :no-task)))
 
-(defn- act! [run [op a b :as action]]
+(defn- act!
+  [run [op a b :as action]]
   (case op
     :complete (external! a "complete" {:variables (vars b)})
     :error (external! a "bpmnError" {:errorCode b})
@@ -94,17 +107,22 @@
             [(:status r) (:body r)]))
         (finally (send! :delete (str "/deployment/" dep "?cascade=true")))))))
 
-(defn- c [activity & [variables]] [:complete activity variables])
+(defn- c
+  [activity & [variables]]
+  [:complete activity variables])
 
-(defn- sc [models process variables & actions]
+(defn- sc
+  [models process variables & actions]
   {:models models :process process :variables variables :actions (vec actions)})
 
-(defn- one [model variables & actions]
+(defn- one
+  [model variables & actions]
   (let [[w & more] (str/split model #"-")]
     (apply sc [model] (apply str w (map str/capitalize more)) variables actions)))
 
 (def ^:private kids ["cov-kid" "cov-mid"])
-(defn- calls [model process & actions]
+(defn- calls
+  [model process & actions]
   (apply sc (conj kids model) process {} actions))
 
 (def scenarios
@@ -144,7 +162,7 @@
 
 (defn- flat
   "Camunda's activity instance tree shows only some of the scopes around the handlers of a nested
-  compensation, so those scenarios leave the tree out."
+   compensation, so those scenarios leave the tree out."
   [scenario]
   (assoc scenario :omit true))
 
@@ -203,7 +221,8 @@
        [:start "covSthrow" {:v 1}] (c "p") (c "a") (c "b") (c "q") (c "b") (c "a") (c "b2"))
    (sc ["cov-tstart"] "covTstart" {} [:start-timer "covTstart"] (c "b") (c "b"))])
 
-(defn- compare! [scs]
+(defn- compare!
+  [scs]
   (each-side
    (fn [camunda target]
      (doseq [{:keys [process variables actions] :as s} scs]

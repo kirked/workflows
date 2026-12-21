@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.schema.value
   "Typed variable values (DESIGN 5.4). Registry of :type tags (see `types`):
-  :null :boolean :short :integer :long :double :string :date :bytes :file :json :xml :object.
-  Objects in application/x-java-serialized-object format are refused.
-  Generators need only malli; no test.check at load."
+   :null :boolean :short :integer :long :double :string :date :bytes :file :json :xml :object.
+   Objects in application/x-java-serialized-object format are refused.
+   Generators need only malli; no test.check at load."
   (:require [clojure.string :as str]
             [malli.core :as m]
             [malli.error :as me])
@@ -13,7 +21,8 @@
 
 (def java-serialized "application/x-java-serialized-object")
 
-(defn java-serialized-format? [fmt]
+(defn java-serialized-format?
+  [fmt]
   (boolean (and (string? fmt)
                 (str/starts-with? (str/lower-case (str/trim fmt)) java-serialized))))
 
@@ -83,7 +92,9 @@
 
 (def validator (m/validator Value))
 
-(defn valid? [v] (validator v))
+(defn valid?
+  [v]
+  (validator v))
 
 (defn explain
   "Humanized errors, or nil when valid."

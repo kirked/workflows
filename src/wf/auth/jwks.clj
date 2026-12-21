@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.auth.jwks
   "OIDC discovery and a cache of the provider's signing keys. Fetches go through wf.http.outbound:
-  a size cap, a deadline, no redirects, and the jwks_uri of a discovery document may not
-  downgrade https or, on another host than the issuer, resolve to a private address."
+   a size cap, a deadline, no redirects, and the jwks_uri of a discovery document may not
+   downgrade https or, on another host than the issuer, resolve to a private address."
   (:require [buddy.core.keys :as keys]
             [charred.api :as json]
             [clojure.string :as str]
@@ -12,8 +20,8 @@
 
 (defn source
   "Options: :issuer, :min-refresh and :max-age in seconds, :clock returning millis, :timeout-ms
-  and :max-bytes per fetch, :allow-private (hosts, IPs or CIDRs a jwks_uri on another host may
-  resolve to), :resolver (tests)."
+   and :max-bytes per fetch, :allow-private (hosts, IPs or CIDRs a jwks_uri on another host may
+   resolve to), :resolver (tests)."
   [{:keys [issuer min-refresh max-age clock timeout-ms max-bytes allow-private resolver]
     :or   {min-refresh 60 max-age 3600 clock #(System/currentTimeMillis)
            timeout-ms 5000 max-bytes 1048576}}]
@@ -27,7 +35,8 @@
    :lock          (ReentrantLock.)
    :state         (atom {:keys nil :fetched nil :tried nil})})
 
-(defn- get-json [{:keys [fetch-opts resolver]} url opts]
+(defn- get-json
+  [{:keys [fetch-opts resolver]} url opts]
   (let [{:keys [status body]} (outbound/request
                                (merge fetch-opts {:method :get :url url :resolver resolver
                                                   :headers {"Accept" "application/json"}}
@@ -36,7 +45,8 @@
       (throw (ex-info (str "Unexpected status " status " from the identity provider (redirects are not followed)")
                       {:status status})))
     (json/read-json body)))
-(defn- parse-key [{:strs [kid kty use alg] :as jwk}]
+(defn- parse-key
+  [{:strs [kid kty use alg] :as jwk}]
   (when (and (#{"RSA" "EC"} kty) (contains? #{nil "sig"} use))
     (try
       {:kid kid :kty kty :alg alg
@@ -57,14 +67,16 @@
       {}
       {:block-private? true :allow-private allow-private})))
 
-(defn- fetch [{:keys [issuer allow-private] :as src}]
+(defn- fetch
+  [{:keys [issuer allow-private] :as src}]
   (let [doc (get-json src (str (str/replace issuer #"/$" "") "/.well-known/openid-configuration") {})]
     (when-not (= issuer (get doc "issuer"))
       (throw (ex-info "Discovery document names another issuer" {:issuer (get doc "issuer")})))
     (let [uri (get doc "jwks_uri")]
       (vec (keep parse-key (get (get-json src uri (jwks-opts issuer uri allow-private)) "keys"))))))
 
-(defn- refresh! [{:keys [state clock min-refresh] :as src}]
+(defn- refresh!
+  [{:keys [state clock min-refresh] :as src}]
   (let [now (clock)
         {:keys [tried]} @state]
     (when (or (nil? tried) (>= (- now tried) min-refresh))
@@ -74,7 +86,8 @@
         (catch Exception e
           (mu/log ::jwks-fetch-failed :issuer (:issuer src) :exception e))))))
 
-(defn- pick [ks kid]
+(defn- pick
+  [ks kid]
   (if kid
     (first (filter #(= kid (:kid %)) ks))
     (when (= 1 (count ks)) (first ks))))

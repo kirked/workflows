@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.definitions
   "/process-definition (Camunda 7.24). Differences: no start form (404), no scheduled suspension
-  (400), no start instructions on start (400), a single engine without tenants."
+   (400), no start instructions on start (400), a single engine without tenants."
   (:require [wf.authz.context :as authz]
             [wf.http.download :as download]
             [wf.http.dto :as dto]
@@ -15,7 +23,8 @@
 (def ^:private sorts
   #{"category" "key" "id" "name" "version" "deploymentId" "deployTime" "versionTag" "tenantId"})
 
-(defn- no-key [key tenant]
+(defn- no-key
+  [key tenant]
   (dto/fail 404 "RestException"
             (str "No matching process definition with key: " key
                  (if tenant (str " and tenant-id: " tenant) " and no tenant-id"))))
@@ -26,11 +35,13 @@
   (let [text (dto/path req :id)]
     (or (definition/get-definition definitions text) (missing text))))
 
-(defn- by-key [{:keys [definitions]} req]
+(defn- by-key
+  [{:keys [definitions]} req]
   (let [key (dto/path req :key)]
     (or (definition/latest definitions key) (no-key key nil))))
 
-(defn- no-definition [text]
+(defn- no-definition
+  [text]
   (dto/fail 404 "InvalidRequestException" (str "No matching definition with id " text) 0))
 
 (defn- resolver
@@ -42,15 +53,18 @@
 
 ;;; Reads
 
-(defn- definition-dto [svc d]
+(defn- definition-dto
+  [svc d]
   (first (dto/definitions svc (dto/fetch svc {:entity :process-definition
                                               :filter {"processDefinitionId" (:definition-id d)}}))))
 
-(defn- xml [{:keys [definitions]} d]
+(defn- xml
+  [{:keys [definitions]} d]
   {:id (:text d)
    :bpmn20Xml (String. ^bytes (definition/xml definitions d) StandardCharsets/UTF_8)})
 
-(defn- diagram [{:keys [definitions] :as svc} req]
+(defn- diagram
+  [{:keys [definitions] :as svc} req]
   (let [d (by-id svc req (fn [text]
                            (dto/fail 400 "NotFoundException"
                                      (str "no deployed process definition found with id '" text
@@ -60,7 +74,8 @@
       (download/response {:mime media-type :filename name} content)
       dto/no-content)))
 
-(defn- statistics [{:keys [definitions]} d]
+(defn- statistics
+  [{:keys [definitions]} d]
   (mapv (fn [s] {(keyword "@class") "org.camunda.bpm.engine.rest.dto.repository.ActivityStatisticsResultDto"
                  :id (:id s) :instances (:instances s) :failedJobs 0 :incidents []})
         (if (authz/permitted? :run/read {:run-id "*" :definition-key (:model-key d)})
@@ -109,7 +124,8 @@
                    (when target [target step]))))
          (group-by (comp :definition-id first)))))
 
-(defn- static-called [{:keys [definitions] :as svc}]
+(defn- static-called
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [d (by-id svc req (fn [text]
                              (dto/fail 404 "InvalidRequestException"
@@ -128,13 +144,15 @@
                             :calledFromActivityIds (vec (sort (map second pairs)))
                             :callingProcessDefinitionId (:id (definition-dto svc d)))))))))
 
-(defn- read-handler [svc kind f]
+(defn- read-handler
+  [svc kind f]
   (let [resolve-row (resolver kind)]
     (fn [req] (dto/ok (f svc (resolve-row svc req))))))
 
 ;;; Delete
 
-(defn- delete! [{:keys [definitions]} req rows]
+(defn- delete!
+  [{:keys [definitions]} req rows]
   (try
     (definition/delete! definitions rows {:cascade? (dto/flag req "cascade") :actor (dto/actor req)})
     (catch clojure.lang.ExceptionInfo e
@@ -149,7 +167,8 @@
   ;; 200 with no body, as Camunda
   {:status 200})
 
-(defn- delete-by-id [svc]
+(defn- delete-by-id
+  [svc]
   (fn [req]
     (delete! svc req [(by-id svc req (fn [text]
                                        (dto/fail 404 "InvalidRequestException"
@@ -157,14 +176,16 @@
                                                       "': processDefinition is null")
                                                  0)))])))
 
-(defn- delete-by-key [{:keys [definitions] :as svc}]
+(defn- delete-by-key
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [key (dto/path req :key)]
       (delete! svc req (or (seq (definition/versions definitions key)) (no-key key nil))))))
 
 ;;; Suspension
 
-(defn- suspend! [{:keys [definitions]} req rows]
+(defn- suspend!
+  [{:keys [definitions]} req rows]
   (let [{:keys [suspended includeProcessInstances executionDate]} (dto/body req)]
     (when executionDate
       (dto/bad-request "Scheduled suspension is not supported: executionDate"))
@@ -173,17 +194,20 @@
                                 :actor (dto/actor req)})
     dto/no-content))
 
-(defn- suspend-by-id [{:keys [definitions] :as svc}]
+(defn- suspend-by-id
+  [{:keys [definitions] :as svc}]
   (fn [req]
     ;; an unknown id is 204, as Camunda
     (suspend! svc req (keep #(definition/get-definition definitions %) [(dto/path req :id)]))))
 
-(defn- suspend-by-key [{:keys [definitions] :as svc}]
+(defn- suspend-by-key
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [key (dto/path req :key)]
       (suspend! svc req (or (seq (definition/versions definitions key)) (no-key key nil))))))
 
-(defn- suspend-many [{:keys [definitions] :as svc}]
+(defn- suspend-many
+  [{:keys [definitions] :as svc}]
   (fn [req]
     (let [{:keys [processDefinitionId processDefinitionKey]} (dto/body req)]
       (cond
@@ -196,16 +220,19 @@
 
 ;;; Time to live
 
-(defn- set-time-to-live! [{:keys [definitions]} req d]
+(defn- set-time-to-live!
+  [{:keys [definitions]} req d]
   (definition/set-process-time-to-live! definitions d (dto/ttl-request-days req) {:actor (dto/actor req)})
   dto/no-content)
 
 ;;; Start
 
-(defn- cannot-instantiate [status type text message code]
+(defn- cannot-instantiate
+  [status type text message code]
   (dto/fail status type (str "Cannot instantiate process definition " text ": " message) code))
 
-(defn- start! [{:keys [instances] :as svc} req prefix d]
+(defn- start!
+  [{:keys [instances] :as svc} req prefix d]
   (let [{:keys [variables businessKey withVariablesInReturn startInstructions]} (dto/body req)
         text (:text d)]
     (when (seq startInstructions)
@@ -235,7 +262,8 @@
             (cannot-instantiate 500 "RestException" text (ex-message e) 0)
             :else (throw e)))))))
 
-(defn- start-by-id [svc prefix]
+(defn- start-by-id
+  [svc prefix]
   (fn [req]
     (start! svc req prefix
             (by-id svc req (fn [text]
@@ -245,15 +273,18 @@
                                    "': processDefinition is null")
                               0))))))
 
-(defn- start-by-key [svc prefix]
+(defn- start-by-key
+  [svc prefix]
   (fn [req] (start! svc req prefix (by-key svc req))))
 
-(defn- start-form [_svc _d]
+(defn- start-form
+  [_svc _d]
   (dto/fail 404 "RestException" "Forms are not supported" 0))
 
 ;;; Routes
 
-(defn- tenant-routes [svc]
+(defn- tenant-routes
+  [svc]
   (let [missing (fn [req] (no-key (dto/path req :key) (dto/path req :tenant)))
         refused {:handler dto/refuse-tenant}]
     ["/key/{key}/tenant-id/{tenant}"

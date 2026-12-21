@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bpmn.validate
   "Semantic checks on parsed BPMN models (DESIGN 2.5, 4.2, 4.4). Never throws:
-  every finding is data {:severity :code :id :loc :message ...}. Errors block
-  deployment; warnings do not. Unknown bean methods are not checked here (the
-  handler registry is)."
+   every finding is data {:severity :code :id :loc :message ...}. Errors block
+   deployment; warnings do not. Unknown bean methods are not checked here (the
+   handler registry is)."
   (:require [clojure.string :as str]
             [wf.bpmn.parse :as parse]
             [wf.dmn.eval :as dmn-eval]
@@ -11,13 +19,20 @@
 
 ;;; findings
 
-(defn- finding [severity code owner msg & {:as extra}]
+(defn- finding
+  [severity code owner msg & {:as extra}]
   (merge {:severity severity :code code :id (:id owner) :loc (:loc owner) :message msg} extra))
 
-(defn- err [code owner msg & kvs] (apply finding :error code owner msg kvs))
-(defn- warn [code owner msg & kvs] (apply finding :warning code owner msg kvs))
+(defn- err
+  [code owner msg & kvs]
+  (apply finding :error code owner msg kvs))
+(defn- warn
+  [code owner msg & kvs]
+  (apply finding :warning code owner msg kvs))
 
-(defn- at [owner] (str (:id owner) (when-let [[l c] (:loc owner)] (str " (line " l ", column " c ")"))))
+(defn- at
+  [owner]
+  (str (:id owner) (when-let [[l c] (:loc owner)] (str " (line " l ", column " c ")"))))
 
 ;;; unsupported constructs recorded by the parser
 
@@ -32,14 +47,16 @@
    :unknown-element "unsupported BPMN element"
    :unsupported-listener-script "listener scripts in languages other than FEEL are not supported"})
 
-(defn- unsupported-findings [model]
+(defn- unsupported-findings
+  [model]
   (for [u (:unsupported model)]
     (err (keyword "unsupported" (name (:kind u))) u
          (str (unsupported-text (:kind u) "unsupported construct")
               (when-let [d (:detail u)] (str ": " d))
               " at " (at u)))))
 
-(defn- connector-findings [model]
+(defn- connector-findings
+  [model]
   (for [e (vals (:elements model))
         :let [{:keys [kind connector-id]} (:impl e)]
         :when (and (= :connector kind) (not= "http-connector" connector-id))]
@@ -55,7 +72,8 @@
 
 (def ^:private external-java-call lang/external-java-call)
 
-(defn- check-feel [owner text]
+(defn- check-feel
+  [owner text]
   (cond
     (str/blank? text) [(err :expr/empty owner (str "empty FEEL expression in " (at owner)))]
     :else
@@ -70,7 +88,8 @@
                 (str "calls to external Java functions are not allowed: " call " in " (at owner))
                 :text text))))))
 
-(defn- check-juel [owner text]
+(defn- check-juel
+  [owner text]
   (let [juel (lang/lookup nil :juel)
         {:keys [ok error]} (lang/parse juel text)]
     (if error
@@ -91,7 +110,8 @@
     (map? x) (mapcat exprs (vals x))
     (coll? x) (mapcat exprs x)))
 
-(defn- check-script [owner s]
+(defn- check-script
+  [owner s]
   (cond
     (:noop? s)
     [(warn :script/noop owner (str "script has no format and no code (no-op) in " (at owner)))]
@@ -103,7 +123,8 @@
       (= :script-task (:type owner))
       [(err :script/empty owner (str "script task without script in " (at owner)))])))
 
-(defn- expr-findings [owner]
+(defn- expr-findings
+  [owner]
   (mapcat (fn [x]
             (if (map? x)
               (check-script owner x)
@@ -135,12 +156,14 @@
                      x)
     (coll? x) (mapcat #(uses % context) x)))
 
-(defn- user-uses [owner]
+(defn- user-uses
+  [owner]
   (for [v (vals (:user owner))
         :when (and (string? v) (el/expression? v))]
     [:juel :mapping]))
 
-(defn- language-findings [model settings]
+(defn- language-findings
+  [model settings]
   (for [owner (concat (vals (:elements model))
                       (vals (:flows model))
                       [{:id (:model/key model) :execution-listeners (:execution-listeners model)}])
@@ -164,10 +187,12 @@
                           :event-based-gateway :complex-gateway})
 (def ^:private container? #{:sub-process :transaction :event-sub-process})
 
-(defn- scope-elements [model scope]
+(defn- scope-elements
+  [model scope]
   (filter #(= scope (:scope %)) (vals (:elements model))))
 
-(defn- flow-findings [model]
+(defn- flow-findings
+  [model]
   (let [els (:elements model)]
     (concat
      (for [e (vals els) :when (str/starts-with? (:id e) "_anon_")]
@@ -197,7 +222,8 @@
        (err :flow/invalid-default e
             (str (at e) " has default flow " (:default e) " that is not one of its outgoing flows"))))))
 
-(defn- scope-findings [model]
+(defn- scope-findings
+  [model]
   (let [scopes (cons {:id (:model/key model) :type :process}
                      (filter #(container? (:type %)) (vals (:elements model))))]
     (mapcat
@@ -223,7 +249,8 @@
             [(warn :scope/no-end-event s (str label " has no end event (it ends implicitly)"))]))))
      scopes)))
 
-(defn- node-findings [model]
+(defn- node-findings
+  [model]
   (let [flows (vals (:flows model))
         ins (group-by :to flows)
         outs (group-by :from flows)]
@@ -242,7 +269,8 @@
 
 ;;; gateways
 
-(defn- gateway-findings [model]
+(defn- gateway-findings
+  [model]
   (let [els (:elements model)
         flow (:flows model)]
     (for [g (vals els)
@@ -297,7 +325,8 @@
 
 (def ^:private subprocess-start-kinds #{:error :escalation :compensation})
 
-(defn- definitions [e]
+(defn- definitions
+  [e]
   (let [ev (:event e)]
     (if (= :multiple (:kind ev)) (:defs ev) (when ev [ev]))))
 
@@ -307,7 +336,8 @@
   (let [e (get-in model [:elements scope])]
     (when (= :event-sub-process (:type e)) (:scope e))))
 
-(defn- def-findings [model e d]
+(defn- def-findings
+  [model e d]
   (let [t (:type e)
         k (:kind d)
         throwing? (or (= :end-event t) (= :intermediate-throw-event t))
@@ -366,7 +396,8 @@
          nil)
        nil))))
 
-(defn- link-findings [model]
+(defn- link-findings
+  [model]
   (let [links (for [e (vals (:elements model))
                     d (definitions e)
                     :when (and (= :link (:kind d)) (:name d))]
@@ -382,7 +413,8 @@
            :when (and (= :intermediate-catch-event (:type e)) (not (throws [s n])))]
        (warn :event/link-unmatched e (str "link catch " (at e) " has no matching throw named " n))))))
 
-(defn- event-findings [model]
+(defn- event-findings
+  [model]
   (concat
    (for [e (vals (:elements model))
          :when (allowed-kinds (:type e))
@@ -392,7 +424,8 @@
      finding)
    (link-findings model)))
 
-(defn- boundary-findings [model]
+(defn- boundary-findings
+  [model]
   (for [e (vals (:elements model))
         :when (= :boundary-event (:type e))
         :let [id (:attached-to e)
@@ -419,7 +452,8 @@
 
 ;;; compensation and catch-all clashes
 
-(defn- compensation-boundary? [e]
+(defn- compensation-boundary?
+  [e]
   (and (= :boundary-event (:type e)) (= :compensation (:kind (:event e)))))
 
 (defn- escalation-clashes
@@ -433,7 +467,8 @@
       (and (< 1 (count codes)) (some str/blank? codes)) (bad "escalation catch-all beside a coded catcher")
       (not= (count codes) (count (distinct codes))) (bad "more than one catcher of one escalation code"))))
 
-(defn- compensation-findings [model]
+(defn- compensation-findings
+  [model]
   (let [els (:elements model)
         es (vals els)
         of-kind (fn [k] #(= k (:kind (:event %))))
@@ -479,7 +514,8 @@
 
 ;;; activities
 
-(defn- loop-findings [e]
+(defn- loop-findings
+  [e]
   (when-let [mi (:multi-instance e)]
     (concat
      (when-not (or (:cardinality mi) (:collection mi))
@@ -489,7 +525,8 @@
        [(err :activity/loop-output e
              (str "camunda:outputParameter is not allowed on multi-instance " (at e)))]))))
 
-(defn- call-findings [e]
+(defn- call-findings
+  [e]
   (let [{:keys [called-element binding version version-tag case-ref
                 variable-mapping-class variable-mapping-delegate]} (:call e)
         bad (fn [code what] (err code e (str "call activity " (at e) " " what)))]
@@ -502,7 +539,8 @@
       (and (= "version" binding) (not version)) (conj (bad :call/binding "has no calledElementVersion"))
       (and (= "versionTag" binding) (not version-tag)) (conj (bad :call/binding "has no calledElementVersionTag")))))
 
-(defn- decision-findings [e]
+(defn- decision-findings
+  [e]
   (let [{:keys [kind binding version version-tag map-decision-result]} (:impl e)
         bad (fn [code what] (err code e (str (name (:type e)) " " (at e) " " what)))]
     (when (= :dmn kind)
@@ -516,7 +554,8 @@
         (and map-decision-result (not (dmn-eval/mappers map-decision-result)))
         (conj (bad :decision/mapper (str "has unknown mapDecisionResult " map-decision-result)))))))
 
-(defn- activity-findings [model]
+(defn- activity-findings
+  [model]
   (for [e (vals (:elements model))
         finding
         (concat
@@ -534,7 +573,8 @@
           nil))]
     finding))
 
-(defn- tag [model fs]
+(defn- tag
+  [model fs]
   (map #(assoc % :process (:model/key model)) fs))
 
 ;;; handler registry
@@ -549,7 +589,7 @@
 
 (defn handler-findings
   "Errors against a handler registry (wf.handlers): unknown bean methods, and detached handlers
-  anywhere but on an asyncBefore activity."
+   anywhere but on an asyncBefore activity."
   [model {:keys [beans delegates]}]
   (let [detached? #(= :detached (get-in delegates [(delegate-ref %) :mode]))
         process {:id (:model/key model) :execution-listeners (:execution-listeners model)}
@@ -577,7 +617,8 @@
 
 ;;; entry points
 
-(defn- model-findings [model settings]
+(defn- model-findings
+  [model settings]
   (if-not (:model/executable? model)
     [(warn :model/not-executable {:id (:model/key model)}
            (str "process " (:model/key model) " is not executable and is ignored"))]
@@ -598,7 +639,7 @@
 
 (defn findings
   "All findings for one model as a vector, sorted by line. Never throws.
-  settings: the :languages config."
+   settings: the :languages config."
   ([model] (findings model nil))
   ([model settings]
    (try
@@ -607,7 +648,8 @@
        [(assoc (err :validate/internal {:id (:model/key model)} (str "validator failed: " (ex-message t)))
                :process (:model/key model))]))))
 
-(defn- split [fs]
+(defn- split
+  [fs]
   {:errors (filterv #(= :error (:severity %)) fs)
    :warnings (filterv #(= :warning (:severity %)) fs)})
 
@@ -621,7 +663,7 @@
 
 (defn validate-source
   "Parse BPMN bytes or a stream and validate every process, without throwing.
-  Rejected or non-BPMN input becomes an :xml/rejected error. Adds :models."
+   Rejected or non-BPMN input becomes an :xml/rejected error. Adds :models."
   ([src] (validate-source src nil))
   ([src settings]
    (try

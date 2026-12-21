@@ -1,17 +1,27 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.external-test
   (:require [clojure.test :refer [deftest is testing]]
             [unit.wf.engine.support :refer [check! start-model]]
             [wf.bpmn.parse :as p]
             [wf.engine.driver :as d]))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))))
 
 (def ^:private flow-ids (atom 0))
 
-(defn- flow [from to]
+(defn- flow
+  [from to]
   (str "<sequenceFlow id=\"f" (swap! flow-ids inc) "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
 
 (deftest manual-and-undefined-tasks-pass-straight-through

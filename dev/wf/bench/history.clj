@@ -1,16 +1,24 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.history
   "Command latency while background history is imported (IMPL section 6, DESIGN 11.5).
-  Not part of any test run. Needs Docker: Camunda 7.24 on PostgreSQL as the source, PostgreSQL 16
-  as the target.
+   Not part of any test run. Needs Docker: Camunda 7.24 on PostgreSQL as the source, PostgreSQL 16
+   as the target.
 
-    clojure -M:dev:local:test -m wf.bench.history [runs=6000] [rate=2000] [p99=25] [commands=300]
+     clojure -M:dev:local:test -m wf.bench.history [runs=6000] [rate=2000] [p99=25] [commands=300]
 
-  Multiplies one finished process instance in the source into `runs`, then times :run/start and
-  :task/complete commands on the target in four rounds: nothing else running, history imported
-  at full speed, with a rate cap of `rate` rows per second, and with the cap and a pause while
-  the commands' p99 probe is above `p99` ms. Prints p50, p99 and max in milliseconds, and the
-  rows per second the import achieved. The numbers depend on the machine; they are for comparing
-  the rounds, not for the targets of section 6, which are for a sized cluster."
+   Multiplies one finished process instance in the source into `runs`, then times :run/start and
+   :task/complete commands on the target in four rounds: nothing else running, history imported
+   at full speed, with a rate cap of `rate` rows per second, and with the cap and a pause while
+   the commands' p99 probe is above `p99` ms. Prints p50, p99 and max in milliseconds, and the
+   rows per second the import achieved. The numbers depend on the machine; they are for comparing
+   the rounds, not for the targets of section 6, which are for a sized cluster."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
@@ -27,7 +35,9 @@
             [wf.store.test-db :as test-db])
   (:import (com.zaxxer.hikari HikariConfig HikariDataSource)))
 
-(defn- exec! [conn & sqls] (doseq [s sqls] (jdbc/execute! conn [s])))
+(defn- exec!
+  [conn & sqls]
+  (doseq [s sqls] (jdbc/execute! conn [s])))
 
 (defn- multiply!
   "Turns the finished run with business key 'tpl' into n of them, one second apart."
@@ -62,7 +72,8 @@
                "act_inst_id_ = md5(act_inst_id_ || i), removal_time_ = NULL, "
                "create_time_ = create_time_ - i * interval '1 second'"))))
 
-(defn- service-ds ^HikariDataSource [cfg size]
+(defn- service-ds
+  ^HikariDataSource [cfg size]
   (let [c (HikariConfig.)]
     (.setJdbcUrl c (:db/url cfg))
     (.setUsername c (:db/user cfg))
@@ -71,15 +82,18 @@
     (.setConnectionInitSql c "SET ROLE wf_service")
     (HikariDataSource. c)))
 
-(defn- pct [xs p]
+(defn- pct
+  [xs p]
   (let [v (vec (sort xs))]
     (when (seq v) (nth v (min (dec (count v)) (long (Math/ceil (* p (count v)))))))))
 
-(defn- millis [t0] (/ (- (System/nanoTime) t0) 1e6))
+(defn- millis
+  [t0]
+  (/ (- (System/nanoTime) t0) 1e6))
 
 (defn- commands!
   "Starts and completes runs of the imported impUser until `stop?`, at least n times. Returns the
-  latencies of the two commands."
+   latencies of the two commands."
   [command ds def-id n stop?]
   (loop [i 0, starts [], completes []]
     (if (and (>= i n) (stop?))
@@ -123,7 +137,8 @@
                                ""))))))
       (finally (stop)))))
 
-(defn -main [& args]
+(defn -main
+  [& args]
   (let [opts (into {} (map #(str/split % #"=" 2)) args)
         n (parse-long (get opts "runs" "6000"))
         rate (parse-long (get opts "rate" "2000"))

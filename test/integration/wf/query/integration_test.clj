@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.integration-test
   "The query builder against migrated tables on H2 and PostgreSQL: rows are
-  inserted by hand, and both databases must give the same answers."
+   inserted by hand, and both databases must give the same answers."
   (:require [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [wf.query :as q]
@@ -13,11 +21,16 @@
            (java.time ZoneOffset)
            (java.util UUID)))
 
-(defn- u [n] (UUID. 0 n))
-(defn- ts [s] (.atOffset (Instant/parse (str s "T00:00:00Z")) ZoneOffset/UTC))
+(defn- u
+  [n]
+  (UUID. 0 n))
+(defn- ts
+  [s]
+  (.atOffset (Instant/parse (str s "T00:00:00Z")) ZoneOffset/UTC))
 (def ^:private period (Date/valueOf (LocalDate/now)))
 
-(defn- ins! [ds table row]
+(defn- ins!
+  [ds table row]
   (let [cols (keys row)]
     (jdbc/execute-one!
      ds (into [(str "INSERT INTO wf." table " (" (clojure.string/join ", " (map #(clojure.string/replace (name %) "-" "_") cols))
@@ -26,7 +39,8 @@
 
 (def ^:private long-text (apply str (repeat 150 "x")))
 
-(defn- load-data! [ds kind]
+(defn- load-data!
+  [ds kind]
   (when (= :postgres kind) (jdbc/execute! ds ["SELECT wf.create_partitions()"]))
   (let [file (u 999)]
     (doseq [[n nm src at] [[1 "Invoice" "api" "2026-01-01"] [2 "Orders" nil "2026-02-01"]
@@ -88,7 +102,9 @@
   "Mapped items of a spec."
   [ds eng spec] (:items (q/fetch! ds eng spec)))
 
-(defn- vals-of [ds eng spec k] (mapv k (run-q ds eng (assoc spec :style :native))))
+(defn- vals-of
+  [ds eng spec k]
+  (mapv k (run-q ds eng (assoc spec :style :native))))
 
 (defn- page-through
   "Native pages of `limit` rows, as vectors of k values."
@@ -282,7 +298,8 @@
       []]
      ["tables intact" (q/count! ds eng {:entity :process-instance :open :any}) 6]]))
 
-(defn- run-checks! [kind]
+(defn- run-checks!
+  [kind]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open cfg)]

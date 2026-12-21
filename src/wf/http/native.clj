@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.native
   "The native API (DESIGN 8.4): commands, lists and reads from the wf.query registry, deployments,
-  files, a run's events, the schema document and claiming external tasks."
+   files, a run's events, the schema document and claiming external tasks."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
@@ -102,7 +110,8 @@
    :identity/not-found [404 :identity/not-found]
    :identity/exists [409 :identity/exists]})
 
-(defn- error-of [^clojure.lang.ExceptionInfo e]
+(defn- error-of
+  [^clojure.lang.ExceptionInfo e]
   (let [{t :type :as d} (ex-data e)]
     (cond
       (= :external/refused t) [(:status d) :external-task/refused nil]
@@ -115,7 +124,8 @@
                                          (if (= :engine/suspended t) :run/suspended t)
                                          nil])))
 
-(defn- wrap-errors [handler]
+(defn- wrap-errors
+  [handler]
   (fn [req]
     (try
       (when-not (fmt/response-format req)
@@ -130,7 +140,8 @@
 
 ;;; Rows
 
-(defn- variable [{:keys [type] :as r}]
+(defn- variable
+  [{:keys [type] :as r}]
   (let [t (instance/row->value r)]
     (-> (dissoc r :text-value :num-value :meta)
         (merge (dissoc t :type :raw :ref))
@@ -139,22 +150,28 @@
          (= :json (:type t)) (assoc :value (json/read-json (:raw t)))
          (= :object (:type t)) (assoc :value (:raw t))))))
 
-(defn- present [entity rows]
+(defn- present
+  [entity rows]
   (if (= :variable-instance entity) (mapv variable rows) (vec rows)))
 
-(defn- param [req k] (get (:query-params req) k))
+(defn- param
+  [req k]
+  (get (:query-params req) k))
 
-(defn- resource! [req]
+(defn- resource!
+  [req]
   (let [n (get-in req [:path-params :resource])]
     (or (resources n)
         (fmt/fail 404 :resource/not-found (str "No such resource: " n)))))
 
-(defn- rule-permissions [{:keys [identity]} entity rows]
+(defn- rule-permissions
+  [{:keys [identity]} entity rows]
   (if (= :access-rule entity)
     (mapv #(assoc % :permissions (:permissions (identity/get-rule identity (:access-rule-id %)))) rows)
     rows))
 
-(defn- list-rows [{:keys [ds engine] :as svc} {:keys [entity]} req]
+(defn- list-rows
+  [{:keys [ds engine] :as svc} {:keys [entity]} req]
   (let [qp (:query-params req)
         open (case (get qp "open")
                nil :any
@@ -167,19 +184,23 @@
     (cond-> {:items (rule-permissions svc entity (present entity (:items r)))}
       (:next r) (assoc :next (:next r)))))
 
-(defn- uuid! [req what]
+(defn- uuid!
+  [req what]
   (let [s (get-in req [:path-params :id])]
     (or (parse-uuid s) (fmt/fail 404 what (str "No such id: " s)))))
 
-(defn- row [{:keys [ds engine]} {:keys [entity] k :id} u]
+(defn- row
+  [{:keys [ds engine]} {:keys [entity] k :id} u]
   (first (present entity (:items (q/fetch! ds engine (authz/scoped {:entity entity :style :native :open :any
                                                                     :filter {k u} :limit 1}))))))
 
-(defn- all-open [{:keys [ds engine]} entity run-id]
+(defn- all-open
+  [{:keys [ds engine]} entity run-id]
   (:items (q/fetch! ds engine (authz/scoped {:entity entity :style :native :open true
                                              :filter {"run-id" run-id} :limit build/max-limit}))))
 
-(defn- scopes [{:keys [ds]} run-id]
+(defn- scopes
+  [{:keys [ds]} run-id]
   (let [r (jdbc/execute-one! ds ["SELECT CAST(state AS VARCHAR) AS state FROM wf.runs WHERE run_id = ? AND open"
                                  run-id]
                              {:builder-fn rs/as-unqualified-lower-maps})
@@ -187,7 +208,8 @@
     (vec (for [[sid s] (sort-by (comp str key) (:scopes state))]
            {:scope-id sid :parent-id (:parent s) :process-step-id (:process-step s)}))))
 
-(defn- run-detail [svc run]
+(defn- run-detail
+  [svc run]
   (let [u (:run-id run)
         jobs (q/fetch! (:ds svc) (:engine svc)
                        (authz/scoped {:entity :job :style :native :filter {"run-id" u}
@@ -211,7 +233,8 @@
     (merge decision (select-keys (:data e) [:decision-key :decision-name :hit-policy :aggregation
                                             :collect-result :inputs :outputs]))))
 
-(defn- read-one [svc resource req]
+(defn- read-one
+  [svc resource req]
   (let [u (if (:text? resource)
             (get-in req [:path-params :id])
             (uuid! req :resource/not-found))
@@ -230,7 +253,8 @@
 
 ;; ?stream=history gives the imported history of a run (D11.5): its own sequence numbers and hash
 ;; chain, `at` the original time and `recorded-at` that of the import
-(defn- run-events [{:keys [ds command]} req]
+(defn- run-events
+  [{:keys [ds command]} req]
   (let [u (uuid! req :run/not-found)
         st (:store command)
         {:keys [period]} (or (events/find-run st ds u)
@@ -264,7 +288,8 @@
 
 ;;; Deployments and files
 
-(defn- deploy! [svc req]
+(defn- deploy!
+  [svc req]
   (let [p (:multipart-params req)
         field (fn [k] (let [v (get p k)] (when (and (string? v) (not (str/blank? v))) v)))
         flag #(= "true" (some-> (field %) str/lower-case))
@@ -279,7 +304,8 @@
     (cond-> {:deployment (:deployment r) :definitions (:definitions r) :duplicate? (:duplicate? r)}
       (:op-id r) (assoc :op-id (:op-id r)))))
 
-(defn- file [svc req]
+(defn- file
+  [svc req]
   (let [u (uuid! req :file/not-found)
         f (or (instance/file (:instances svc) u)
               (fmt/fail 404 :file/not-found (str "No such file: " u)))]
@@ -310,7 +336,9 @@
               [:version-tag {:optional true} :string]
               [:process-variables {:optional true} [:map-of :string :any]]]]]])
 
-(defn- keywords [m] (if (map? m) (update-keys m keyword) m))
+(defn- keywords
+  [m]
+  (if (map? m) (update-keys m keyword) m))
 
 (defn- claim-request
   "Field names become keywords; the names in :process-variables stay strings."
@@ -321,7 +349,8 @@
       (fmt/fail 400 :request/invalid "Invalid claim request" (me/humanize e)))
     r))
 
-(defn- claimed-task [t]
+(defn- claimed-task
+  [t]
   (assoc t :variables
          (into {}
                (map (fn [[n {:keys [type raw value] :as t}]]
@@ -334,7 +363,8 @@
                                      value)})]))
                (:variables t))))
 
-(defn- claim [svc req]
+(defn- claim
+  [svc req]
   (let [tasks (external/fetch-and-lock (:external svc) (claim-request (fmt/read-body req))
                                        {:client-gone? (:wf.http/client-gone? req)})]
     {:tasks (mapv claimed-task tasks)}))

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.events
   "Event log access for the command service: transaction id, root lock, stream load and insert.
-  Stored events are plain maps with the header keys wf.audit.chain hashes, plus :data (decoded),
-  :data-json, :data-salt, :data-hash, :prev-hash, :hash, :event-id and :period."
+   Stored events are plain maps with the header keys wf.audit.chain hashes, plus :data (decoded),
+   :data-json, :data-salt, :data-hash, :prev-hash, :hash, :event-id and :period."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [wf.archive.csv :as csv]
@@ -36,19 +44,25 @@
       (try (f) (finally (.unlock l))))
     (f)))
 
-(defn- ->instant ^Instant [t]
+(defn- ->instant
+  ^Instant [t]
   (cond (nil? t) nil
         (instance? Instant t) t
         (instance? Timestamp t) (.toInstant ^Timestamp t)
         (instance? OffsetDateTime t) (.toInstant ^OffsetDateTime t)
         :else (throw (ex-info "unexpected timestamp class" {:class (class t)}))))
 
-(defn ->date ^LocalDate [d]
+(defn ->date
+  ^LocalDate [d]
   (if (instance? Date d) (.toLocalDate ^Date d) d))
 
-(defn- ->odt [^Instant t] (some-> t (.atOffset ZoneOffset/UTC)))
+(defn- ->odt
+  [^Instant t]
+  (some-> t (.atOffset ZoneOffset/UTC)))
 
-(defn- kw->text ^String [k] (subs (str k) 1))
+(defn- kw->text
+  ^String [k]
+  (subs (str k) 1))
 
 (defn txid!
   "Transaction id (nil on H2). Call before drawing any event id."
@@ -80,7 +94,8 @@
    :data-json (:data r) :data-salt (:data_salt r) :data-hash (:data_hash r)
    :prev-hash (:prev_hash r) :hash (:hash r)})
 
-(defn- row->event [r]
+(defn- row->event
+  [r]
   (let [e (row->chain-event r)
         text (:data-json e)]
     (cond-> e
@@ -103,12 +118,14 @@
                      :data-hash (:data-hash e) :prev-hash (:prev-hash e) :hash (:hash e)})]
     (assoc e :event-id (:event_id r) :period period)))
 
-(defn- hex [^bytes b] (when b (str "\\x" (.formatHex (java.util.HexFormat/of) b))))
+(defn- hex
+  [^bytes b]
+  (when b (str "\\x" (.formatHex (java.util.HexFormat/of) b))))
 
 (def ^:private copy-sql
   "COPY wf.events (period, event_id, stream_kind, stream_id, seq, root_id, subject_id, tenant_id,
-  type, version, at, recorded_at, actor, op_id, data, data_salt, data_hash, prev_hash, hash)
-  FROM STDIN WITH (FORMAT csv)")
+   type, version, at, recorded_at, actor, op_id, data, data_salt, data_hash, prev_hash, hash)
+   FROM STDIN WITH (FORMAT csv)")
 
 (defn- copy-events!
   [tx period evs]
@@ -129,7 +146,7 @@
 
 (defn insert-events!
   "Inserts chained events of one period, as many as given: with COPY on PostgreSQL, one by one on
-  H2. Returns them with :event-id and :period. Call txid! first, as for insert-event!."
+   H2. Returns them with :event-id and :period. Call txid! first, as for insert-event!."
   [store tx period evs]
   (if (and (seq evs) (= :postgres (:kind store)))
     (copy-events! tx period evs)

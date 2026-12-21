@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.identity-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -24,40 +32,47 @@
          ~@body)
        (finally (stop#)))))
 
-(defn- norm [x]
+(defn- norm
+  [x]
   (cond (instance? java.sql.Array x) (vec (.getArray ^java.sql.Array x))
         (instance? java.sql.Timestamp x) (.toInstant ^java.sql.Timestamp x)
         (instance? java.time.OffsetDateTime x) (.toInstant ^java.time.OffsetDateTime x)
         :else x))
 
-(defn- dump [ds]
+(defn- dump
+  [ds]
   (into {}
         (for [t ["identities" "memberships" "access_rules"]]
           [t (set (for [r (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
                                          {:builder-fn rs/as-unqualified-lower-maps})]
                     (update-vals r norm)))])))
 
-(defn- event-rows [ds]
+(defn- event-rows
+  [ds]
   (jdbc/execute! ds ["SELECT stream_id, CAST(data AS varchar) AS data, actor FROM wf.events
                       ORDER BY event_id"]
                  {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- failure-type [f]
+(defn- failure-type
+  [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
 
-(defn- camunda-hash [pw salt]
+(defn- camunda-hash
+  [pw salt]
   (password/camunda-hash
    (str "{SHA-512}" (.encodeToString (Base64/getEncoder)
                                      (.digest (MessageDigest/getInstance "SHA-512")
                                               (.getBytes (str pw salt) "UTF-8"))))
    salt))
 
-(defn- hash-of [ds id]
+(defn- hash-of
+  [ds id]
   (:password_hash (jdbc/execute-one! ds ["SELECT password_hash FROM wf.identities
                                           WHERE kind = 'user' AND identity_id = ?" id]
                                      {:builder-fn rs/as-unqualified-lower-maps})))
 
-(defn- suite [kind]
+(defn- suite
+  [kind]
   (with-db [ds kind]
     (let [now (atom (Instant/parse "2026-05-01T10:00:00Z"))
           later! (fn [s] (swap! now #(.plusSeconds ^Instant % s)))

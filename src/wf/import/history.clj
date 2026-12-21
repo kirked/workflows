@@ -1,17 +1,25 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.history
   "Background import of finished history from Camunda 7 (DESIGN 11.5).
 
-  Every process instance of a finished root tree gets a stream of its own, kind :run-history, with
-  a derived id (wf.id/history-stream-id). It opens with :history/imported, which gives the
-  projection its context, then holds the run's events at their original times and actors, with
-  :recorded-at the time of the import. Live streams and their hash chains are never touched. A run
-  that was open at cutover and imported live gets a history stream of its closed steps and
-  tasks only (selection :state :running); one that is not imported as history at all is never
-  imported here. A tree is one transaction: events are loaded with COPY on PostgreSQL (plain
-  inserts on H2) and projected like any others.
+   Every process instance of a finished root tree gets a stream of its own, kind :run-history, with
+   a derived id (wf.id/history-stream-id). It opens with :history/imported, which gives the
+   projection its context, then holds the run's events at their original times and actors, with
+   :recorded-at the time of the import. Live streams and their hash chains are never touched. A run
+   that was open at cutover and imported live gets a history stream of its closed steps and
+   tasks only (selection :state :running); one that is not imported as history at all is never
+   imported here. A tree is one transaction: events are loaded with COPY on PostgreSQL (plain
+   inserts on H2) and projected like any others.
 
-  Progress is in wf.import_items: kind :history (a row per root) and :history-control (the
-  selection and the pause switch, which any process may flip)."
+   Progress is in wf.import_items: kind :history (a row per root) and :history-control (the
+   selection and the pause switch, which any process may flip)."
   (:refer-clojure :exclude [run!])
   (:require [clojure.edn :as edn]
             [next.jdbc :as jdbc]
@@ -48,11 +56,11 @@
 
 (defn parse-selection
   "Reads and checks a selection (EDN text):
-  {:history [{:state :finished|:running :definitions [\"key\"] :from \"2026-01-01\" :to \"..\"}]
-   :rate {:rows-per-second n :pause-when {:command-p99-ms n}}}.
-  An entry selects roots by definition key and start time (from inclusive, to exclusive); :running
-  entries select every run imported live. Also takes the stored map (JSON read). Returns the map with
-  :from and :to as instants."
+   {:history [{:state :finished|:running :definitions [\"key\"] :from \"2026-01-01\" :to \"..\"}]
+    :rate {:rows-per-second n :pause-when {:command-p99-ms n}}}.
+   An entry selects roots by definition key and start time (from inclusive, to exclusive); :running
+   entries select every run imported live. Also takes the stored map (JSON read). Returns the map with
+   :from and :to as instants."
   [text]
   (let [m (try (if (string? text) (edn/read-string text) text)
                (catch Exception e (bad! (str "the selection does not parse: " (ex-message e)) {})))
@@ -104,11 +112,11 @@
 
 (defn translate
   "Events [{:at :type :data :actor}] of one process instance, in order, without the header.
-  `proc` is its ACT_HI_PROCINST row; mode :finished writes the whole run, :running only the
-  closed steps and tasks of a run that is live here: those that ended by `before` (the import)
-  and are not in `skip-steps`.
-  Returns {:events [..] :files [..] :skipped [{:what :id :reason}]}; :files are those of file
-  variables (wf.import.tree/value), which have the history stream as owner."
+   `proc` is its ACT_HI_PROCINST row; mode :finished writes the whole run, :running only the
+   closed steps and tasks of a run that is live here: those that ended by `before` (the import)
+   and are not in `skip-steps`.
+   Returns {:events [..] :files [..] :skipped [{:what :id :reason}]}; :files are those of file
+   variables (wf.import.tree/value), which have the history stream as owner."
   [{:keys [proc run-id root-id definition-id parent mode rows skip-steps before max-binary-bytes]
     :or {max-binary-bytes tree/default-max-bytes}}]
   (let [{:keys [activities tasks variables blobs incidents]} rows
@@ -259,7 +267,7 @@
 
 (defn- write-tree!
   "One transaction: chain, load and project the streams ([{:stream-id :root-id :events}], the root
-  first). Returns the number of events."
+   first). Returns the number of events."
   [{:keys [ds store clock ids] :as svc} period streams]
   (let [now (micros (clock))
         op-id (ids)]
@@ -289,7 +297,7 @@
 
 (defn- plan-streams
   "Streams for a tree: {:streams [..] :skipped [..]} or {:skip reason}. `runs` maps a source
-  instance id to its run id; mode :running uses ids of runs imported live."
+   instance id to its run id; mode :running uses ids of runs imported live."
   [svc root-id mode runs before src]
   (let [h (tree-history src root-id)
         root (first (:procs h))
@@ -403,7 +411,7 @@
 
 (defn latency-probe
   "A probe for :pause-when: p99 in ms of a few cheap round-trips to the target. It stands in for
-  the commands' own latency, which the service does not measure in process."
+   the commands' own latency, which the service does not measure in process."
   [ds]
   (fn []
     (let [ts (sort (repeatedly 20 #(let [t (System/nanoTime)]
@@ -452,9 +460,9 @@
 
 (defn run!
   "Imports the history the selection names, a tree at a time, and records progress. cfg: :ds :kind
-  :source :clock :ids. opts: :probe (latency fn, default wf.import.history/latency-probe),
-  :sleep! and :stop? (tests). Resumes: roots with a row in wf.import_items are not redone.
-  Returns {:status :done|:paused|:stopped :imported n :skipped n :rows n :throttled n}."
+   :source :clock :ids. opts: :probe (latency fn, default wf.import.history/latency-probe),
+   :sleep! and :stop? (tests). Resumes: roots with a row in wf.import_items are not redone.
+   Returns {:status :done|:paused|:stopped :imported n :skipped n :rows n :throttled n}."
   ([cfg sel] (run! cfg sel nil))
   ([{:keys [source ds] :as cfg} sel opts]
    (let [svc (service cfg)

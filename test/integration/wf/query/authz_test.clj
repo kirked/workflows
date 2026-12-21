@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.authz-test
   "Authorization predicates: for random rule sets, what wf.query returns on H2 and
-  PostgreSQL equals the unfiltered rows that wf.authz/authorized? admits."
+   PostgreSQL equals the unfiltered rows that wf.authz/authorized? admits."
   (:require [clojure.test :refer [deftest is]]
             [clojure.test.check.generators :as gen]
             [next.jdbc :as jdbc]
@@ -15,13 +23,17 @@
            (java.time LocalDate ZoneOffset)
            (java.util UUID)))
 
-(defn- u [n] (UUID. 0 n))
+(defn- u
+  [n]
+  (UUID. 0 n))
 (def ^:private now (.atOffset (java.time.Instant/parse "2026-06-01T00:00:00Z") ZoneOffset/UTC))
 
-(defn- ins! [ds table row]
+(defn- ins!
+  [ds table row]
   (#'it/ins! ds table row))
 
-(defn- load-extra! [ds]
+(defn- load-extra!
+  [ds]
   (let [period (Date/valueOf (LocalDate/now))]
     (ins! ds "definitions" {:definition-id (u 16) :kind "requirements" :model-key "orders" :version 1
                             :deployment-id (u 2) :file-id (u 999)})
@@ -52,11 +64,13 @@
    :signal-subscription :subscription_id :task :task_id :incident :incident_id :job :job_id
    :decision :decision_id :note :note_id})
 
-(defn- index [ds sql k]
+(defn- index
+  [ds sql k]
   (into {} (map (juxt k identity))
         (jdbc/execute! ds [sql] {:builder-fn rs/as-unqualified-lower-maps})))
 
-(defn- visible? [{:keys [defs runs tasks]} may? entity row]
+(defn- visible?
+  [{:keys [defs runs tasks]} may? entity row]
   (let [key-of   (fn [d] (:model_key (defs d)))
         run-key  (fn [r] (key-of (:definition_id (runs r))))
         task-key (fn [t] (key-of (:definition_id (tasks t))))
@@ -141,7 +155,8 @@
 
 (def ^:private principal {:user-id "kim" :groups ["a" "b"]})
 
-(defn- check! [ds eng facts rows rules]
+(defn- check!
+  [ds eng facts rows rules]
   (vec
    (for [entity (keys unfiltered)
          open (if (#{:process-instance :execution :variable-instance :task :incident} entity)
@@ -164,7 +179,8 @@
          :when (not (and (= expected got) (= (count expected) n)))]
      {:entity entity :open open :expected expected :got got :count n :rules rules})))
 
-(defn- run-kind [kind]
+(defn- run-kind
+  [kind]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open cfg)]

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.standalone
   "Tasks outside a process, subtasks among them: one :task stream each, changed without the
-  engine. `svc` is the command service; `ctx` is {:now :actor :op-id}; `task` is a row of wf.tasks
-  in kebab keys. Functions taking `tx` run inside the caller's transaction."
+   engine. `svc` is the command service; `ctx` is {:now :actor :op-id}; `task` is a row of wf.tasks
+   in kebab keys. Functions taking `tx` run inside the caller's transaction."
   (:require [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [wf.audit.chain :as chain]
@@ -16,7 +24,8 @@
 
 ;;; Rows
 
-(defn- value-in [x]
+(defn- value-in
+  [x]
   (cond
     (instance? Timestamp x) (.toInstant ^Timestamp x)
     (instance? OffsetDateTime x) (.toInstant ^OffsetDateTime x)
@@ -41,14 +50,16 @@
 
 ;;; Transactions and events
 
-(defn- retryable? [^Throwable t]
+(defn- retryable?
+  [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
           ;; 23505: two appends to one stream drew the same seq
           (and (instance? SQLException t) (#{"40001" "23505"} (.getSQLState ^SQLException t))) true
           :else (recur (.getCause t)))))
 
-(defn now-ctx [{:keys [clock ids]} actor]
+(defn now-ctx
+  [{:keys [clock ids]} actor]
   {:now (.truncatedTo ^Instant (clock) ChronoUnit/MICROS) :actor actor :op-id (ids)})
 
 (defn transact
@@ -66,7 +77,8 @@
                         (if (and (< n 2) (retryable? t)) {:retry true} (throw t))))]
            (if (:retry r) (recur (inc n)) (:ok r))))))))
 
-(defn month-start ^LocalDate [^Instant at]
+(defn month-start
+  ^LocalDate [^Instant at]
   (.withDayOfMonth (LocalDate/ofInstant at ZoneOffset/UTC) 1))
 
 (defn stream-of
@@ -216,7 +228,7 @@
 
 (defn create!
   "fields: :id (the client's, optional) :name :description :assignee :owner :delegation :due
-  :follow-up :priority :parent-id (API text). Returns the new task's row."
+   :follow-up :priority :parent-id (API text). Returns the new task's row."
   [{:keys [ids] :as svc} actor {:keys [parent-id] :as fields}]
   (transact
    svc actor

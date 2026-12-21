@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry-engine-test
   "Metrics emitted by the engine and the sampler, captured by the OTel publisher over its in-memory
-  backend, on H2 and, with Docker, PostgreSQL 16."
+   backend, on H2 and, with Docker, PostgreSQL 16."
   (:require [clojure.test :refer [deftest is testing]]
             [wf.jobs :as jobs]
             [wf.service.command :as cmd]
@@ -25,12 +33,14 @@
     <endEvent id=\"e\"/>
   </process></definitions>")
 
-(defn- await-true [f]
+(defn- await-true
+  [f]
   (let [end (+ (System/currentTimeMillis) 20000)]
     (loop []
       (or (f) (when (< (System/currentTimeMillis) end) (Thread/sleep 25) (recur))))))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]

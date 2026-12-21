@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.chain-test
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
@@ -9,8 +17,12 @@
   (:import (java.time Instant)
            (java.util HexFormat UUID)))
 
-(defn- hex ^String [bs] (.formatHex (HexFormat/of) ^bytes bs))
-(defn- unhex ^bytes [s] (.parseHex (HexFormat/of) ^String s))
+(defn- hex
+  ^String [bs]
+  (.formatHex (HexFormat/of) ^bytes bs))
+(defn- unhex
+  ^bytes [s]
+  (.parseHex (HexFormat/of) ^String s))
 
 (def u1 (parse-uuid "00000000-0000-7000-8000-000000000001"))
 (def u2 (parse-uuid "00000000-0000-7000-8000-000000000002"))
@@ -72,7 +84,8 @@
       (is (not= (hex (chain/merkle-root [[u1 h1]])) (hex (chain/merkle-root [[u1 2 h1]])))))))
 
 ;; a chained stream of n generated events
-(defn- stream [evs]
+(defn- stream
+  [evs]
   (let [sid (id/uuid7)]
     (loop [[x & more] evs, n 1, prev nil, out []]
       (if-not x
@@ -84,7 +97,8 @@
   (prop/for-all [evs (mg/generator [:vector {:min 1 :max 6} e/Event])]
     (:ok (chain/verify-stream (stream evs)))))
 
-(defn- flip [^bytes b]
+(defn- flip
+  [^bytes b]
   (let [c (aclone b)] (aset-byte c 0 (unchecked-byte (bit-xor (aget c 0) 1))) c))
 
 (def base (stream [ev1 ev2 (assoc ev1 :actor "bob") (assoc ev2 :actor nil)]))
@@ -96,7 +110,8 @@
     (is (= 4 (get-in r [:head :seq])))
     (is (:ok (chain/verify-stream [])))))
 
-(defn- bad [evs seq-no reason]
+(defn- bad
+  [evs seq-no reason]
   (is (= {:ok false :seq seq-no :reason reason} (chain/verify-stream evs))))
 
 (deftest tamper-every-hashed-field

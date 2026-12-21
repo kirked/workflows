@@ -1,11 +1,20 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.archive.csv
   "CSV as PostgreSQL's COPY (FORMAT csv) writes and reads it: an unquoted empty field is null, a
-  quoted empty one is an empty string. A record is a vector of strings and nils."
+   quoted empty one is an empty string. A record is a vector of strings and nils."
   (:import (java.io BufferedReader Reader Writer)))
 
 (set! *warn-on-reflection* true)
 
-(defn- field [^StringBuilder sb quoted?]
+(defn- field
+  [^StringBuilder sb quoted?]
   (let [s (.toString sb)]
     (.setLength sb 0)
     (when (or quoted? (pos? (.length s))) s)))
@@ -36,7 +45,8 @@
           (= c 34) (recur acc fields true true true)
           :else (do (.append sb (char c)) (recur acc fields quoted? false true)))))))
 
-(defn- plain? [^String s]
+(defn- plain?
+  [^String s]
   (and (pos? (.length s))
        (loop [i 0]
          (or (= i (.length s))

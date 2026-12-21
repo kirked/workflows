@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.native-complete-test
   "The native API beside the compatible one: redeploy, removal times, batches, definition and
-  external task commands, the new resources and the reports (DESIGN 8.4)."
+   external task commands, the new resources and the reports (DESIGN 8.4)."
   (:require [charred.api :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -19,7 +27,8 @@
 
 (def ^:private client (HttpClient/newHttpClient))
 
-(defn- send! [{:keys [port]} method path headers body]
+(defn- send!
+  [{:keys [port]} method path headers body]
   (let [b (-> (HttpRequest/newBuilder (URI. (str "http://127.0.0.1:" port path)))
               (.method (str/upper-case (name method))
                        (if body
@@ -45,15 +54,21 @@
   ([env method path body]
    (send! env method (str "/engine-rest" path) {"Content-Type" "application/json"} (json/write-json-str body))))
 
-(defn- ok [[status body]]
+(defn- ok
+  [[status body]]
   (is (#{200 204} status) (pr-str body))
   body)
 
-(defn- command [env c] (ok (api env :post "/commands" c)))
+(defn- command
+  [env c]
+  (ok (api env :post "/commands" c)))
 
-(defn- refused [env c] (api env :post "/commands" c))
+(defn- refused
+  [env c]
+  (api env :post "/commands" c))
 
-(defn- deploy! [env name & models]
+(defn- deploy!
+  [env name & models]
   (let [b "xxBOUNDARYxx"
         part (fn [n content]
                (str "--" b "\r\nContent-Disposition: form-data; name=\"" n "\"; filename=\"" n "\"\r\n"
@@ -65,7 +80,8 @@
     (ok (send! env :post "/api/deployments"
                {"Content-Type" (str "multipart/form-data; boundary=" b)} body))))
 
-(defn- deploy-text! [env name file content]
+(defn- deploy-text!
+  [env name file content]
   (let [b "xxBOUNDARYxx"
         body (str "--" b "\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n" name "\r\n"
                   "--" b "\r\nContent-Disposition: form-data; name=\"" file "\"; filename=\"" file "\"\r\n"
@@ -80,7 +96,8 @@
        "<startEvent id=\"s\"/><serviceTask id=\"w\" camunda:type=\"external\" camunda:topic=\"t1\"/>"
        "<sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"w\"/></process></definitions>"))
 
-(defn- with-server [f]
+(defn- with-server
+  [f]
   (let [kind :h2
         [cfg stop] (test-db/fresh-db kind)]
     (try
@@ -97,10 +114,13 @@
             (finally (stop-http) (.close ^java.io.Closeable ds)))))
       (finally (stop)))))
 
-(defn- start! [env key]
+(defn- start!
+  [env key]
   (get-in (command env {"command" "run/start" "definition" {"key" key}}) ["run" "run-id"]))
 
-(defn- items [env path] (get (ok (api env :get path)) "items"))
+(defn- items
+  [env path]
+  (get (ok (api env :get path)) "items"))
 
 (deftest redeploy-and-definition-commands
   (with-server

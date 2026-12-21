@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.migration-test
   "Generated models with command sequences that include a migration to another generated model
-  (or to itself) by the plan Camunda would generate, sometimes with an instruction dropped or the
-  event triggers updated. A migration the engine refuses must change nothing; an accepted one must
-  keep every core invariant against the target model, and the run continues on it. Join quiescence
-  is not checked: a migration may leave a join waiting for tokens that never come."
+   (or to itself) by the plan Camunda would generate, sometimes with an instruction dropped or the
+   event triggers updated. A migration the engine refuses must change nothing; an accepted one must
+   keep every core invariant against the target model, and the run continues on it. Join quiescence
+   is not checked: a migration may leave a join waiting for tokens that never come."
   (:require [clojure.pprint :as pp]
             [clojure.test :refer [deftest is]]
             [clojure.test.check :as tc]
@@ -44,7 +52,8 @@
       1 (mapv #(assoc % :update-event-trigger? true) (filter #(or (:update-event-trigger? %) true) ins))
       (vec ins))))
 
-(defn- migrate! [model target drv b]
+(defn- migrate!
+  [model target drv b]
   (let [ins (plan model target b)
         before (count (d/events drv))]
     (try
@@ -56,7 +65,8 @@
             {:invariant :refused-migration-changed-events})
           (throw e))))))
 
-(defn- step [{:keys [model target]} drv trace snaps [a b] n]
+(defn- step
+  [{:keys [model target]} drv trace snaps [a b] n]
   (let [m (if (:migrated? @trace) target model)]
     (or (inv/check-all m drv)
         (let [s (d/state drv)
@@ -78,7 +88,8 @@
               (vswap! snaps conj [(count (d/events drv)) (d/state drv)])
               :continue))))))
 
-(defn run-script [{:keys [model vars choices] :as script}]
+(defn run-script
+  [{:keys [model vars choices] :as script}]
   (let [drv (d/driver model)
         trace (volatile! {:ops [] :migrated? false})
         snaps (volatile! [])

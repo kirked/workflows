@@ -1,11 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.outbound
   "Outbound HTTP for the http-connector and OIDC fetches (SECURITY-REVIEW 6, 14). A host is
-  resolved once, every address is checked against the private, loopback, link-local, metadata
-  and other reserved ranges, and the connection goes to an address that was checked (the name
-  is kept for Host and SNI), so a second lookup cannot answer differently (DNS rebinding).
-  HTTP/1.1 only, no redirects (the caller follows and checks each hop), no proxies, one
-  connection per request, bounded headers and body. One deadline covers the whole exchange:
-  lookup, connect, TLS, writes and reads."
+   resolved once, every address is checked against the private, loopback, link-local, metadata
+   and other reserved ranges, and the connection goes to an address that was checked (the name
+   is kept for Host and SNI), so a second lookup cannot answer differently (DNS rebinding).
+   HTTP/1.1 only, no redirects (the caller follows and checks each hop), no proxies, one
+   connection per request, bounded headers and body. One deadline covers the whole exchange:
+   lookup, connect, TLS, writes and reads."
   (:require [clojure.string :as str])
   (:import (java.io ByteArrayOutputStream IOException InputStream OutputStream)
            (java.net InetAddress InetSocketAddress Socket SocketTimeoutException URI
@@ -34,7 +42,7 @@
 
 (defn- parse-entry
   "[address-bytes prefix-bits] for an IP or CIDR entry (a bare IP is a full-length prefix), nil
-  for a host name. Throws IllegalArgumentException for a malformed address or prefix."
+   for a host name. Throws IllegalArgumentException for a malformed address or prefix."
   [entry]
   (let [e (str/lower-case entry)
         [ip bits] (str/split e #"/" 2)
@@ -63,7 +71,7 @@
 
 (defn entry-error
   "A message if an :allow-private entry is malformed, else nil. Host names (and *.domain) are
-  accepted as is; anything shaped like an IP address or CIDR must parse."
+   accepted as is; anything shaped like an IP address or CIDR must parse."
   [entry]
   (try (parse-entry entry) nil
        (catch IllegalArgumentException e (ex-message e))))
@@ -91,7 +99,7 @@
 
 (defn blocked?
   "True for a loopback, private, link-local (including cloud metadata), shared, multicast or
-  otherwise reserved address, and for IPv6 forms that embed one."
+   otherwise reserved address, and for IPv6 forms that embed one."
   [^InetAddress a]
   (let [b (.getAddress a)]
     (boolean
@@ -109,7 +117,7 @@
 
 (defn- exempt?
   "Whether the operator's allow-private entries (host names, *.domain, IPs or CIDRs) cover host
-  or address."
+   or address."
   [entries host ^InetAddress a]
   (boolean
    (some (fn [entry]
@@ -138,8 +146,8 @@
 
 (defn resolve-host
   "The addresses of host, looked up once (within :timeout-ms when given). With :block-private?
-  every one must be public (or covered by :allow-private); a name with any blocked address is
-  refused whole. :resolver replaces the system lookup (tests)."
+   every one must be public (or covered by :allow-private); a name with any blocked address is
+   refused whole. :resolver replaces the system lookup (tests)."
   [host {:keys [block-private? allow-private resolver timeout-ms]}]
   (let [f (or resolver lookup)
         addrs (if timeout-ms (bounded #(f host) timeout-ms) (f host))]
@@ -286,7 +294,7 @@
 
 (defn- connect
   "A socket to the first address that accepts, in the order resolved, each attempt limited by
-  what is left of the deadline."
+   what is left of the deadline."
   ^Socket [addrs port deadline]
   (loop [as (seq addrs) err nil]
     (let [ms (remaining-ms deadline)]
@@ -326,9 +334,9 @@
 
 (defn request
   "One HTTP/1.1 exchange, without following redirects. Options: :method (keyword), :url,
-  :headers (string map), :body (string), :timeout-ms (the whole exchange), :max-bytes (largest
-  body), and resolve-host's. Returns {:status :headers :body}: header names lower case, values
-  joined with a comma, the body decoded by its charset."
+   :headers (string map), :body (string), :timeout-ms (the whole exchange), :max-bytes (largest
+   body), and resolve-host's. Returns {:status :headers :body}: header names lower case, values
+   joined with a comma, the body decoded by its charset."
   [{:keys [method url headers body timeout-ms max-bytes] :as opts}]
   (when-not (valid-method? method) (fail (str "invalid method " (pr-str method))))
   (let [method (keyword (str/lower-case (name method)))

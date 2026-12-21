@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.jobs-test
   "Job executor on H2 and, with Docker, PostgreSQL 16 under the service role."
   (:require [clojure.test :refer [deftest is testing]]
@@ -17,7 +25,8 @@
 
 ;;; Models
 
-(defn- bpmn [id body]
+(defn- bpmn
+  [id body]
   (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"
@@ -41,19 +50,23 @@
         (flow id (str "g" id))
         (flow (str "g" id) to (str "${probe.hit('" id "')}")))))
 
-(defn- cycle-ext [c]
+(defn- cycle-ext
+  [c]
   (str "<extensionElements><camunda:failedJobRetryTimeCycle>" c
        "</camunda:failedJobRetryTimeCycle></extensionElements>"))
 
-(defn- timer-event [tag v]
+(defn- timer-event
+  [tag v]
   (str "<timerEventDefinition><" tag ">" v "</" tag "></timerEventDefinition>"))
 
 ;;; Environment
 
-(defn- q [ds sql & ps]
+(defn- q
+  [ds sql & ps]
   (jdbc/execute! ds (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- pool ^HikariDataSource [cfg]
+(defn- pool
+  ^HikariDataSource [cfg]
   (if (= :postgres (:db/kind cfg))
     (let [c (HikariConfig.)]
       (.setJdbcUrl c (:db/url cfg))
@@ -64,7 +77,8 @@
       (HikariDataSource. c))
     (datasource/open (assoc cfg :db/pool {:max-size 8}))))
 
-(defn- command-service [{:keys [kind probe]} ds]
+(defn- command-service
+  [{:keys [kind probe]} ds]
   (cmd/service {:ds ds :kind kind
                 :connectors (@(requiring-resolve 'wf.connectors/connectors) {:http {:block-private? false}})
                 :load-model (deploy/model-loader kind)
@@ -72,7 +86,8 @@
                 :beans {"probe" {"hit" true}}
                 :invoke-handler (fn [{:keys [args]} {:keys [run-id]}] (@probe run-id (first args)))}))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)
         cfg (cond-> cfg (= :h2 kind) (update :db/url str ";LOCK_TIMEOUT=10000"))]
     (try
@@ -93,20 +108,24 @@
      (testing (name kind#)
        (with-env kind# (fn [~env] ~@body)))))
 
-(defn- deploy! [env id body]
+(defn- deploy!
+  [env id body]
   (-> (deploy/deploy! (:deploy env) {:name id :resources [{:name (str id ".bpmn")
                                                            :bytes (.getBytes (bpmn id body))}]})
       :definitions first :definition-id))
 
-(defn- start! [env definition-id]
+(defn- start!
+  [env definition-id]
   (:run-id (cmd/execute! (:command env) nil {:type :run/start :definition-id definition-id})))
 
-(defn- job-rows [env & [run-id]]
+(defn- job-rows
+  [env & [run-id]]
   (cond->> (q (:admin env) "SELECT * FROM wf.jobs ORDER BY created_at, job_id")
     run-id (filter #(= run-id (:run_id %)))
     true vec))
 
-(defn- status [env run-id]
+(defn- status
+  [env run-id]
   (:status (first (q (:admin env) "SELECT status FROM wf.runs WHERE run_id = ?" run-id))))
 
 (defn- completions
@@ -114,10 +133,12 @@
   [env]
   (frequencies (map :subject_id (q (:admin env) "SELECT subject_id FROM wf.events WHERE type = 'job/completed'"))))
 
-(defn- open-incidents [env]
+(defn- open-incidents
+  [env]
   (q (:admin env) "SELECT * FROM wf.incidents WHERE open"))
 
-(defn- await-true [f]
+(defn- await-true
+  [f]
   (let [end (+ (System/currentTimeMillis) 60000)]
     (loop []
       (or (f)
@@ -125,12 +146,15 @@
             (do (Thread/sleep 25) (recur))
             false)))))
 
-(defn- with-executor [env opts f]
+(defn- with-executor
+  [env opts f]
   (let [ex (jobs/start! (:command env) (merge {:poll-ms 50 :listen (:cfg env)} opts))]
     (try (f ex)
          (finally (jobs/stop! ex)))))
 
-(defn- instant [x] (jobs/->instant x))
+(defn- instant
+  [x]
+  (jobs/->instant x))
 
 ;;; Tests
 
@@ -339,7 +363,8 @@
 
 (def calls (atom []))
 
-(defn- tx-free [_]
+(defn- tx-free
+  [_]
   (swap! calls conj :detached)
   (when (= 1 (count (filter #{:detached} @calls)))
     (throw (ex-info "first try fails" {})))

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.format
   "EDN and JSON bodies of the native API (DESIGN 8.4): content negotiation, the same keys in
-  both, plain UUIDs and RFC 3339 times. Failures are ex-info {:type :api/error}."
+   both, plain UUIDs and RFC 3339 times. Failures are ex-info {:type :api/error}."
   (:require [charred.api :as json]
             [clojure.edn :as edn]
             [clojure.string :as str]
@@ -16,7 +24,8 @@
 
 (def ^:private media {:edn "application/edn" :json "application/json"})
 
-(defn- format-of [s]
+(defn- format-of
+  [s]
   (let [s (some-> s str/lower-case)]
     (cond (nil? s) nil
           (str/includes? s "application/edn") :edn
@@ -50,7 +59,8 @@
       (catch Exception _ (fail 400 :request/malformed (str "Malformed " (name fmt))))
       (catch StackOverflowError _ (fail 400 :request/malformed "Request body nested too deeply")))))
 
-(defn- wire [x json?]
+(defn- wire
+  [x json?]
   (cond
     (map? x) (persistent!
               (reduce-kv (fn [m k v] (assoc! m (if json? (wire k true) k) (wire v json?)))
@@ -71,7 +81,8 @@
     :edn (binding [*print-namespace-maps* false *print-length* nil *print-level* nil]
            (pr-str (wire x false)))))
 
-(defn response [req status body]
+(defn response
+  [req status body]
   (let [fmt (or (response-format req) :json)]
     {:status status
      :headers {"Content-Type" (str (media fmt) "; charset=utf-8")

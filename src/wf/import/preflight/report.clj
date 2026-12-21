@@ -1,28 +1,43 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.preflight.report
   "Markdown rendering of the preflight report."
   (:require [clojure.string :as str]))
 
-(defn- cell [x]
+(defn- cell
+  [x]
   (-> (if (coll? x) (str/join ", " (map str x)) (str (when-not (nil? x) x)))
       (str/replace "|" "\\|")
       (str/replace #"\s*\n\s*" " ")))
 
-(defn- defs-cell [ds]
+(defn- defs-cell
+  [ds]
   (let [n 8]
     (str (cell (take n ds)) (when (> (count ds) n) (str " (+" (- (count ds) n) " more)")))))
 
-(defn- table [headers rows]
+(defn- table
+  [headers rows]
   (str "| " (str/join " | " headers) " |\n"
        "| " (str/join " | " (repeat (count headers) "---")) " |\n"
        (apply str (for [r rows] (str "| " (str/join " | " (map cell r)) " |\n")))
        "\n"))
 
-(defn- section [title rows body]
+(defn- section
+  [title rows body]
   (str "## " title "\n\n" (if (seq rows) body "None found.\n\n")))
 
-(defn- name-of [x] (if (keyword? x) (subs (str x) 1) (str x)))
+(defn- name-of
+  [x]
+  (if (keyword? x) (subs (str x) 1) (str x)))
 
-(defn markdown [r]
+(defn markdown
+  [r]
   (let [s (:summary r)
         ranked (fn [xs] (sort-by #(- (or (:runs %) 0)) xs))]
     (str

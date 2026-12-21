@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.batch-test
   "Batches against Camunda 7.24 and an in-process target on H2. Each scenario is a function run on
-  both sides; it returns what a caller sees (batches, their jobs and job definitions, statistics,
-  incidents, the operation log and the status, type and message of every error) with ids removed,
-  and the lists must be equal. Camunda's job executor must be off (the test starts it so) and its
-  REST API needs a login (CAMUNDA_USER and CAMUNDA_PASSWORD, default demo). Jobs are run one by
-  one with POST /job/{id}/execute."
+   both sides; it returns what a caller sees (batches, their jobs and job definitions, statistics,
+   incidents, the operation log and the status, type and message of every error) with ids removed,
+   and the lists must be equal. Camunda's job executor must be off (the test starts it so) and its
+   REST API needs a login (CAMUNDA_USER and CAMUNDA_PASSWORD, default demo). Jobs are run one by
+   one with POST /job/{id}/execute."
   (:require [clojure.data :as data]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -18,7 +26,8 @@
             [wf.store.datasource :as datasource]
             [wf.store.migrate :as migrate]))
 
-(defn- start-target []
+(defn- start-target
+  []
   (let [cfg {:db/kind :h2
              :db/url (str "jdbc:h2:mem:bat" (random-uuid)
                           ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")}
@@ -46,20 +55,23 @@
                         {})]
      (assoc r :ok? (< (:status r) 300)))))
 
-(defn- ok! [method path & [body]]
+(defn- ok!
+  [method path & [body]]
   (let [r (call method path body)]
     (when-not (:ok? r) (throw (ex-info (str method " " path " " (pr-str r)) r)))
     (:body r)))
 
 (def ^:private uuid-re #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-(defn- clean [s]
+(defn- clean
+  [s]
   (-> (str s)
       (str/replace uuid-re "<id>")
       (str/replace #"batmain:\d+:" "batmain:N:")
       (str/replace #"'\d+'" "'<n>'")))
 
-(defn- deploy! [& models]
+(defn- deploy!
+  [& models]
   (let [r (h/send-step (str (:url *side*) "/engine-rest")
                        (cond-> {:method :post :path "/deployment/create"
                                 :multipart {:fields {:deployment-name "bat"}
@@ -71,17 +83,23 @@
     (assert (= 200 (:status r)) (pr-str r))
     (get-in r [:body "id"])))
 
-(defn- undeploy! [dep]
+(defn- undeploy!
+  [dep]
   (call :delete (str "/deployment/" dep "?cascade=true&skipCustomListeners=true")))
 
-(defn- vars [m] (into {} (map (fn [[k v]] [(name k) (if (map? v) v {:value v :type (if (string? v) "String" "Integer")})])) m))
+(defn- vars
+  [m]
+  (into {} (map (fn [[k v]] [(name k) (if (map? v) v {:value v :type (if (string? v) "String" "Integer")})])) m))
 
-(defn- start! [key & [m bk]]
+(defn- start!
+  [key & [m bk]]
   (get (ok! :post (str "/process-definition/key/" key "/start")
             (cond-> {:variables (vars (or m {}))} bk (assoc :businessKey bk)))
        "id"))
 
-(defn- def-id [key] (get (ok! :get (str "/process-definition/key/" key)) "id"))
+(defn- def-id
+  [key]
+  (get (ok! :get (str "/process-definition/key/" key)) "id"))
 
 ;;; observations
 
@@ -91,7 +109,9 @@
   (when-not (:ok? r)
     [(:status r) (get-in r [:body "type"]) (clean (get-in r [:body "message"]))]))
 
-(defn- instances [n] (vec (repeatedly n #(start! "batmain"))))
+(defn- instances
+  [n]
+  (vec (repeatedly n #(start! "batmain"))))
 
 (defn- shape
   "A batch DTO without ids and times."
@@ -118,13 +138,17 @@
              j (sort-by #(get % "id") (ok! :get (str "/job?jobDefinitionId=" (get b k))))]
          [role (get j "retries") (get j "suspended") (some? (get j "dueDate"))])))
 
-(defn- job-ids [b k] (mapv #(get % "id") (sort-by #(get % "id") (ok! :get (str "/job?jobDefinitionId=" (get b k))))))
+(defn- job-ids
+  [b k]
+  (mapv #(get % "id") (sort-by #(get % "id") (ok! :get (str "/job?jobDefinitionId=" (get b k))))))
 
-(defn- exec! [b k & [n]]
+(defn- exec!
+  [b k & [n]]
   (vec (for [id (cond->> (job-ids b k) n (take n))]
          (let [r (call :post (str "/job/" id "/execute") {})] (:status r)))))
 
-(defn- stats [id]
+(defn- stats
+  [id]
   (let [s (first (filter #(= id (get % "id")) (ok! :get "/batch/statistics")))]
     (select-keys s ["remainingJobs" "completedJobs" "failedJobs" "totalJobs" "jobsCreated"])))
 
@@ -140,11 +164,13 @@
                        (get e "orgValue") (clean (get e "newValue")) (some? (get e "batchId"))]))
          sort vec)))
 
-(defn- history [id]
+(defn- history
+  [id]
   (let [h (first (filter #(= id (get % "id")) (ok! :get "/history/batch")))]
     (when h (-> (shape h) (dissoc "suspended") (assoc "ended" (some? (get h "endTime")))))))
 
-(defn- lifecycle []
+(defn- lifecycle
+  []
   (let [pis (instances 3)
         r (call :post "/process-instance/delete" {:processInstanceIds pis :deleteReason "r"})
         b (:body r) id (get b "id")]
@@ -163,7 +189,8 @@
      (count (filter (set pis) (map #(get % "id") (ok! :get "/process-instance"))))
      (batch-log)]))
 
-(defn- suspension []
+(defn- suspension
+  []
   (let [pis (instances 2)
         b (ok! :post "/process-instance/suspended-async" {:processInstanceIds pis :suspended true})
         id (get b "id")
@@ -177,7 +204,8 @@
      (err (call :put (str "/batch/" id "/suspended") {:suspended true}))
      (batch-log)]))
 
-(defn- failure []
+(defn- failure
+  []
   (let [pi (start! "batmain")
         d (def-id "batmain")
         b (ok! :post "/modification/executeAsync"
@@ -201,7 +229,8 @@
        (count (ok! :get "/incident"))
        (history id)])))
 
-(defn- deletion []
+(defn- deletion
+  []
   (let [pis (instances 2)
         a (ok! :post "/process-instance/suspended-async" {:processInstanceIds pis :suspended true})
         b (ok! :post "/process-instance/suspended-async" {:processInstanceIds pis :suspended false})]
@@ -221,7 +250,8 @@
         (count (ok! :get "/batch")) (history (get c "id"))])
      (batch-log)]))
 
-(defn- types []
+(defn- types
+  []
   (let [pis (instances 2)
         pi (first pis)
         d (def-id "batmain")
@@ -245,7 +275,8 @@
      (batch-log)
      (mapv (fn [b] (get b "type")) (sort-by #(get % "type") (ok! :get "/batch")))]))
 
-(defn- errors []
+(defn- errors
+  []
   (let [d (def-id "batmain")
         post (fn [path body] (err (call :post path body)))]
     [(post "/process-instance/delete" {})
@@ -279,7 +310,8 @@
      (err (call :get "/history/batch/nope"))
      (err (call :delete "/history/batch/nope"))]))
 
-(defn- removal []
+(defn- removal
+  []
   (let [pi (start! "batmain")]
     (ok! :delete (str "/process-instance/" pi))
     (let [at (fn [body] (let [b (ok! :post "/history/process-instance/set-removal-time"
@@ -299,11 +331,13 @@
   {:lifecycle lifecycle :suspension suspension :failure failure :deletion deletion :types types
    :errors errors :removal removal})
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 
-(defn- observe [side scenario]
+(defn- observe
+  [side scenario]
   (binding [*side* side]
     (let [dep (deploy! "bat-main")]
       (try (binding [*log-before* (set (map #(get % "operationId") (ok! :get "/history/user-operation")))]

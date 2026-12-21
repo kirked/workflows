@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.camunda
   "A Camunda 7.24 Run distribution (a copy of camunda/dist inside a JDK 21 container, never
-  modified on disk) on a PostgreSQL Testcontainer, for the import tests. The importer reads the
-  database it writes. CAMUNDA_DIST overrides the distribution path; CAMUNDA_JDK_IMAGE the JDK image."
+   modified on disk) on a PostgreSQL Testcontainer, for the import tests. The importer reads the
+   database it writes. CAMUNDA_DIST overrides the distribution path; CAMUNDA_JDK_IMAGE the JDK image."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -12,19 +20,23 @@
            (org.testcontainers.postgresql PostgreSQLContainer)
            (org.testcontainers.utility DockerImageName MountableFile)))
 
-(defn docker? []
+(defn docker?
+  []
   (try (.isDockerAvailable (DockerClientFactory/instance))
        (catch Throwable _ false)))
 
-(defn- driver-jar []
+(defn- driver-jar
+  []
   (-> (Class/forName "org.postgresql.Driver") .getProtectionDomain .getCodeSource .getLocation
       .toURI java.io.File. .getAbsolutePath))
 
-(defn- dist []
+(defn- dist
+  []
   (let [d (or (System/getenv "CAMUNDA_DIST") "camunda/dist")]
     (.getAbsolutePath (io/file d))))
 
-(defn- config-file []
+(defn- config-file
+  []
   (let [f (java.io.File/createTempFile "camunda-default" ".yml")]
     (spit f (slurp (io/resource "wf/import/camunda-default.yml")))
     (.deleteOnExit f)
@@ -104,15 +116,22 @@
        (cond-> {:variables (rest-vars variables)}
          business-key (assoc :businessKey business-key))))
 
-(defn tasks [c run-id] (req c :get (str "/task?processInstanceId=" run-id)))
+(defn tasks
+  [c run-id]
+  (req c :get (str "/task?processInstanceId=" run-id)))
 
-(defn complete-task! [c task-id variables]
+(defn complete-task!
+  [c task-id variables]
   (req c :post (str "/task/" task-id "/complete")
        {:variables (rest-vars variables)}))
 
-(defn jobs [c run-id] (req c :get (str "/job?processInstanceId=" run-id)))
+(defn jobs
+  [c run-id]
+  (req c :get (str "/job?processInstanceId=" run-id)))
 
-(defn execute-job! [c job-id] (req c :post (str "/job/" job-id "/execute")))
+(defn execute-job!
+  [c job-id]
+  (req c :post (str "/job/" job-id "/execute")))
 
 (defn fetch-and-lock!
   "Fetches and locks external tasks of a topic."
@@ -120,15 +139,19 @@
   (req c :post "/external-task/fetchAndLock"
        {:workerId worker :maxTasks n :topics [{:topicName topic :lockDuration lock-ms}]}))
 
-(defn complete-external! [c task-id worker variables]
+(defn complete-external!
+  [c task-id worker variables]
   (req c :post (str "/external-task/" task-id "/complete")
        {:workerId worker
         :variables (rest-vars variables)}))
 
-(defn variables [c run-id]
+(defn variables
+  [c run-id]
   (into {} (map (fn [[k v]] [k (:value v)])) (req c :get (str "/process-instance/" run-id "/variables"))))
 
-(defn activity-tree [c run-id] (req c :get (str "/process-instance/" run-id "/activity-instances")))
+(defn activity-tree
+  [c run-id]
+  (req c :get (str "/process-instance/" run-id "/activity-instances")))
 
 (defn run-state
   "{:active? bool}: a process instance still running in Camunda."

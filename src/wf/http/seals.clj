@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.seals
   "GET /api/status/seals (seal status, and a verification with verify=true)."
   (:require [ring.middleware.params :as params]
@@ -5,10 +13,12 @@
             [wf.audit.sealer :as sealer]
             [wf.http.format :as fmt]))
 
-(defn- findings [r]
+(defn- findings
+  [r]
   (update r :findings (fn [fs] (mapv #(update-vals % (fn [v] (if (bytes? v) (anchor/->hex v) v))) fs))))
 
-(defn- seals [svc req]
+(defn- seals
+  [svc req]
   (if-not svc
     (fmt/response req 200 {:enabled false})
     (let [p (:query-params req)
@@ -21,7 +31,8 @@
                       (assoc :verification
                              (findings (sealer/verify! svc (cond-> {} stream (assoc :stream-id stream))))))))))
 
-(defn- guarded [f]
+(defn- guarded
+  [f]
   (fn [req]
     (try (f req)
          (catch clojure.lang.ExceptionInfo e

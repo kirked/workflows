@@ -8,9 +8,12 @@
 (def prod-jar "target/wf.jar")
 (def local-jar "target/wf-local.jar")
 
-(defn- clean [_] (b/delete {:path "target"}))
+(defn- clean
+  [_]
+  (b/delete {:path "target"}))
 
-(defn- uber [{:keys [aliases jar]}]
+(defn- uber
+  [{:keys [aliases jar]}]
   (let [basis (b/create-basis {:project "deps.edn" :aliases aliases})]
     (b/delete {:path class-dir})
     (b/copy-dir {:src-dirs ["src" "resources"] :target-dir class-dir})
@@ -20,7 +23,8 @@
              :conflict-handlers {"META-INF/services/.*" :append-dedupe}})
     jar))
 
-(defn- entries [jar]
+(defn- entries
+  [jar]
   (with-open [z (ZipFile. ^String jar)]
     (mapv #(.getName ^java.util.zip.ZipEntry %) (enumeration-seq (.entries z)))))
 
@@ -47,4 +51,6 @@
       (throw (ex-info "local jar is missing H2" {:jar jar})))
     (println jar "includes H2")))
 
-(defn all [_] (prod nil) (local nil))
+(defn all
+  [_]
+  (prod nil) (local nil))

@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.keys
   "Ed25519 keys for signing seals, with rotation (DESIGN 6.5, Q4).
-  A key ring has one signing key and any number of trusted public keys by id. Rotating means
-  signing with a new id while keeping the old public key trusted. A trusted key may carry
-  :until-seal, the last seal it may have signed, which limits what an exposed key can forge.
-  Private keys are never logged or returned by anything here."
+   A key ring has one signing key and any number of trusted public keys by id. Rotating means
+   signing with a new id while keeping the old public key trusted. A trusted key may carry
+   :until-seal, the last seal it may have signed, which limits what an exposed key can forge.
+   Private keys are never logged or returned by anything here."
   (:require [clojure.java.io :as io]
             [clojure.string :as str])
   (:import (java.security KeyFactory KeyPair KeyPairGenerator PrivateKey PublicKey Signature)
@@ -17,36 +25,48 @@
   ^KeyPair []
   (.generateKeyPair (KeyPairGenerator/getInstance "Ed25519")))
 
-(defn- pem->der ^bytes [^String pem]
+(defn- pem->der
+  ^bytes [^String pem]
   (.decode (Base64/getMimeDecoder)
            (-> pem
                (str/replace #"-----(BEGIN|END)[^-]*-----" "")
                (str/replace #"\s+" ""))))
 
-(defn- der->pem ^String [label ^bytes der]
+(defn- der->pem
+  ^String [label ^bytes der]
   (str "-----BEGIN " label "-----\n"
        (.encodeToString (Base64/getMimeEncoder 64 (.getBytes "\n")) der)
        "\n-----END " label "-----\n"))
 
-(defn private->pem [^PrivateKey k] (der->pem "PRIVATE KEY" (.getEncoded k)))
-(defn public->pem [^PublicKey k] (der->pem "PUBLIC KEY" (.getEncoded k)))
+(defn private->pem
+  [^PrivateKey k]
+  (der->pem "PRIVATE KEY" (.getEncoded k)))
+(defn public->pem
+  [^PublicKey k]
+  (der->pem "PUBLIC KEY" (.getEncoded k)))
 
-(defn- factory ^KeyFactory [] (KeyFactory/getInstance "Ed25519"))
+(defn- factory
+  ^KeyFactory []
+  (KeyFactory/getInstance "Ed25519"))
 
-(defn parse-private ^PrivateKey [^String pem]
+(defn parse-private
+  ^PrivateKey [^String pem]
   (try (.generatePrivate (factory) (PKCS8EncodedKeySpec. (pem->der pem)))
        (catch Exception _ (throw (ex-info "Signing key is not an Ed25519 PKCS8 PEM" {})))))
 
-(defn parse-public ^PublicKey [^String pem]
+(defn parse-public
+  ^PublicKey [^String pem]
   (try (.generatePublic (factory) (X509EncodedKeySpec. (pem->der pem)))
        (catch Exception _ (throw (ex-info "Public key is not an Ed25519 X509 PEM" {})))))
 
-(defn- text-of [{:keys [pem file]} what]
+(defn- text-of
+  [{:keys [pem file]} what]
   (cond pem pem
         file (try (slurp (io/file file))
                   (catch Exception _ (throw (ex-info (str "Cannot read " what " file") {:file (str file)}))))))
 
-(defn- trusted-entry [id {:keys [public-key public-key-file until-seal]}]
+(defn- trusted-entry
+  [id {:keys [public-key public-key-file until-seal]}]
   (let [pem (text-of {:pem public-key :file public-key-file} "public key")]
     (when-not pem (throw (ex-info "Trusted key has no public key" {:key-id id})))
     (cond-> {:public (parse-public pem)}
@@ -63,11 +83,11 @@
 
 (defn key-ring
   "Builds a key ring from the :audit/seals configuration:
-    :signing      {:key-id id :private-key pem | :private-key-file path}
-    :trusted-keys {id {:public-key pem | :public-key-file path, :until-seal n}}
-    :trusted-keys-dir  directory of `<id>.pem` public keys
-  The signing key's id must be trusted too, so that its seals verify. Returns
-  {:signing {:key-id :private} (nil when only verifying), :trusted {id {:public :until-seal}}}."
+     :signing      {:key-id id :private-key pem | :private-key-file path}
+     :trusted-keys {id {:public-key pem | :public-key-file path, :until-seal n}}
+     :trusted-keys-dir  directory of `<id>.pem` public keys
+   The signing key's id must be trusted too, so that its seals verify. Returns
+   {:signing {:key-id :private} (nil when only verifying), :trusted {id {:public :until-seal}}}."
   [{:keys [signing trusted-keys trusted-keys-dir]}]
   (let [trusted (merge (dir-keys trusted-keys-dir)
                        (into {} (map (fn [[id m]] [id (trusted-entry id m)])) trusted-keys))
@@ -107,11 +127,13 @@
         s (doto (Signature/getInstance "Ed25519") (.initSign private) (.update bs))]
     [key-id (.sign s)]))
 
-(defn signing-key-id [ring] (get-in ring [:signing :key-id]))
+(defn signing-key-id
+  [ring]
+  (get-in ring [:signing :key-id]))
 
 (defn check
   "Is `sig` over `bs` valid for key `key-id` as the signature of seal `seal-id`? Returns :ok or one
-  of :unknown-key :key-expired :bad-signature."
+   of :unknown-key :key-expired :bad-signature."
   [ring key-id seal-id ^bytes bs ^bytes sig]
   (if-let [{:keys [^PublicKey public until-seal]} (get-in ring [:trusted key-id])]
     (cond

@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.system
   "Mount states and the command line entry point. Only this namespace uses mount;
-  everything else receives what it needs as arguments. Store and HTTP namespaces
-  are resolved lazily so this one loads without them."
+   everything else receives what it needs as arguments. Store and HTTP namespaces
+   are resolved lazily so this one loads without them."
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [mount.core :as mount :refer [defstate]]
@@ -9,7 +17,8 @@
             [wf.config :as config]
             [wf.log :as log]))
 
-(defn- resolve-fn [sym what]
+(defn- resolve-fn
+  [sym what]
   (or (requiring-resolve sym)
       (throw (ex-info (str "Cannot load " what " " sym "; is it on the classpath?")
                       {:symbol sym}))))
@@ -66,10 +75,12 @@
               (seal-deps c true) (select-keys c [:interval-ms :wait-ms :verify]))))
   :stop (when sealer ((resolve-fn 'wf.audit.sealer/stop! "sealer") sealer)))
 
-(defn- identity-fn [n]
+(defn- identity-fn
+  [n]
   (resolve-fn (symbol "wf.service.identity" n) "identity service"))
 
-(defn- identity-service []
+(defn- identity-service
+  []
   ((identity-fn "service") {:ds datasource :kind (:db/kind cfg)}))
 
 (defstate starting-groups
@@ -89,12 +100,14 @@
 ;; True only between a completed start and the beginning of shutdown.
 (defonce ^:private accepting? (atom false))
 
-(defn- ready? []
+(defn- ready?
+  []
   (and @accepting?
        (try (some? (jdbc/execute-one! datasource ["select 1"]))
             (catch Exception _ false))))
 
-(defn- command-service []
+(defn- command-service
+  []
   (let [kind (:db/kind cfg)]
     ((resolve-fn 'wf.service.command/service "command service")
      {:ds datasource :kind kind
@@ -145,7 +158,8 @@
           ((:stop (:otel telemetry)))))
 
 ;; Erasing and purging: `clean` does it on PostgreSQL; on H2 (one process) the service does the same.
-(defn- removal-service []
+(defn- removal-service
+  []
   ((resolve-fn 'wf.service.removal/service "history removal")
    (cond-> {:ds datasource :kind (:db/kind cfg) :seals? (boolean (:enabled? (:audit/seals cfg)))}
      (get-in cfg [:archive :dir])
@@ -207,11 +221,13 @@
   (reset! accepting? true)
   (:port (meta http-server)))
 
-(defn stop []
+(defn stop
+  []
   (reset! accepting? false)
   (mount/stop))
 
-(defn- serve []
+(defn- serve
+  []
   (start {})
   (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable stop))
   (mu/log ::serving :http (select-keys (:http cfg) [:host :port]) :bound-port (:port (meta http-server)))
@@ -237,16 +253,19 @@
     (do (println "usage: wf rebuild [--stream <uuid> | --root <uuid>] [--force]")
         64)))
 
-(defn- migrate-db []
+(defn- migrate-db
+  []
   (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
   (mount/stop))
 
-(defn- read-password [[flag path :as args]]
+(defn- read-password
+  [[flag path :as args]]
   (let [text (cond (empty? args) (slurp *in*)
                    (and (= "--password-file" flag) path (= 2 (count args))) (slurp path))]
     (some-> text (str/replace #"\r?\n\z" ""))))
 
-(defn- create-admin [[user-id & args]]
+(defn- create-admin
+  [[user-id & args]]
   (if-let [password (when user-id (read-password args))]
     (do (mount/start-with-args {} #'cfg #'log-publisher #'datasource #'migrations)
         (try (let [r ((identity-fn "create-admin!") (identity-service) user-id password)]
@@ -256,7 +275,8 @@
     (do (println "usage: wf create-admin <user-id> [--password-file <path>]  (default: stdin)")
         64)))
 
-(defn- verify-opts [args]
+(defn- verify-opts
+  [args]
   (loop [[a v & more :as as] args, opts {}]
     (cond
       (empty? as) opts
@@ -268,14 +288,15 @@
       (= "--json" a) (recur (rest as) (assoc opts :json? true))
       :else nil)))
 
-(defn- print-findings [fs]
+(defn- print-findings
+  [fs]
   (doseq [f fs]
     (println (str "  " (name (:severity f)) " " (name (:type f)) " "
                   (pr-str (update-vals (dissoc f :type :severity) str))))))
 
 (defn- verify-export
   "Checks the export of one month without the database: manifest, signature, checksums, chains,
-  seals and the heads they recorded."
+   seals and the heads they recorded."
   [{:keys [export json?]}]
   (mount/start-with-args {} #'cfg #'log-publisher)
   (try
@@ -290,7 +311,8 @@
       (if (:ok r) 0 1))
     (finally (mount/stop))))
 
-(defn- verify [args]
+(defn- verify
+  [args]
   (if-let [opts (verify-opts args)]
     (if (:export opts)
       (verify-export opts)
@@ -313,7 +335,9 @@
     (do (println "usage: wf verify [--stream <uuid>] [--period <yyyy-mm>] [--from-seal <n>] [--no-anchor] [--json]\n       wf verify --export <yyyy-mm> [--json]")
         64)))
 
-(defn- option [args flag] (some (fn [[a v]] (when (= flag a) v)) (partition-all 2 1 args)))
+(defn- option
+  [args flag]
+  (some (fn [[a v]] (when (= flag a) v)) (partition-all 2 1 args)))
 
 (defn- clean
   "Runs the removal jobs, once or until stopped."
@@ -336,7 +360,8 @@
         0)
       (finally (mount/stop)))))
 
-(defn- redact [args]
+(defn- redact
+  [args]
   (let [target (cond (option args "--run") {:run-id (parse-uuid (option args "--run"))}
                      (option args "--variable") {:variable-id (parse-uuid (option args "--variable"))}
                      (option args "--decision") {:decision-id (parse-uuid (option args "--decision"))})
@@ -355,7 +380,8 @@
       (do (println "usage: wf redact (--run <uuid> | --variable <uuid> | --decision <uuid>) --mode erase|purge --reason <text> [--actor <name>]")
           64))))
 
-(defn- archive [args]
+(defn- archive
+  [args]
   (let [period (option args "--period")
         action (cond (some #{"--list"} args) :list
                      (some #{"--drop"} args) :drop
@@ -394,7 +420,8 @@
        "import in the background (DESIGN 11.5): with --scope full it is stored and --activate then\n"
        "runs it; --history runs or resumes it; --pause and --resume flip the switch any run obeys."))
 
-(defn- import-opts [args]
+(defn- import-opts
+  [args]
   (let [valued {"--source-url" :jdbc-url "--source-user" :user "--schema" :schema "--prefix" :prefix
                 "--zone" :zone "--acknowledge" :acknowledge "--history-file" :history-file}
         flags {"--dry-run" :dry-run "--delta" :delta "--activate" :activate "--verify" :verify
@@ -408,7 +435,8 @@
         (flags a) (recur (rest as) (assoc opts (flags a) true))
         :else nil))))
 
-(defn- import-action [{:keys [scope dry-run delta acknowledge activate verify status history pause resume]}]
+(defn- import-action
+  [{:keys [scope dry-run delta acknowledge activate verify status history pause resume]}]
   (cond scope :scope dry-run :dry-run delta :delta acknowledge :acknowledge activate :activate
         verify :verify status :status history :history pause :pause resume :resume))
 
@@ -487,7 +515,8 @@
       :else (do (println (str "usage: wf <" (str/join "|" (sort ["serve" "migrate-db" "create-admin" "verify" "clean" "redact" "archive" "import" "rebuild"])) ">"))
                 64))))
 
-(defn main [args]
+(defn main
+  [args]
   (let [code (try
                (run args)
                (catch clojure.lang.ExceptionInfo e

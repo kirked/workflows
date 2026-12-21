@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.jobs-test
   "Async continuations, job failure and retry cycles."
   (:require [clojure.test :refer [deftest is testing]]
@@ -7,20 +15,25 @@
             [wf.engine.timer :as timer])
   (:import (java.time Duration Instant)))
 
-(defn- model [body]
+(defn- model
+  [body]
   (first (p/parse (.getBytes (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"
   xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"t\">
   <process id=\"p\" isExecutable=\"true\">" body "</process></definitions>")))))
 
-(defn- flow [from to] (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
+(defn- flow
+  [from to]
+  (str "<sequenceFlow id=\"" from "-" to "\" sourceRef=\"" from "\" targetRef=\"" to "\"/>"))
 
-(defn- jobs [drv]
+(defn- jobs
+  [drv]
   (->> (vals (:jobs (d/open-waits drv)))
        (sort-by #(str (:job-id %)))
        (map #(assoc % :at (get-in (d/state drv) [:tokens (:step-id %) :process-step])))))
 
-(defn- execute! [drv at]
+(defn- execute!
+  [drv at]
   (let [[j] (filter #(= at (:at %)) (jobs drv))]
     (d/execute! drv {:type :job/execute :job-id (:job-id j)})
     (check! drv)))
@@ -52,7 +65,8 @@
     (execute! drv "j")
     (is (ended? drv))))
 
-(defn- boundary [interrupting? async]
+(defn- boundary
+  [interrupting? async]
   (model (str "<startEvent id=\"s\"/><userTask id=\"u\"/>
     <boundaryEvent id=\"t\" attachedToRef=\"u\" cancelActivity=\"" interrupting? "\" " async "=\"true\">
       <timerEventDefinition><timeDuration>PT1H</timeDuration></timerEventDefinition></boundaryEvent>

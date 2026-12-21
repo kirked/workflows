@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.build
   "Pure SQL generation: spec + registry + snippets -> parameterised sqlvec.
-  Table, column and join text comes from the registry and snippets only;
-  user input is reduced to bind parameters or to a registry lookup."
+   Table, column and join text comes from the registry and snippets only;
+   user input is reduced to bind parameters or to a registry lookup."
   (:require [clojure.string :as str]
             [wf.authz.sql :as authz]
             [wf.query.coerce :as coerce]
@@ -19,11 +27,17 @@
   [sep svs]
   (into [(str/join sep (map first svs))] (mapcat rest) svs))
 
-(defn- never [] ["1 = 0"])
+(defn- never
+  []
+  ["1 = 0"])
 
-(defn- fname [k] (if (keyword? k) (name k) (str k)))
+(defn- fname
+  [k]
+  (if (keyword? k) (name k) (str k)))
 
-(defn- kget [m k] (let [v (get m (keyword k))] (if (some? v) v (get m (name k)))))
+(defn- kget
+  [m k]
+  (let [v (get m (keyword k))] (if (some? v) v (get m (name k)))))
 
 ;;; Variables
 
@@ -31,7 +45,7 @@
 
 (defn parse-variables-param
   "Camunda GET form: \"name_op_value,...\" to [{:name :operator :value}]. A value is
-  a boolean, number or string."
+   a boolean, number or string."
   [s]
   (into []
         (comp (remove str/blank?)
@@ -46,14 +60,16 @@
                                      :else v)}))))
         (str/split s #",")))
 
-(defn- num-value [v ctx]
+(defn- num-value
+  [v ctx]
   (cond
     (boolean? v) (if v 1M 0M)
     (number? v) (coerce/->param :num v ctx)
     (or (inst? v) (instance? java.time.temporal.TemporalAccessor v))
     (bigdec (.toEpochMilli ^java.time.Instant (coerce/->instant v)))))
 
-(defn- value-kind [v]
+(defn- value-kind
+  [v]
   (cond (nil? v) :null
         (string? v) :text
         (or (number? v) (boolean? v) (inst? v) (instance? java.time.temporal.TemporalAccessor v)) :num
@@ -61,7 +77,7 @@
 
 (defn- var-cond
   "Predicate on a variables row `a` (alias) for one {name operator value}. opts :names-ic and
-  :values-ic compare names and text values without case."
+   :values-ic compare names and text values without case."
   [snips a c {:keys [names-ic values-ic]}]
   (let [nm  (kget c :name)
         op  (some-> (kget c :operator) name str/lower-case)
@@ -106,7 +122,8 @@
               (err/fail! :bad-variable "Unsupported variable value" {:variable c})))]
       [name-sv value-sv])))
 
-(defn- variables-filter [snips fname* {:keys [mode scope alias]} value opts]
+(defn- variables-filter
+  [snips fname* {:keys [mode scope alias]} value opts]
   (let [conds (cond (string? value) (parse-variables-param value)
                     (sequential? value) (vec value)
                     :else (err/fail! :bad-value (str "Expected a list for " fname*) {:name fname*}))]
@@ -121,7 +138,8 @@
 
 ;;; Filters
 
-(defn- list-value [v ctx]
+(defn- list-value
+  [v ctx]
   (let [vs (coerce/->list v ctx)]
     (when (> (count vs) max-in)
       (err/fail! :too-many-values (str "More than " max-in " values for " (:name ctx)) ctx))
@@ -170,7 +188,8 @@
           ;; a flag: true applies, false is the same as absent (as in Camunda)
           (coerce/->param :bool v ctx) {:joins js :sqls [[(str "(" sql ")")]]})))))
 
-(defn- unknown! [what e names allowed]
+(defn- unknown!
+  [what e names allowed]
   (err/fail! (keyword (str "unknown-" what))
              (str "Unknown " what " " (str/join ", " (map pr-str names))
                   " for " (name (:name e)) "; allowed: " (str/join ", " (sort allowed)))
@@ -178,7 +197,8 @@
 
 ;;; Plan
 
-(defn- style-filters [e style]
+(defn- style-filters
+  [e style]
   (case style
     :compat (:filters e)
     :native (:native-filters e)))
@@ -194,9 +214,12 @@
                 seen))]
     (filter (comp all :alias) (:joins e))))
 
-(defn- col-join [e k] (get-in e [:columns k :join]))
+(defn- col-join
+  [e k]
+  (get-in e [:columns k :join]))
 
-(defn- open-predicate [e spec]
+(defn- open-predicate
+  [e spec]
   (let [o (if (contains? spec :open) (:open spec) true)]
     (cond
       (nil? o) nil
@@ -206,7 +229,8 @@
       o nil
       :else (err/fail! :unsupported (str (name (:name e)) " has no open flag") {:entity (:name e)}))))
 
-(defn- sort-order [x]
+(defn- sort-order
+  [x]
   (case (some-> x name str/lower-case)
     "asc" :asc
     "desc" :desc
@@ -253,7 +277,8 @@
                         (sort-order order)])))
           items)))
 
-(defn- order-frag [snips e x dir]
+(defn- order-frag
+  [snips e x dir]
   (if (map? x)
     (let [{:keys [scope name type]} x]
       [(str "(SELECT xv." (if (= :text type) "text_value" "num_value")
@@ -265,7 +290,8 @@
       (sn/frag snips (if (= dir :asc) :order-asc :order-desc)
                {:col (get-in e [:columns x :expr])}))))
 
-(defn- non-neg [v what]
+(defn- non-neg
+  [v what]
   (let [n (coerce/->param :int v {:name what})]
     (when (neg? n) (err/fail! :bad-value (str what " must not be negative") {:name what :value v}))
     n))
@@ -280,7 +306,8 @@
       (unknown! "filter" e bad (keys fdefs)))
     (vec (keep (fn [[n v]] (apply-filter snippets e n (get fdefs n) v opts)) fs))))
 
-(defn- spec-opts [m]
+(defn- spec-opts
+  [m]
   {:names-ic (:names-ignore-case m) :values-ic (:values-ignore-case m)})
 
 (defn- or-predicate
@@ -290,7 +317,8 @@
     (let [[sql & ps] (sv-join " OR " sqls)]
       (into [(str "(" sql ")")] ps))))
 
-(defn- plan [{:keys [registry snippets] :as engine} spec counting?]
+(defn- plan
+  [{:keys [registry snippets] :as engine} spec counting?]
   (let [e     (assoc (reg/entity registry (:entity spec)) :name (:entity spec))
         style (or (:style spec) :compat)
         fdefs (style-filters e style)
@@ -327,10 +355,12 @@
      :select-joins (->> (:columns e) vals (remove :hidden) (keep :join))
      :order order}))
 
-(defn- from-clause [e wanted]
+(defn- from-clause
+  [e wanted]
   (str (:from e) (apply str (map #(str " " (:sql %)) (join-closure e wanted)))))
 
-(defn- where-clause [where]
+(defn- where-clause
+  [where]
   (when (seq where)
     (let [[sql & ps] (sv-join " AND " where)]
       (into [(str " WHERE " sql)] ps))))
@@ -344,7 +374,7 @@
 
 (defn select
   "{:sqlvec [sql & params] :entity e :style s :limit n :types [..]}. :limit is the
-  page size for native lists; the sqlvec fetches one row more to detect a next page."
+   page size for native lists; the sqlvec fetches one row more to detect a next page."
   [{:keys [snippets] :as engine} spec]
   (let [{:keys [entity style where order filter-joins sort-joins select-joins types]} (plan engine spec false)
         cols   (->> (:columns entity) (remove (comp :hidden val)) (sort-by (comp name key))
@@ -374,4 +404,6 @@
                  (into wps) (into ops) (into pps))
      :entity entity :style style :limit limit :types types}))
 
-(defn select-sqlvec [engine spec] (:sqlvec (select engine spec)))
+(defn select-sqlvec
+  [engine spec]
+  (:sqlvec (select engine spec)))

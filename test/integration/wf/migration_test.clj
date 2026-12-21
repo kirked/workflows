@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.migration-test
   "Process instance migration over HTTP handlers on H2 and, with Docker, PostgreSQL: plan
-  generation and validation, execution, Camunda's errors, the rows that follow the instances, and
-  that rebuilding the projection gives the live tables. The native :run/migrate and :run/modify
-  commands are here too. Behaviour against Camunda is in differential.migration-test."
+   generation and validation, execution, Camunda's errors, the rows that follow the instances, and
+   that rebuilding the projection gives the live tables. The native :run/migrate and :run/modify
+   commands are here too. Behaviour against Camunda is in differential.migration-test."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -19,7 +27,8 @@
             [wf.store.test-db :as test-db])
   (:import (java.io ByteArrayInputStream)))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -47,7 +56,8 @@
 (def ^:private derived
   ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
@@ -61,9 +71,12 @@
                        (map (fn [t] [:t (get t "activityId")]) (get n "childTransitionInstances"))))]
     (vec (walk (:body (call env :get (str "/process-instance/" pi "/activity-instances")))))))
 
-(defn- error [{:keys [status body]}] [status (get body "type") (get body "message")])
+(defn- error
+  [{:keys [status body]}]
+  [status (get body "type") (get body "message")])
 
-(defn- bpmn [body]
+(defn- bpmn
+  [body]
   (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"urn:test\">
   <bpmn:message id=\"M1\" name=\"old\"/><bpmn:message id=\"M2\" name=\"new\"/>
@@ -97,15 +110,18 @@
     <bpmn:sequenceFlow id=\"f3\" sourceRef=\"AS\" targetRef=\"e\"/>
     <bpmn:sequenceFlow id=\"f5\" sourceRef=\"bt2\" targetRef=\"be\"/>"))
 
-(defn- deploy-both! [env]
+(defn- deploy-both!
+  [env]
   (doseq [m [v1 v2]]
     (deploy/deploy! (:deploy env) {:name "m" :resources [{:name "mig.bpmn" :bytes (.getBytes ^String m)}]})))
 
-(defn- definition-ids [env]
+(defn- definition-ids
+  [env]
   (let [ds (:body (call env :get "/process-definition?key=mig&sortBy=version&sortOrder=asc"))]
     (mapv #(get % "id") ds)))
 
-(defn- rows [env table pi]
+(defn- rows
+  [env table pi]
   (->> (jdbc/execute! (:ds env) [(str "SELECT * FROM wf." table " WHERE run_id = ?") (java.util.UUID/fromString pi)]
                       {:builder-fn rs/as-unqualified-lower-maps})
        (filter #(or (not (contains? % :open)) (:open %)))))
@@ -196,7 +212,8 @@
                 (is (= 204 (:status (call env :post (str "/task/" (get t "id") "/complete") {}))))
                 (is (= [[:t "AS"]] (tree env pi)))))))))))
 
-(defn- ncall [env body]
+(defn- ncall
+  [env body]
   (let [text (json/write-json-str body)
         resp ((:handler env) {:request-method :post :uri "/api/commands" :scheme :http
                               :server-name "localhost" :server-port 80

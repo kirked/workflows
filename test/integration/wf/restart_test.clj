@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.restart-test
   "Restart of finished runs over HTTP handlers on H2 and, with Docker, PostgreSQL: results,
-  Camunda's errors, history links, the user operation log and that rebuilding
-  the projection gives the live tables. Behaviour against Camunda is in differential.restart-test."
+   Camunda's errors, history links, the user operation log and that rebuilding
+   the projection gives the live tables. Behaviour against Camunda is in differential.restart-test."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -43,7 +51,8 @@
   </bpmn:process>
 </bpmn:definitions>")
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [ds (datasource/open (assoc cfg :db/pool {:max-size 8}))]
@@ -71,7 +80,8 @@
 (def ^:private derived
   ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
@@ -81,16 +91,21 @@
 (def ^:private derived
   ["runs" "steps" "variables" "tasks" "participants" "incidents" "jobs" "subscriptions"])
 
-(defn- dump [{:keys [ds]}]
+(defn- dump
+  [{:keys [ds]}]
   (into {} (for [t derived]
              [t (set (map #(dissoc % :content)
                           (jdbc/execute! ds [(str "SELECT * FROM wf." t)]
                                          {:builder-fn rs/as-unqualified-lower-maps})))])))
 
 
-(defn- restart [env def body] (call env :post (str "/process-definition/" def "/restart") body))
+(defn- restart
+  [env def body]
+  (call env :post (str "/process-definition/" def "/restart") body))
 
-(defn- error [{:keys [status body]}] [status (get body "type") (get body "message")])
+(defn- error
+  [{:keys [status body]}]
+  [status (get body "type") (get body "message")])
 
 (defn- finish
   "Starts and cancels a run; its id."
@@ -101,7 +116,8 @@
     (call env :delete (str "/process-instance/" pi))
     pi))
 
-(defn- definition-id [env]
+(defn- definition-id
+  [env]
   (get-in (call env :get "/process-definition/key/mod") [:body "id"]))
 
 (deftest restart-runs
@@ -150,7 +166,8 @@
                 (proj/rebuild! (:ds env) {})
                 (is (= before (dump env)))))))))))
 
-(defn- random-instruction [^java.util.Random rnd]
+(defn- random-instruction
+  [^java.util.Random rnd]
   (let [pick #(nth % (.nextInt rnd (count %)))]
     (case (.nextInt rnd 3)
       0 {:type "startBeforeActivity" :activityId (pick ["A" "B" "AS" "S" "X" "Y" "e"])}

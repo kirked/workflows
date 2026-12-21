@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.history.log
   "Camunda's event-based history built from one run's events (DESIGN 8.1): job log, external task
-  log, identity link log, user operation log and variable details. Nothing is stored for them; the
-  events are the source, so the entries are rebuilt on each query.
+   log, identity link log, user operation log and variable details. Nothing is stored for them; the
+   events are the source, so the entries are rebuilt on each query.
 
-  Entries use Camunda's field names. :definition-id is added for the caller to turn into
-  processDefinitionId and processDefinitionKey. Each entry has :at (java.time.Instant) for sorting."
+   Entries use Camunda's field names. :definition-id is added for the caller to turn into
+   processDefinitionId and processDefinitionKey. Each entry has :at (java.time.Instant) for sorting."
   (:require [charred.api :as c]
             [wf.id :as id]
             [wf.query.coerce :as coerce]
@@ -12,22 +20,28 @@
 
 (def ^:private default-retries 3)
 
-(defn- text [x] (some-> x id/uuid->text))
+(defn- text
+  [x]
+  (some-> x id/uuid->text))
 
-(defn- entry-id [e slot]
+(defn- entry-id
+  [e slot]
   (id/uuid->text (row/derived-id "log" (:event-id e) slot)))
 
-(defn- base [{:keys [run-id root-id definition-id]} e]
+(defn- base
+  [{:keys [run-id root-id definition-id]} e]
   {:at (:at e)
    :definitionId definition-id
    :processInstanceId (text run-id)
    :rootProcessInstanceId (text root-id)
    :executionId (text run-id)})
 
-(defn- activity-instance [process-step step-id]
+(defn- activity-instance
+  [process-step step-id]
   (when (and process-step step-id) (id/activity-text process-step step-id)))
 
-(defn- puts [m & kvs]
+(defn- puts
+  [m & kvs]
   (reduce (fn [m [k v]] (cond-> m (some? v) (assoc k v))) m (partition 2 kvs)))
 
 ;;; Job and external task logs
@@ -89,7 +103,8 @@
 
 (def ^:private variable-only #{:variable/set :variable/removed :task/updated})
 
-(defn- task-operation [e action old new]
+(defn- task-operation
+  [e action old new]
   (case action
     :claim {:type "Claim" :property "assignee" :org old :new new}
     :unclaim {:type "Claim" :property "assignee" :org old :new new}
@@ -99,7 +114,9 @@
 
 ;;; Variable details
 
-(defn- var-value [{:keys [value]}] value)
+(defn- var-value
+  [{:keys [value]}]
+  value)
 
 ;;; Reduction
 
@@ -331,7 +348,8 @@
    :removalTime (some-> (:absoluteRemovalTime cfg) coerce/->instant .toEpochMilli) :hierarchical (boolean (:hierarchical cfg))
    :updateInChunks false :chunkSize nil})
 
-(defn- batch-created [e]
+(defn- batch-created
+  [e]
   (let [{:keys [type config items]} (:data e)
         cfg (some-> config (c/read-json :key-fn keyword))
         [op entity props] (get creation-ops type)
@@ -359,7 +377,7 @@
 
 (defn batch-entries
   "User operation entries of a batch stream's decoded `events` (creation, suspension, deletion);
-  each also has :batchId, except those of creation as in Camunda."
+   each also has :batchId, except those of creation as in Camunda."
   [batch-id events]
   (let [e-op (fn [e] (assoc e :op-id (or (:op-id e) (:event-id e))))
         on (fn [e type property new]
@@ -379,7 +397,8 @@
                       nil)))
           events)))
 
-(defn- annotate [entries events]
+(defn- annotate
+  [entries events]
   (let [notes (into {} (comp (filter (comp #{:operation/annotated} :type))
                              (map (fn [e] [(id/uuid->text (get-in e [:data :target-op-id]))
                                            (get-in e [:data :annotation])])))
@@ -394,8 +413,8 @@
 
 (defn entries
   "Log entries of one run: `ctx` is {:run-id :root-id :definition-id}, `events` its decoded
-  events in seq order. Each entry has :log, one of :job :external-task :identity-link
-  :user-operation :detail."
+   events in seq order. Each entry has :log, one of :job :external-task :identity-link
+   :user-operation :detail."
   [ctx events]
   (let [groups (group-types events)]
     (->> events

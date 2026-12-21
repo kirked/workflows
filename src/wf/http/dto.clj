@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.dto
   "Request handling shared by the definition, instance, execution and variable resources, and the
-  mappings from wf.query rows to Camunda 7.24 DTOs."
+   mappings from wf.query rows to Camunda 7.24 DTOs."
   (:require [wf.authz.context :as authz]
             [wf.http.errors :as errors]
             [wf.http.eventvars :as vars]
@@ -23,9 +31,12 @@
   "Incident types the engine raises; Camunda leaves failedActivityId unset on any other."
   #{"failedJob" "failedExternalTask" "unhandledError" "expression"})
 
-(defn bad-request [message] (fail 400 "InvalidRequestException" message))
+(defn bad-request
+  [message]
+  (fail 400 "InvalidRequestException" message))
 
-(defn wrap-errors [handler]
+(defn wrap-errors
+  [handler]
   (fn [req]
     (try
       (handler req)
@@ -39,31 +50,50 @@
             (= :http/variable (:type d)) (errors/error-response 400 (:error-type d) (ex-message e) nil)
             :else (throw e)))))))
 
-(defn ok [body] {:status 200 :body body})
+(defn ok
+  [body]
+  {:status 200 :body body})
 (def no-content {:status 204})
 
-(defn path [req k] (get-in req [:path-params k]))
-(defn path-uuid [req k] (id/text->uuid (path req k)))
-(defn actor [req] (get-in req [:wf/principal :user-id]))
-(defn body [req] (or (:body-params req) {}))
-(defn query [req k] (get-in req [:query-params k]))
-(defn flag [req k] (vars/flag (query req k)))
+(defn path
+  [req k]
+  (get-in req [:path-params k]))
+(defn path-uuid
+  [req k]
+  (id/text->uuid (path req k)))
+(defn actor
+  [req]
+  (get-in req [:wf/principal :user-id]))
+(defn body
+  [req]
+  (or (:body-params req) {}))
+(defn query
+  [req k]
+  (get-in req [:query-params k]))
+(defn flag
+  [req k]
+  (vars/flag (query req k)))
 
-(defn base-url [req prefix]
+(defn base-url
+  [req prefix]
   (str (some-> (:scheme req) name) "://"
        (or (get-in req [:headers "host"]) (str (:server-name req) ":" (:server-port req)))
        prefix))
 
-(defn refuse-tenant [_req] (bad-request "Tenants are not supported: tenantId"))
+(defn refuse-tenant
+  [_req]
+  (bad-request "Tenants are not supported: tenantId"))
 
 ;;; Lists
 
-(defn- paging [req k]
+(defn- paging
+  [req k]
   (when-let [v (query req k)]
     (or (when (re-matches #"-?\d{1,9}" v) (parse-long v))
         (fail 404 "QueryParamException" "HTTP 404 Not Found"))))
 
-(defn- sorting [items allowed]
+(defn- sorting
+  [items allowed]
   (mapv (fn [{:keys [sortBy sortOrder]}]
           (doseq [[k v ok] [["sortBy" sortBy allowed] ["sortOrder" sortOrder #{"asc" "desc"}]]]
             (when (and v (not (ok v)))
@@ -82,7 +112,8 @@
      (when (or (get query-params "sortBy") (get query-params "sortOrder"))
        [{:sortBy (get query-params "sortBy") :sortOrder (get query-params "sortOrder")}])]))
 
-(defn- query-spec [{:keys [engine]} entity sorts req]
+(defn- query-spec
+  [{:keys [engine]} entity sorts req]
   (let [[params sort-items] (request-params req)
         names (set (q/filter-names engine entity :compat))]
     (authz/scoped {:entity entity
@@ -94,7 +125,8 @@
   [svc entity sorts req]
   (query-spec svc entity sorts req))
 
-(defn fetch [{:keys [ds engine]} spec]
+(defn fetch
+  [{:keys [ds engine]} spec]
   (:items (q/fetch! ds engine spec)))
 
 (defn page-rows
@@ -108,7 +140,8 @@
                         :first-result (some-> first-result (max 0))
                         :max-results max-results)))))
 
-(defn count-spec [{:keys [ds engine]} spec]
+(defn count-spec
+  [{:keys [ds engine]} spec]
   {:count (q/count! ds engine (dissoc spec :sort))})
 
 (defn list-rows
@@ -116,7 +149,8 @@
   [svc entity sorts req]
   (page-rows svc (query-spec svc entity sorts req) req))
 
-(defn count-rows [svc entity sorts req]
+(defn count-rows
+  [svc entity sorts req]
   (count-spec svc (query-spec svc entity sorts req)))
 
 ;;; Definitions
@@ -140,7 +174,8 @@
       (fail 400 "InvalidRequestException" "" nil)
       :else days)))
 
-(defn- ttl-days [s]
+(defn- ttl-days
+  [s]
   (when s
     (or (some-> (re-matches #"\d+" s) parse-long)
         (some-> (re-matches #"P(\d+)D" s) second parse-long))))
@@ -167,7 +202,8 @@
 
 ;;; Instances and executions
 
-(defn- infos [{:keys [instances]} rows]
+(defn- infos
+  [{:keys [instances]} rows]
   (instance/definition-info instances (map #(some-> (:definitionId %) id/text->uuid) rows)))
 
 (defn process-instances
@@ -181,7 +217,8 @@
                :definitionKey (:key d)}))
           rows)))
 
-(defn execution [{:keys [id processInstanceId ended]}]
+(defn execution
+  [{:keys [id processInstanceId ended]}]
   {:id id :processInstanceId processInstanceId :ended (boolean ended) :tenantId nil})
 
 ;;; Variables
@@ -195,9 +232,12 @@
                         :meta (:meta r)
                         :file-id (get r :fileId (:file-id r))}))
 
-(defn variable [r] (vars/encode-value (typed r)))
+(defn variable
+  [r]
+  (vars/encode-value (typed r)))
 
-(defn variable-map [rows]
+(defn variable-map
+  [rows]
   (into {} (map (fn [r] [(:name r) (variable r)])) rows))
 
 (defn variable-instances
@@ -227,7 +267,8 @@
 
 ;;; Activity instances
 
-(defn activity-tree [{:keys [run-id definition-text] :as tree}]
+(defn activity-tree
+  [{:keys [run-id definition-text] :as tree}]
   (let [pi (id/uuid->text run-id)
         incidents (fn [n activity]
                     (mapv (fn [i] {:id (id/uuid->text (:incident-id i))

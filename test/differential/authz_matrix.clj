@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.authz-matrix
   "Rule combinations shared by the Camunda run (differential.authz) and wf.authz-test.
-  One resource (deployment) and permission (read); :other is delete.")
+   One resource (deployment) and permission (read); :other is delete.")
 
 (def resource-type 9)
 
@@ -8,7 +16,8 @@
   (for [level [:user :group] effect [:grant :revoke] id [:specific :star]]
     [level effect id]))
 
-(defn- product [n choices]
+(defn- product
+  [n choices]
   (if (zero? n)
     [[]]
     (for [c choices more (product (dec n) choices)] (cons c more))))
@@ -22,7 +31,7 @@
 
 (def matrices
   "Each combo is a vector of [level effect id listed-permission]. :pairs has two
-  groups that disagree."
+   groups that disagree."
   {:full (delay (vec (own-combos own-slots [nil :read :other])))
    :pairs (delay (vec (own-combos (vec (for [level [:group :group2] effect [:grant :revoke]
                                              id [:specific :star]]
@@ -37,7 +46,9 @@
   {:full global-states
    :pairs [[nil nil] [:read nil] [nil :read] [:other :read]]})
 
-(defn- permission [p] (if (= :read p) :read :delete))
+(defn- permission
+  [p]
+  (if (= :read p) :read :delete))
 
 (defn rules
   "wf.authz rules for one combo and global state; `specific` is the resource id."

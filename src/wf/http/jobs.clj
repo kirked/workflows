@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.jobs
   "/job, /job-definition and /incident (Camunda 7.24) over wf.service.job. Mounted under an engine
-  prefix with `routes`. Batch jobs show their `batchId`; the batch form of retries is in wf.http.batch. Not provided:
-  delayed suspension (executionDate), tenants. A start timer's due date cannot be recalculated
-  (400) nor a batch job deleted (400)."
+   prefix with `routes`. Batch jobs show their `batchId`; the batch form of retries is in wf.http.batch. Not provided:
+   delayed suspension (executionDate), tenants. A start timer's due date cannot be recalculated
+   (400) nor a batch job deleted (400)."
   (:require [clojure.string :as str]
             [ring.middleware.params :as params]
             [wf.authz.context :as authz]

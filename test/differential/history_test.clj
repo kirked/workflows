@@ -1,11 +1,19 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.history-test
   "/history (process, activity, task, variable, incident and decision instances, details and the
-  job, external task, identity link and user operation logs) and /metrics against Camunda 7.24
-  and an in-process target on H2. Camunda's job executor must be off; CAMUNDA_USER and
-  CAMUNDA_PASSWORD give its login (default demo). Lists are scoped to this run's instances. By
-  design these differ from Camunda and are not asserted: execution ids, durations, hostnames,
-  process definition versions, and the user operation log entries Camunda records for operations
-  this engine has no event for (see wf.history.log)."
+   job, external task, identity link and user operation logs) and /metrics against Camunda 7.24
+   and an in-process target on H2. Camunda's job executor must be off; CAMUNDA_USER and
+   CAMUNDA_PASSWORD give its login (default demo). Lists are scoped to this run's instances. By
+   design these differ from Camunda and are not asserted: execution ids, durations, hostnames,
+   process definition versions, and the user operation log entries Camunda records for operations
+   this engine has no event for (see wf.history.log)."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clojure.walk :as walk]
@@ -35,9 +43,12 @@
   ([method path body] (cond-> {:method method :path (str "/engine-rest" path)}
                         body (assoc :body body))))
 
-(defn- enc [v] (URLEncoder/encode (str v) "UTF-8"))
+(defn- enc
+  [v]
+  (URLEncoder/encode (str v) "UTF-8"))
 
-(defn- query [path q]
+(defn- query
+  [path q]
   (req :get (str path (when (seq q) "?")
                  (str/join "&" (map (fn [[k v]] (str (name k) "=" (str/replace (enc v) #"%24%7B(\w+)%7D" "\\${$1}")))
                                     q)))))
@@ -52,20 +63,24 @@
    :ignore [[:body "links"] [:body "deploymentTime"] [:body "deployedProcessDefinitions"]]
    :save {:dep [:body "id"] :pd [:body "deployedProcessDefinitions" "hl" "id"]}})
 
-(defn- start [bk who save]
+(defn- start
+  [bk who save]
   (assoc (req :post "/process-definition/key/hl/start"
               {:businessKey (str bk sfx)
                :variables {:who {:value who} :n {:value 1 :type "Integer"}}})
          :ignore [[:body "links"]]
          :save {save [:body "id"]}))
 
-(defn- fetch [bk]
+(defn- fetch
+  [bk]
   (assoc (req :post "/external-task/fetchAndLock"
               {:workerId "w1" :maxTasks 1
                :topics [{:topicName "hl-topic" :lockDuration 100000 :businessKey (str bk sfx)}]})
          :save {:et [:body 0 "id"]}))
 
-(defn- on-task [method suffix & [body]] (req method (str "/task/${t}" suffix) body))
+(defn- on-task
+  [method suffix & [body]]
+  (req method (str "/task/${t}" suffix) body))
 
 (def ^:private failing-execute
   (assoc (req :post "/job/${j}/execute") :ignore [[:body "message"]]))
@@ -428,7 +443,8 @@
           :steps (vec (concat [deploy] setup steps
                               [(assoc (req :delete "/deployment/${dep}") :query {:cascade "true"})]))})))
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 

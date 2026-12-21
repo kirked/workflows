@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.lang
   "Language registry and evaluator protocol (DESIGN 4.5).
-  Settings are the :languages config map {lang {:enabled :contexts :limits :plugin}}.
-  Expressions that are not conditions, scripts, listeners or DMN cells (mappings, names, topics,
-  timers) are in the :mapping context."
+   Settings are the :languages config map {lang {:enabled :contexts :limits :plugin}}.
+   Expressions that are not conditions, scripts, listeners or DMN cells (mappings, names, topics,
+   timers) are in the :mapping context."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [wf.el :as el]
@@ -54,17 +62,20 @@
              (throw e)))))
   (referenced-names [_ ast] (el/refs ast)))
 
-(defn- scala-seq [^Iterator it]
+(defn- scala-seq
+  [^Iterator it]
   (loop [acc []] (if (.hasNext it) (recur (conj acc (.next it))) acc)))
 
-(defn- scala-children [x]
+(defn- scala-children
+  [x]
   (cond
     (instance? camundajar.impl.scala.Product x)
     (scala-seq (.productIterator ^camundajar.impl.scala.Product x))
     (instance? camundajar.impl.scala.collection.Iterable x)
     (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable x))))
 
-(defn- ref-names [x]
+(defn- ref-names
+  [x]
   (when (instance? org.camunda.feel.syntaxtree.Ref x)
     (scala-seq (.iterator ^camundajar.impl.scala.collection.Iterable (.names ^org.camunda.feel.syntaxtree.Ref x)))))
 
@@ -122,7 +133,8 @@
         (require plugin)
         (@registry lang))))
 
-(defn enabled? [settings lang]
+(defn enabled?
+  [settings lang]
   (get-in settings [lang :enabled] (contains? #{:juel :feel} lang)))
 
 (defn denial
@@ -137,7 +149,8 @@
       (str "language " (name lang) " is not allowed in context " context
            " (setting " setting " :contexts)"))))
 
-(defn limits [settings lang]
+(defn limits
+  [settings lang]
   (merge default-limits (get-in settings [lang :limits])))
 
 ;;; in-process evaluator
@@ -166,7 +179,8 @@
                  (coll? x) (some #(walk % (inc depth)) x)))]
     (walk v 0)))
 
-(defn- run* [language text ctx {:keys [max-depth] :as lim}]
+(defn- run*
+  [language text ctx {:keys [max-depth] :as lim}]
   (try
     (if (> (nesting text) max-depth)
       {:error (str "expression is nested deeper than " max-depth)}
@@ -188,15 +202,16 @@
 
 (def pool-defaults
   "In-process evaluation: :max-threads, :queue (waiting evaluations), :max-stuck (timed-out
-  evaluations still running that suspend evaluation) and :quarantine-ms (how long an expression
-  that timed out is refused)."
+   evaluations still running that suspend evaluation) and :quarantine-ms (how long an expression
+   that timed out is refused)."
   {:max-threads 16 :queue 64 :max-stuck 8 :quarantine-ms 60000})
 
 (def ^:private thread-factory
   (reify ThreadFactory
     (newThread [_ r] (doto (Thread. r "wf-eval") (.setDaemon true)))))
 
-(defn- make-state [{:keys [max-threads queue] :as cfg}]
+(defn- make-state
+  [{:keys [max-threads queue] :as cfg}]
   (assoc cfg
          :pool (doto (ThreadPoolExecutor. max-threads max-threads 30 TimeUnit/SECONDS
                                           (ArrayBlockingQueue. queue) thread-factory)
@@ -210,12 +225,13 @@
 
 (defn configure!
   "Replaces the in-process pool settings (see pool-defaults); evaluations already running finish
-  on the old pool."
+   on the old pool."
   [opts]
   (let [old (first (reset-vals! pool-state (make-state (merge pool-defaults opts))))]
     (some-> ^ThreadPoolExecutor (:pool old) .shutdown)))
 
-(defn- current []
+(defn- current
+  []
   (or @pool-state (swap! pool-state #(or % (make-state pool-defaults)))))
 
 (defn stats
@@ -229,7 +245,7 @@
 
 (defn- tracked
   "A task for run* that keeps the stuck count: st is 0 queued, 1 running, 2 abandoned by its caller
-  while running, 3 finished, 4 withdrawn."
+   while running, 3 finished, 4 withdrawn."
   [{:keys [^AtomicInteger stuck quarantine]} ^AtomicInteger st qk f]
   (fn []
     (when (.compareAndSet st 0 1)
@@ -239,7 +255,8 @@
                (.decrementAndGet stuck)
                (swap! quarantine dissoc qk)))))))
 
-(defn- refusal [^AtomicLong rejected msg]
+(defn- refusal
+  [^AtomicLong rejected msg]
   (.incrementAndGet rejected)
   {:error msg})
 

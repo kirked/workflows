@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.definitions
   "Import of deployments, process definitions and decisions (DESIGN 11.3 step 2). Each Camunda
-  deployment is deployed again in the order it was made, under its own deployment and definition
-  ids and its own time, so versions come out as in the source. Resources wf cannot take (CMMN,
-  forms, invalid models) are reported and their instances are skipped later. Definitions that are
-  suspended in the source are suspended afterwards. Start events are not armed until activation."
+   deployment is deployed again in the order it was made, under its own deployment and definition
+   ids and its own time, so versions come out as in the source. Resources wf cannot take (CMMN,
+   forms, invalid models) are reported and their instances are skipped later. Definitions that are
+   suspended in the source are suspended afterwards. Start events are not armed until activation."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.import.ids :as ids]
@@ -12,11 +20,14 @@
             [wf.service.definition :as definition]
             [wf.service.deploy :as deploy]))
 
-(defn- kind-of [name]
+(defn- kind-of
+  [name]
   (cond (re-find #"(?i)\.(bpmn|bpmn20\.xml)$" name) :bpmn
         (re-find #"(?i)\.dmn$" name) :dmn))
 
-(defn- media-type [kind] (case kind :bpmn "application/xml" :dmn "application/xml"))
+(defn- media-type
+  [kind]
+  (case kind :bpmn "application/xml" :dmn "application/xml"))
 
 (defn- deploy-once!
   [dsvc dep resources preset]
@@ -29,7 +40,7 @@
 
 (defn import!
   "Imports every deployment not yet done; `defsvc` (wf.service.definition) suspends the definitions
-  that are suspended in the source. Returns {:deployments n :definitions n :suspended n :skipped [..]}."
+   that are suspended in the source. Returns {:deployments n :definitions n :suspended n :skipped [..]}."
   [{:keys [ds] :as isvc} dsvc defsvc src]
   (let [procs (group-by :deployment-id (source/process-definitions src))
         decs (group-by :deployment-id (source/decision-definitions src))

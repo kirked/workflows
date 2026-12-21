@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.native-coverage-test
   "Phase 10 exit: the native API covers everything the engine does (DESIGN 8.4). Every operation
-  of the compatible API in api-coverage.tsv maps to a native command, resource, report or route,
-  or is a listed exception with its reason; every queryable entity has a native resource; every
-  command the engine runs is a native command or an internal one. A new compatible operation,
-  entity or engine command fails this test until it is mapped or excepted, and what a rule names
-  must exist and be in GET /api/schema."
+   of the compatible API in api-coverage.tsv maps to a native command, resource, report or route,
+   or is a listed exception with its reason; every queryable entity has a native resource; every
+   command the engine runs is a native command or an internal one. A new compatible operation,
+   entity or engine command fails this test until it is mapped or excepted, and what a rule names
+   must exist and be in GET /api/schema."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.set :as set]
@@ -26,7 +34,8 @@
 
 ;;; Compatible operations
 
-(defn- operations []
+(defn- operations
+  []
   (with-open [rdr (io/reader (io/file "test/integration/wf/http/api-coverage.tsv"))]
     (vec (for [line (rest (line-seq rdr))
                :let [[id method path status] (str/split line #"\t")]]
@@ -207,12 +216,14 @@
      [#{:get} #"/metrics" (rep "metrics")]
      [#{:get} #"/metrics/\{metrics-name\}/sum" [:route :get "/api/reports/metrics/{name}/sum"]]]))
 
-(defn- match [{:keys [method path]}]
+(defn- match
+  [{:keys [method path]}]
   (some (fn [[methods re target :as rule]]
           (when (and (methods method) (re-matches re path)) rule))
         rules))
 
-(defn- target-of [{:keys [status] :as op}]
+(defn- target-of
+  [{:keys [status] :as op}]
   (case status
     :deferred [:except "forms are deferred (DESIGN 8.1)"]
     :not-provided [:except "tenants and telemetry are not provided (DESIGN 8.1)"]
@@ -252,7 +263,8 @@
    :decision "decisions" :history-decision-instance "decisions"
    :filter nil})
 
-(defn- schema-and-routes [f]
+(defn- schema-and-routes
+  [f]
   (let [[cfg stop] (test-db/fresh-db :h2)]
     (try
       (with-open [admin (datasource/open cfg)]

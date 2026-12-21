@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.rolling-upgrade-test
   "Two service nodes on one PostgreSQL behind a minimal in-JVM load balancer (raw sockets,
-  one request per backend connection). Covers a rolling restart under steady load, the balancer's
-  idle timeout against long polls, and whether a client disconnect reaches the backend."
+   one request per backend connection). Covers a rolling restart under steady load, the balancer's
+   idle timeout against long polls, and whether a client disconnect reaches the backend."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -36,9 +44,12 @@
 
 ;;; Load balancer
 
-(defn- ascii ^bytes [^String s] (.getBytes s StandardCharsets/ISO_8859_1))
+(defn- ascii
+  ^bytes [^String s]
+  (.getBytes s StandardCharsets/ISO_8859_1))
 
-(defn- read-line* [^InputStream in]
+(defn- read-line*
+  [^InputStream in]
   (let [b (ByteArrayOutputStream.)]
     (loop [prev -1]
       (let [c (.read in)]
@@ -64,7 +75,8 @@
                            ["Connection: close"]))
        :body body})))
 
-(defn- write-status [^OutputStream out status text]
+(defn- write-status
+  [^OutputStream out status text]
   (.write out (ascii (str "HTTP/1.1 " status " " text "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")))
   (.flush out))
 
@@ -80,7 +92,8 @@
                    (catch java.io.IOException _ (swap! healthy disj p) nil))))
           (range n))))
 
-(defn- serve-connection [{:keys [idle-ms propagate? stats] :as lb} ^Socket client]
+(defn- serve-connection
+  [{:keys [idle-ms propagate? stats] :as lb} ^Socket client]
   (try
     (let [in (.getInputStream client)
           out (.getOutputStream client)]
@@ -121,7 +134,8 @@
     (catch Exception _ nil)
     (finally (try (.close client) (catch Exception _ nil)))))
 
-(defn- ready-port? [port]
+(defn- ready-port?
+  [port]
   (try
     (with-open [s (Socket.)]
       (.connect s (InetSocketAddress. "127.0.0.1" (int port)) 500)
@@ -133,7 +147,7 @@
 
 (defn- start-lb
   "Backends are ports (a vector, read each connection). Settings are atoms so tests can change
-  them: :idle-ms (no byte from the backend), :propagate? (close the backend on client close)."
+   them: :idle-ms (no byte from the backend), :propagate? (close the backend on client close)."
   [backends {:keys [idle-ms propagate?]}]
   (let [ss (ServerSocket. 0 128 (java.net.InetAddress/getByName "127.0.0.1"))
         running (atom true)
@@ -155,7 +169,8 @@
 
 ;;; Nodes
 
-(defn- start-node [cfg port]
+(defn- start-node
+  [cfg port]
   (let [ds (doto (com.zaxxer.hikari.HikariDataSource.)
              (.setJdbcUrl (:db/url cfg)) (.setUsername (:db/user cfg))
              (.setPassword (:db/password cfg)) (.setMaximumPoolSize 8)
@@ -217,7 +232,8 @@
        [(.statusCode resp) (when (seq b) (try (json/read-json b) (catch Exception _ b)))])
      (catch Exception e [:error (str (class e))]))))
 
-(defn- deploy! [port]
+(defn- deploy!
+  [port]
   (let [b "xxBOUNDARYxx"
         part (str "--" b "\r\nContent-Disposition: form-data; name=\"a\"; filename=\"roll.bpmn\"\r\n"
                   "Content-Type: application/octet-stream\r\n\r\n" model "\r\n--" b "--\r\n")
@@ -227,19 +243,25 @@
         resp (.send ^HttpClient http req (HttpResponse$BodyHandlers/ofString))]
     (assert (= 200 (.statusCode resp)) (.body resp))))
 
-(defn- fetch [port worker wait-ms lock-ms]
+(defn- fetch
+  [port worker wait-ms lock-ms]
   (call port :post "/external-task/fetchAndLock"
         {:workerId worker :maxTasks 5 :asyncResponseTimeout wait-ms
          :topics [{:topicName "roll" :lockDuration lock-ms}]}
         (+ wait-ms 30000)))
 
-(defn- count-of [port path] (get (second (call port :get path)) "count"))
+(defn- count-of
+  [port path]
+  (get (second (call port :get path)) "count"))
 
-(defn- sleep [ms] (Thread/sleep (long ms)))
+(defn- sleep
+  [ms]
+  (Thread/sleep (long ms)))
 
 ;;; Tests
 
-(defn- rolling-restart [drain?]
+(defn- rolling-restart
+  [drain?]
   (with-cluster {:idle-ms 20000 :propagate? true}
     (fn [{:keys [lb cfg nodes]}]
       (deploy! (:port (first @nodes)))

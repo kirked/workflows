@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.openapi
   "Generates Malli schemas (EDN data) from the Camunda OpenAPI document.
-  Dev tool: `(write!)` regenerates resources/openapi/camunda-7.24.malli.edn."
+   Dev tool: `(write!)` regenerates resources/openapi/camunda-7.24.malli.edn."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.pprint :as pp]
@@ -11,16 +19,19 @@
 (def output-file "resources/openapi/camunda-7.24.malli.edn")
 
 ;; keys that do not round-trip through the EDN reader stay strings
-(defn- prop-key [k]
+(defn- prop-key
+  [k]
   (let [kw (keyword k)]
     (if (= kw (read-string (pr-str kw))) kw k)))
 
-(defn- ref-key [ref]
+(defn- ref-key
+  [ref]
   (keyword "camunda" (subs ref (count "#/components/schemas/"))))
 
 (declare ->malli)
 
-(defn- object->malli [{:strs [properties required additionalProperties]}]
+(defn- object->malli
+  [{:strs [properties required additionalProperties]}]
   (let [req (set required)
         props (for [[k v] properties]
                 (let [k (try (prop-key k) (catch Exception _ k))]
@@ -36,7 +47,8 @@
 
       :else (into [:map] props))))
 
-(defn- ->malli* [{:strs [type enum items properties] :as s}]
+(defn- ->malli*
+  [{:strs [type enum items properties] :as s}]
   (cond
     (get s "$ref") [:ref (ref-key (get s "$ref"))]
     (get s "allOf") (into [:and] (map ->malli) (get s "allOf"))
@@ -50,17 +62,21 @@
     (= type "boolean") :boolean
     :else :any))
 
-(defn- ->malli [s]
+(defn- ->malli
+  [s]
   (let [m (->malli* s)]
     (if (get s "nullable") [:maybe m] m)))
 
-(defn- json-schema [content]
+(defn- json-schema
+  [content]
   (get-in content ["application/json" "schema"]))
 
-(defn- param [{:strs [name required schema]}]
+(defn- param
+  [{:strs [name required schema]}]
   {:name name :required (boolean required) :schema (->malli (or schema {}))})
 
-(defn- operation [path method {:strs [operationId parameters requestBody responses]}]
+(defn- operation
+  [path method {:strs [operationId parameters requestBody responses]}]
   (let [by-in (group-by #(get % "in") parameters)
         body (some-> requestBody (get "content") json-schema)]
     [operationId
@@ -89,7 +105,8 @@
 
 (def overrides-resource "openapi/overrides.edn")
 
-(defn- apply-override [doc {:keys [at set ops response]}]
+(defn- apply-override
+  [doc {:keys [at set ops response]}]
   (cond
     at (if (nil? set)
          (update-in doc (butlast at) dissoc (last at))
@@ -114,7 +131,8 @@
         overrides (some-> (io/resource overrides-resource) slurp read-string)]
     (reduce apply-override doc overrides)))
 
-(defn write! []
+(defn write!
+  []
   (let [out (generate (read-doc))]
     (binding [*print-namespace-maps* false]
       (spit output-file (with-out-str (pp/pprint out))))
@@ -125,7 +143,8 @@
   []
   (some-> (io/resource "openapi/camunda-7.24.malli.edn") slurp read-string))
 
-(defn registry [{:keys [registry]}]
+(defn registry
+  [{:keys [registry]}]
   (merge (m/default-schemas) registry))
 
 (defn operation-schema

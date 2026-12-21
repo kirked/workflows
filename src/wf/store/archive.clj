@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.archive
   "Partition and row operations behind `archive` (DESIGN 6.6), PostgreSQL only. The DDL runs as
-  the owner of the tables: DETACH PARTITION ... CONCURRENTLY cannot run inside a function, so it
-  cannot be delegated to a definer function the way partition creation is. Table names come from
-  constants and a validated month, never from input."
+   the owner of the tables: DETACH PARTITION ... CONCURRENTLY cannot run inside a function, so it
+   cannot be delegated to a definer function the way partition creation is. Table names come from
+   constants and a validated month, never from input."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [next.jdbc :as jdbc]
@@ -17,10 +25,12 @@
     (str "wf." t)
     (str "wf_part." t "_closed")))
 
-(defn- q [ds sql & params]
+(defn- q
+  [ds sql & params]
   (jdbc/execute! ds (into [sql] params) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- ddl! [ds sql]
+(defn- ddl!
+  [ds sql]
   (with-open [c (jdbc/get-connection ds)]
     (.setAutoCommit c true)
     (jdbc/execute! c [sql])))
@@ -38,14 +48,14 @@
 
 (defn detach!
   "Detaches the month's partition of `t` without blocking readers or writers of the rest; picks
-  up a detach that an earlier run left pending."
+   up a detach that an earlier run left pending."
   [ds t ^LocalDate p {:keys [pending?]}]
   (ddl! ds (str "ALTER TABLE " (parent-of t) " DETACH PARTITION " (export/table-of t p)
                 (if pending? " FINALIZE" " CONCURRENTLY"))))
 
 (defn attach!
   "Attaches the month's table of `t`; a CHECK on the bounds spares the scan that validating them
-  would hold the table for."
+   would hold the table for."
   [ds t ^LocalDate p]
   (let [tbl (export/table-of t p)
         lo (str p)
@@ -56,15 +66,16 @@
                   " FOR VALUES FROM ('" lo "') TO ('" hi "')"))
     (ddl! ds (str "ALTER TABLE " tbl " DROP CONSTRAINT " c))))
 
-(defn drop-table! [ds t ^LocalDate p]
+(defn drop-table!
+  [ds t ^LocalDate p]
   (ddl! ds (str "DROP TABLE IF EXISTS " (export/table-of t p))))
 
 ;;; What stands in the way
 
 (defn open-roots
   "Ids of the open runs that started in the month (every open run has an open root in its own
-  month or an earlier one, so the roots are the runs whose root is themselves) and of the open
-  standalone tasks created in it."
+   month or an earlier one, so the roots are the runs whose root is themselves) and of the open
+   standalone tasks created in it."
   [ds ^LocalDate p]
   {:runs (mapv :run_id (q ds "SELECT run_id FROM wf.runs WHERE open AND period = ? AND root_id = run_id ORDER BY started_at"
                           (java.sql.Date/valueOf p)))
@@ -80,17 +91,19 @@
               (filter #(= (str p) (get % "period"))))
         (q ds "SELECT CAST(payload AS text) AS payload FROM wf.jobs WHERE kind = 'removal'")))
 
-(defn last-sealed-event [ds]
+(defn last-sealed-event
+  [ds]
   (or (:last_event_id (first (q ds "SELECT last_event_id FROM wf.seals ORDER BY seal_id DESC LIMIT 1"))) 0))
 
-(defn period-max-event [ds ^LocalDate p]
+(defn period-max-event
+  [ds ^LocalDate p]
   (:m (first (q ds "SELECT max(event_id) AS m FROM wf.events WHERE period = ?" (java.sql.Date/valueOf p)))))
 
 ;;; Moving open work forward
 
 (defn move-run-tree!
   "Moves the rows of the run tree under `root-id` from month `from` to `to` in one transaction,
-  after locking the root as every command does. Hashes exclude `period`, so nothing else changes."
+   after locking the root as every command does. Hashes exclude `period`, so nothing else changes."
   [ds root-id ^LocalDate from ^LocalDate to]
   (jdbc/with-transaction [tx ds]
     (when (seq (q tx "SELECT 1 FROM wf.runs WHERE run_id = ? AND open AND period = ? FOR UPDATE"
@@ -123,7 +136,7 @@
 
 (defn erase-in-detached!
   "What `clean` does to events and files, applied to a month's detached tables. `item`:
-  {:stream-id :seqs :mode}."
+   {:stream-id :seqs :mode}."
   [ds ^LocalDate p {:keys [stream-id seqs mode]}]
   (let [ev (export/table-of "events" p)
         fl (export/table-of "files" p)

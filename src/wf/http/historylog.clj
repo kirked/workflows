@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.historylog
   "/history/detail, job-log, external-task-log, identity-link-log and user-operation of Camunda
-  7.24. They are queries on events (wf.history.log): the visible runs come from the history
-  process instance entity, so authorization is the same; their events are read and turned into
-  entries, then filtered, sorted and paged in memory (DESIGN D6: no query looks inside JSON).
-  Runs are the unit of reading, so a query without a process instance or definition filter reads
-  every visible run (at most `max-runs`).
-  Differences from Camunda: no job definition ids, hostnames or removal times; the user operation
-  log covers task, identity link, variable, process instance and job operations; standalone tasks
-  and form fields are not logged."
+   7.24. They are queries on events (wf.history.log): the visible runs come from the history
+   process instance entity, so authorization is the same; their events are read and turned into
+   entries, then filtered, sorted and paged in memory (DESIGN D6: no query looks inside JSON).
+   Runs are the unit of reading, so a query without a process instance or definition filter reads
+   every visible run (at most `max-runs`).
+   Differences from Camunda: no job definition ids, hostnames or removal times; the user operation
+   log covers task, identity link, variable, process instance and job operations; standalone tasks
+   and form fields are not logged."
   (:require [clojure.string :as str]
             [wf.authz.context :as authz]
             [wf.history.log :as log]
@@ -25,12 +33,14 @@
 
 ;;; Reading
 
-(defn- listed [v]
+(defn- listed
+  [v]
   (cond (string? v) (into [] (comp (map str/trim) (remove str/blank?)) (str/split v #","))
         (sequential? v) (vec v)
         :else [v]))
 
-(defn- run-filter [params]
+(defn- run-filter
+  [params]
   (let [one (fn [k] (get params k))]
     (cond-> {}
       (one "processInstanceId") (assoc "processInstanceId" (one "processInstanceId"))
@@ -39,12 +49,14 @@
       (one "processDefinitionId") (assoc "processDefinitionId" (:id (id/parse-definition (one "processDefinitionId"))))
       (one "processDefinitionKey") (assoc "processDefinitionKey" (one "processDefinitionKey")))))
 
-(defn- visible-runs [svc params]
+(defn- visible-runs
+  [svc params]
   (dto/fetch svc (authz/scoped {:entity :history-process-instance :open :any
                                 :filter (run-filter params)
                                 :max-results max-runs})))
 
-(defn- entries-of [{:keys [command ds instances]} runs]
+(defn- entries-of
+  [{:keys [command ds instances]} runs]
   (let [store (:store command)
         infos (instance/definition-info
                instances (map #(some-> (:processDefinitionId %) id/text->uuid) runs))]
@@ -87,31 +99,41 @@
 
 ;;; Filters and sorts
 
-(defn- flag? [params k] (vars/flag (get params k)))
+(defn- flag?
+  [params k]
+  (vars/flag (get params k)))
 
-(defn- in? [params k f]
+(defn- in?
+  [params k f]
   (when-let [v (get params k)] (let [s (set (listed v))] (fn [e] (contains? s (str (f e)))))))
 
-(defn- eq [params k f]
+(defn- eq
+  [params k f]
   (when-let [v (get params k)] (fn [e] (= (str v) (str (f e))))))
 
-(defn- num-cmp [params k f cmp]
+(defn- num-cmp
+  [params k f cmp]
   (when-let [v (some-> (get params k) str parse-long)] (fn [e] (some-> (f e) (cmp v)))))
 
-(defn- date-cmp [params k f cmp]
+(defn- date-cmp
+  [params k f cmp]
   (when-let [v (some-> (get params k) coerce/->instant)]
     (fn [e] (when-let [t (f e)] (cmp (compare t v) 0)))))
 
-(defn- logs [params & ks]
+(defn- logs
+  [params & ks]
   (for [k ks :when (flag? params k)] (fn [e] (get e (keyword k)))))
 
-(defn- tenant [params]
+(defn- tenant
+  [params]
   (when (get params "tenantIdIn") (constantly false)))
 
-(defn- predicates [filters params]
+(defn- predicates
+  [filters params]
   (into [] (remove nil?) (concat (filters params) [(tenant params)])))
 
-(defn- job-filters [p]
+(defn- job-filters
+  [p]
   (concat
    [(eq p "logId" :id) (eq p "jobId" :jobId) (eq p "jobExceptionMessage" :jobExceptionMessage)
     (eq p "jobDefinitionType" :jobDefinitionType)
@@ -123,7 +145,8 @@
     (num-cmp p "jobPriorityHigherThanOrEquals" :jobPriority >=)]
    (logs p "creationLog" "failureLog" "successLog" "deletionLog")))
 
-(defn- external-filters [p]
+(defn- external-filters
+  [p]
   (concat
    [(eq p "logId" :id) (eq p "externalTaskId" :externalTaskId) (eq p "topicName" :topicName)
     (eq p "workerId" :workerId) (eq p "errorMessage" :errorMessage)
@@ -134,13 +157,15 @@
     (num-cmp p "priorityHigherThanOrEquals" :priority >=)]
    (logs p "creationLog" "failureLog" "successLog" "deletionLog")))
 
-(defn- identity-filters [p]
+(defn- identity-filters
+  [p]
   [(eq p "type" :type) (eq p "userId" :userId) (eq p "groupId" :groupId) (eq p "taskId" :taskId)
    (eq p "processDefinitionId" :processDefinitionId) (eq p "processDefinitionKey" :processDefinitionKey)
    (eq p "operationType" :operationType) (eq p "assignerId" :assignerId)
    (date-cmp p "dateBefore" :at <=) (date-cmp p "dateAfter" :at >=)])
 
-(defn- operation-filters [p]
+(defn- operation-filters
+  [p]
   [(eq p "processDefinitionId" :processDefinitionId) (eq p "processDefinitionKey" :processDefinitionKey)
    (eq p "processInstanceId" :processInstanceId) (eq p "executionId" :executionId)
    (eq p "taskId" :taskId) (eq p "jobId" :jobId) (eq p "userId" :userId)
@@ -152,7 +177,8 @@
              (get p "jobDefinitionId"))
      (constantly false))])
 
-(defn- detail-filters [p]
+(defn- detail-filters
+  [p]
   [(eq p "processInstanceId" :processInstanceId) (in? p "processInstanceIdIn" :processInstanceId)
    (eq p "executionId" :executionId) (eq p "taskId" :taskId)
    (eq p "activityInstanceId" :activityInstanceId) (eq p "variableInstanceId" :variableInstanceId)
@@ -167,18 +193,24 @@
      (constantly false))
    (date-cmp p "occurredBefore" :at <=) (date-cmp p "occurredAfter" :at >=)])
 
-(defn- sort-key [m k] (get m k))
+(defn- sort-key
+  [m k]
+  (get m k))
 
 ;;; Output
 
-(defn- time-text [t] (some-> t coerce/format-date))
+(defn- time-text
+  [t]
+  (some-> t coerce/format-date))
 
-(defn- out [timestamp-key {:keys [at] :as e}]
+(defn- out
+  [timestamp-key {:keys [at] :as e}]
   (-> (dissoc e :at :ord :log :details :definitionId)
       (assoc timestamp-key (time-text at))
       (update-vals #(if (instance? java.time.Instant %) (time-text %) %))))
 
-(defn- detail-out [e]
+(defn- detail-out
+  [e]
   (let [{:keys [value]} e
         v (some-> value vars/encode-value)]
     (-> (out :time e)
@@ -193,12 +225,14 @@
 
 ;;; Routes
 
-(defn- params-of [req]
+(defn- params-of
+  [req]
   (if (= :post (:request-method req))
     (update-keys (dto/body req) name)
     (:query-params req)))
 
-(defn- sorting [req]
+(defn- sorting
+  [req]
   (let [post? (= :post (:request-method req))
         p (params-of req)
         items (if post?
@@ -207,10 +241,12 @@
                   [{:sortBy (get p "sortBy") :sortOrder (get p "sortOrder")}]))]
     items))
 
-(defn- compare-nil-first [a b]
+(defn- compare-nil-first
+  [a b]
   (cond (and (nil? a) (nil? b)) 0 (nil? a) -1 (nil? b) 1 :else (compare a b)))
 
-(defn- sorted [entries sorts items]
+(defn- sorted
+  [entries sorts items]
   (let [keyed (mapv (fn [{:keys [sortBy sortOrder]}]
                       (when-not (and sortBy sortOrder)
                         (dto/bad-request "Only a single sorting parameter specified. sortBy and sortOrder required"))
@@ -231,7 +267,8 @@
                   0))
             base))))
 
-(defn- paged [entries req]
+(defn- paged
+  [entries req]
   (let [n (fn [k]
             (when-let [v (dto/query req k)]
               (or (when (re-matches #"-?\d{1,9}" v) (parse-long v))
@@ -242,7 +279,8 @@
       []
       (cond->> (drop from entries) size (take size)))))
 
-(defn- matching [svc kind filters req]
+(defn- matching
+  [svc kind filters req]
   (let [p (params-of req)
         preds (predicates filters p)]
     (->> (entries-for svc kind (visible-runs svc p))

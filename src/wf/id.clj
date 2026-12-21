@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.id
   "Identifiers (DESIGN 6.8): UUIDv7 generation and API text <-> UUID conversion."
   (:require [clojure.string :as str])
@@ -12,7 +20,9 @@
 
 (def ^:private ^SecureRandom secure-random (SecureRandom.))
 
-(defn- system-random ^long [] (.nextLong secure-random))
+(defn- system-random
+  ^long []
+  (.nextLong secure-random))
 
 (defn- make-uuid
   "Version 7 layout: 48 bit ms, version, 12 bit counter, variant, 62 random bits."
@@ -22,8 +32,8 @@
 
 (defn make-generator
   "Returns a thread-safe zero-arg fn producing UUIDv7s that increase strictly,
-  even within one millisecond or if the clock steps back. clock: fn -> epoch
-  ms; random: fn -> long. Both default to the system's."
+   even within one millisecond or if the clock steps back. clock: fn -> epoch
+   ms; random: fn -> long. Both default to the system's."
   ([] (make-generator System/currentTimeMillis system-random))
   ([clock random]
    (let [state (volatile! [-1 0])]
@@ -40,26 +50,30 @@
 
 (def ^:private default-generator (make-generator))
 
-(defn uuid7 "A new UUIDv7." ^UUID [] (default-generator))
+(defn uuid7 "A new UUIDv7."
+  ^UUID []
+  (default-generator))
 
 ;;; Ordering and bytes
 
 (defn compare-uuid
   "Unsigned 128 bit comparison; matches byte-wise and lower case text order
-  (java.util.UUID/compareTo is signed)."
+   (java.util.UUID/compareTo is signed)."
   ^long [^UUID a ^UUID b]
   (let [c (Long/compareUnsigned (.getMostSignificantBits a) (.getMostSignificantBits b))]
     (if (zero? c)
       (Long/compareUnsigned (.getLeastSignificantBits a) (.getLeastSignificantBits b))
       c)))
 
-(defn uuid->bytes ^bytes [^UUID u]
+(defn uuid->bytes
+  ^bytes [^UUID u]
   (-> (ByteBuffer/allocate 16)
       (.putLong (.getMostSignificantBits u))
       (.putLong (.getLeastSignificantBits u))
       (.array)))
 
-(defn bytes->uuid ^UUID [^bytes bs]
+(defn bytes->uuid
+  ^UUID [^bytes bs]
   (let [bb (ByteBuffer/wrap bs)]
     (UUID. (.getLong bb) (.getLong bb))))
 
@@ -78,7 +92,9 @@
   ^UUID [^String period]
   (UUID/nameUUIDFromBytes (.getBytes (str "wf-period:" period) StandardCharsets/UTF_8)))
 
-(defn version ^long [^UUID u] (bit-and (bit-shift-right (.getMostSignificantBits u) 12) 0xF))
+(defn version
+  ^long [^UUID u]
+  (bit-and (bit-shift-right (.getMostSignificantBits u) 12) 0xF))
 
 ;;; API text <-> UUID
 
@@ -90,7 +106,8 @@
 ;; number (62 bits). Hashes set the top msb bit, so the two never collide.
 (def ^:private max-number (bit-shift-left 1 62))
 
-(defn- number->uuid ^UUID [^long n]
+(defn- number->uuid
+  ^UUID [^long n]
   (UUID. v8-bits (bit-or Long/MIN_VALUE n)))
 
 (defn- uuid->number
@@ -100,7 +117,8 @@
              (neg? (.getLeastSignificantBits u)))
     (bit-and (.getLeastSignificantBits u) 0x3FFFFFFFFFFFFFFF)))
 
-(defn- hash->uuid ^UUID [^String s]
+(defn- hash->uuid
+  ^UUID [^String s]
   (let [h (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s StandardCharsets/UTF_8))
         bb (ByteBuffer/wrap h)
         msb (bit-or Long/MIN_VALUE
@@ -111,7 +129,7 @@
 
 (defn text->uuid
   "UUID for any API id text; never throws. Lower case non-v8 UUID text is itself,
-  a canonical whole number is embedded, anything else is hashed. nil gives nil."
+   a canonical whole number is embedded, anything else is hashed. nil gives nil."
   ^UUID [s]
   (when (some? s)
     (let [^String s (str s)]
@@ -127,7 +145,7 @@
 
 (defn uuid->text
   "API text for a stored UUID: the number, or the UUID text. Exact inverse of
-  text->uuid for numbers and UUIDs; hashed ids show as their UUID."
+   text->uuid for numbers and UUIDs; hashed ids show as their UUID."
   ^String [^UUID u]
   (when u
     (if-some [n (uuid->number u)] (str n) (str u))))
@@ -136,7 +154,8 @@
 
 (def ^:private max-id-length 64)
 
-(defn- prefixed [prefix ^UUID u]
+(defn- prefixed
+  [prefix ^UUID u]
   (let [s (str prefix ":" (uuid->text u))]
     (if (> (count s) max-id-length) (uuid->text u) s)))
 

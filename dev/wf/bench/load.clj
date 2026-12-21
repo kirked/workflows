@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.bench.load
   "Throughput, latency and recovery on PostgreSQL with two engine nodes (IMPL section 6).
-  Not part of any test run. Needs Docker (or `url=` of a running PostgreSQL 16).
+   Not part of any test run. Needs Docker (or `url=` of a running PostgreSQL 16).
 
-    clojure -M:dev:local:test -m wf.bench.load throughput [secs=60] [warmup=15] [rate=0] [starters=6] [workers=6]
-    clojure -M:dev:local:test -m wf.bench.load wake [count=300] [rate=0]
-    clojure -M:dev:local:test -m wf.bench.load recovery [lock-ms=10000]
+     clojure -M:dev:local:test -m wf.bench.load throughput [secs=60] [warmup=15] [rate=0] [starters=6] [workers=6]
+     clojure -M:dev:local:test -m wf.bench.load wake [count=300] [rate=0]
+     clojure -M:dev:local:test -m wf.bench.load recovery [lock-ms=10000]
 
-  Each node is an in-process service instance (pool, command service, job executor, external task
-  service) on its own connection pool; the load runs through the service functions, not HTTP.
-  A run is: start, an external task, a background step, a gateway, the end. `rate` is runs per
-  second started over both nodes (0: as fast as the backlog allows)."
+   Each node is an in-process service instance (pool, command service, job executor, external task
+   service) on its own connection pool; the load runs through the service functions, not HTTP.
+   A run is: start, an external task, a background step, a gateway, the end. `rate` is runs per
+   second started over both nodes (0: as fast as the backlog allows)."
   (:require [clojure.string :as str]
             [wf.audit.verify :as verify]
             [wf.bench.env :as env]
@@ -22,23 +30,30 @@
 
 ;;; Load
 
-(defn load-state []
+(defn load-state
+  []
   {:stop (atom false) :stop-starts (atom false)
    :started (AtomicLong.) :completed (AtomicLong.) :errors (AtomicLong.)
    :start-rec (env/recorder) :complete-rec (env/recorder)
    :backlog (atom 0)
    :first-error (atom nil)})
 
-(defn group [] {:stop (atom false) :threads (atom [])})
+(defn group
+  []
+  {:stop (atom false) :threads (atom [])})
 
-(defn- stopped? [ld g] (or @(:stop ld) @(:stop g)))
+(defn- stopped?
+  [ld g]
+  (or @(:stop ld) @(:stop g)))
 
-(defn- thread! [g name f]
+(defn- thread!
+  [g name f]
   (let [t (doto (Thread. ^Runnable f ^String name) .start)]
     (swap! (:threads g) conj t)
     t))
 
-(defn failed! [{:keys [errors first-error]} what ^Throwable t]
+(defn failed!
+  [{:keys [errors first-error]} what ^Throwable t]
   (.incrementAndGet ^AtomicLong errors)
   (compare-and-set! first-error nil (str what ": " (ex-message t))))
 
@@ -65,7 +80,7 @@
 
 (defn worker!
   "Fetches tasks of `topic` and completes them after `work-ms`; one call per thread. `rec` gets the
-  duration of each completion."
+   duration of each completion."
   [ld g node topic wid {:keys [work-ms lock-ms rec max-tasks]}]
   (while (not (stopped? ld g))
     (try
@@ -111,7 +126,9 @@
   (reset! (:stop ld) true)
   (doseq [g (vals groups), ^Thread t @(:threads g)] (.join t 15000)))
 
-(defn open-runs [db] (:n (env/q1 db "SELECT count(*) AS n FROM wf.runs WHERE open")))
+(defn open-runs
+  [db]
+  (:n (env/q1 db "SELECT count(*) AS n FROM wf.runs WHERE open")))
 
 (defn drain!
   "Waits (up to `secs`) until no run is open; true when all ended."
@@ -130,7 +147,7 @@
 
 (defn integrity
   "Checks after a drained run: every run started ended, no job completed twice, hash chains and
-  seals verify. Returns a map; :ok? is the conjunction."
+   seals verify. Returns a map; :ok? is the conjunction."
   [db ring started]
   (let [runs (:n (env/q1 db "SELECT count(*) AS n FROM wf.runs WHERE definition_id IN (SELECT definition_id FROM wf.definitions WHERE model_key IN ('work', 'slow', 'human'))"))
         ended (:n (env/q1 db "SELECT count(*) AS n FROM wf.runs r WHERE NOT r.open AND r.status = 'completed' AND r.definition_id IN (SELECT definition_id FROM wf.definitions WHERE model_key IN ('work', 'slow', 'human'))"))
@@ -149,7 +166,7 @@
 
 (defn two-nodes
   "Fresh database, migrated and seeded with the models; two nodes. opts: node options; with
-  :existing? the database of `cfg` is used as it is."
+   :existing? the database of `cfg` is used as it is."
   [cfg opts]
   (let [cfg (if (:existing? opts) cfg (env/fresh-db cfg))
         a (env/node cfg (assoc opts :name "nodeA"))
@@ -157,7 +174,8 @@
         defs (env/deploy-models! a)]
     {:cfg cfg :nodes [a b] :defs defs :admin (env/admin cfg)}))
 
-(defn close-env! [{:keys [nodes admin]}]
+(defn close-env!
+  [{:keys [nodes admin]}]
   (doseq [n nodes] (try (env/stop-node! n) (catch Throwable _)))
   (.close ^java.io.Closeable admin))
 
@@ -242,7 +260,7 @@
 
 (defn wake
   "fetchAndLock wake-up: a run is started on node A while pollers on node B wait for its task.
-  Measured from the return of the start command, and from its start (which includes the command)."
+   Measured from the return of the start command, and from its start (which includes the command)."
   [cfg opts]
   (let [n (long (env/opt opts "count" 300))
         rate (env/opt opts "rate" 0)
@@ -343,7 +361,8 @@
         (env/stop-sealer sealer)
         (close-env! e)))))
 
-(defn -main [scenario & args]
+(defn -main
+  [scenario & args]
   (let [opts (env/opts-of args)]
     (try
       (env/with-pg opts

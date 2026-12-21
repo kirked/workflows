@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.auth.jwks-test
   (:require [charred.api :as json]
             [clojure.test :refer [deftest is testing]]
@@ -5,7 +13,8 @@
             [unit.wf.stub :as stub]
             [wf.auth.jwks :as jwks]))
 
-(defn- unavailable? [src kid]
+(defn- unavailable?
+  [src kid]
   (try (jwks/find-key src kid) false
        (catch clojure.lang.ExceptionInfo e (boolean (::jwks/unavailable (ex-data e))))))
 
@@ -16,7 +25,8 @@
       `(let [~sym (stub/serve ~handler)]
          (try (with-servers ~more ~@body) (finally ((:stop ~sym))))))))
 
-(defn- json-body [x]
+(defn- json-body
+  [x]
   {:headers {"Content-Type" "application/json"} :body (json/write-json-str x)})
 
 (deftest fetch-limits

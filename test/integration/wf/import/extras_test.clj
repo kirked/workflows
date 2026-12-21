@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.extras-test
   "Suspended definitions, file variables, deletion of single imported historic variables and the
-  history stream of GET /api/runs/{id}/events (DESIGN 11.4, 11.5, 6.7), against Camunda 7.24 and, in
-  :hide, :erase and :purge mode, on H2 and PostgreSQL. Needs Docker."
+   history stream of GET /api/runs/{id}/events (DESIGN 11.4, 11.5, 6.7), against Camunda 7.24 and, in
+   :hide, :erase and :purge mode, on H2 and PostgreSQL. Needs Docker."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -33,7 +41,8 @@
 
 ;;; Environment
 
-(defn- hikari [cfg role]
+(defn- hikari
+  [cfg role]
   (doto (com.zaxxer.hikari.HikariDataSource.)
     (.setJdbcUrl (:db/url cfg)) (.setUsername (:db/user cfg)) (.setPassword (:db/password cfg))
     (.setMaximumPoolSize 6) (.setConnectionInitSql (str "SET ROLE " role))))
@@ -123,10 +132,12 @@
   [env run]
   (disj (set (map :name (vars-of env run))) "x" "y"))
 
-(defn- seal! [{:keys [admin kind ring]}]
+(defn- seal!
+  [{:keys [admin kind ring]}]
   (seal/seal-once! {:ds admin :kind kind :ring ring :wait-ms 2000}))
 
-(defn- verified? [{:keys [admin kind ring]}]
+(defn- verified?
+  [{:keys [admin kind ring]}]
   (let [r (verify/verify {:ds admin :kind kind :ring ring :removal-ok? (tomb/removal-ok kind admin)} {})]
     (when-not (:ok r) (println (pr-str (:findings r))))
     (:ok r)))

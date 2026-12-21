@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.audit.tamper-test
   "Sealing under concurrent, held and rolled back writers, key rotation, and detection of direct
-  changes to sealed events, seals and the anchor, on H2 and, with Docker, PostgreSQL 16 (writers
-  and the sealer run as wf_service; tampering as the owner)."
+   changes to sealed events, seals and the anchor, on H2 and, with Docker, PostgreSQL 16 (writers
+   and the sealer run as wf_service; tampering as the owner)."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -30,7 +38,8 @@
 
 (def ^:private period (LocalDate/now))
 
-(defn- service-ds ^HikariDataSource [cfg]
+(defn- service-ds
+  ^HikariDataSource [cfg]
   (if (= :postgres (:db/kind cfg))
     (let [c (HikariConfig.)]
       (.setJdbcUrl c (:db/url cfg))
@@ -43,7 +52,7 @@
 
 (defn- with-env
   "Calls (f env) on a fresh database. env: :ds (service role), :admin, :kind, :st, :ring, :anchor
-  and :heads, an atom of stream id to [seq hash]."
+   and :heads, an atom of stream id to [seq hash]."
   [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)
         cfg (cond-> cfg (= :h2 kind) (update :db/url str ";LOCK_TIMEOUT=60000"))]
@@ -57,15 +66,19 @@
               :heads (atom {})})))
       (finally (stop)))))
 
-(defn- run-kinds [f]
+(defn- run-kinds
+  [f]
   (doseq [kind (test-db/kinds)]
     (testing (name kind) (with-env kind f))))
 
 ;;; Writers
 
-(defn- now-us ^Instant [] (.truncatedTo (Instant/now) ChronoUnit/MICROS))
+(defn- now-us
+  ^Instant []
+  (.truncatedTo (Instant/now) ChronoUnit/MICROS))
 
-(defn- event-for [[sq h] sid]
+(defn- event-for
+  [[sq h] sid]
   (chain/chain-event h {:type :job/completed :version 1 :data {:job-id (random-uuid)}
                         :stream/kind :run :stream/id sid :seq (inc sq) :op-id (random-uuid)
                         :subject-id nil :actor nil :at (now-us) :recorded-at (now-us)
@@ -73,7 +86,7 @@
 
 (defn- write!
   "Inserts `n` events to each stream in transaction `tx`; returns {sid [seq hash]} to record once
-  the transaction commits."
+   the transaction commits."
   [env tx sids n]
   (reduce (fn [local sid]
             (reduce (fn [local _]
@@ -85,7 +98,7 @@
 
 (defn- append!
   "One command's events in a transaction of its own, as the command service does it. A throw
-  inside rolls back and records nothing."
+   inside rolls back and records nothing."
   [env sids n]
   (let [r (events/call-with-commit-lock
            (:st env)
@@ -115,20 +128,29 @@
     (.await ready 10 TimeUnit/SECONDS)
     (fn [d] (deliver decision d) @result)))
 
-(defn- seal! [env & [wait-ms]]
+(defn- seal!
+  [env & [wait-ms]]
   (seal/seal-once! (assoc (select-keys env [:ds :kind :ring]) :wait-ms (or wait-ms 300))))
 
-(defn- anchor! [env] (seal/anchor-pending! (select-keys env [:ds :kind :anchor])))
+(defn- anchor!
+  [env]
+  (seal/anchor-pending! (select-keys env [:ds :kind :anchor])))
 
-(defn- check [env & [opts]]
+(defn- check
+  [env & [opts]]
   (verify/verify (select-keys env [:ds :kind :ring :anchor]) (or opts {})))
 
-(defn- types [r] (set (map :type (:findings r))))
+(defn- types
+  [r]
+  (set (map :type (:findings r))))
 
-(defn- q [db sql & ps]
+(defn- q
+  [db sql & ps]
   (jdbc/execute! db (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- ids [& xs] (mapv #(parse-uuid (format "00000000-0000-7000-8000-%012x" %)) xs))
+(defn- ids
+  [& xs]
+  (mapv #(parse-uuid (format "00000000-0000-7000-8000-%012x" %)) xs))
 (def ^:private sa (first (ids 10)))
 (def ^:private sb (first (ids 11)))
 (def ^:private sc (first (ids 12)))
@@ -136,7 +158,7 @@
 
 (defn- seeded
   "Three anchored seals: streams a b c (3 events each); a b d (2 each); a (2). In all a has 7
-  events, b 5, c 3 and d 2."
+   events, b 5, c 3 and d 2."
   [env]
   (append! env [sa sb sc] 3)
   (is (= :sealed (:status (seal! env))))
@@ -177,7 +199,8 @@
 
 ;;; Late commits and rolled back writers
 
-(defn- event-id-of [env sid sq]
+(defn- event-id-of
+  [env sid sq]
   (:event_id (first (q (:admin env) "SELECT event_id FROM wf.events WHERE stream_id = ? AND seq = ?" sid sq))))
 
 (deftest late-commit-is-sealed-with-its-neighbours
@@ -343,13 +366,17 @@
     (binding [next.jdbc.transaction/*nested-tx* :ignore]
       (check (assoc env :ds tx) opts))))
 
-(defn- sql! [tx s & ps] (jdbc/execute! tx (into [s] ps)))
+(defn- sql!
+  [tx s & ps]
+  (jdbc/execute! tx (into [s] ps)))
 
-(defn- json-cast [env] (if (= :postgres (:kind env)) "CAST(? AS json)" "?"))
+(defn- json-cast
+  [env]
+  (if (= :postgres (:kind env)) "CAST(? AS json)" "?"))
 
 (defn- rewrite-stream!
   "Changes event `from-seq` of a stream and re-chains everything after it, as an attacker who
-  recomputes hashes would."
+   recomputes hashes would."
   [env tx sid from-seq]
   (let [es (events/stream-events (:st env) tx period sid)]
     (reduce (fn [prev e]
@@ -363,7 +390,8 @@
                     n))))
             nil es)))
 
-(defn- raw-insert! [env tx event-id e]
+(defn- raw-insert!
+  [env tx event-id e]
   (sql! tx (str "INSERT INTO wf.events (period, event_id, stream_kind, stream_id, seq, root_id, subject_id,"
                 " tenant_id, type, version, at, recorded_at, actor, op_id, data, data_salt, data_hash,"
                 " prev_hash, hash) VALUES (?, ?, 'run', ?, ?, NULL, NULL, NULL, 'job/completed', 1, ?, ?, NULL, ?, "
@@ -372,7 +400,8 @@
         (.atOffset ^Instant (:at e) java.time.ZoneOffset/UTC) (.atOffset ^Instant (:recorded-at e) java.time.ZoneOffset/UTC)
         (:op-id e) (:data-json e) (:data-salt e) (:data-hash e) (:prev-hash e) (:hash e)))
 
-(defn- seal-bound [env n]
+(defn- seal-bound
+  [env n]
   (:last_event_id (first (q (:admin env) "SELECT last_event_id FROM wf.seals WHERE seal_id = ?" n))))
 
 (deftest tampering-with-events-is-detected
@@ -495,7 +524,8 @@
                        (store/insert-seal! (:st env) tx s)
                        (recur {:seal_id (:seal-id s) :hash (:hash s)} b more)))))))))))))
 
-(defn- file-env [env]
+(defn- file-env
+  [env]
   (let [f (doto (java.io.File/createTempFile "wf-anchor" ".jsonl") (.delete) (.deleteOnExit))
         env (assoc env :anchor (anchor/file f))]
     (anchor! env)
@@ -587,7 +617,8 @@
 
 ;;; Job, status and HTTP
 
-(defn- await-until [pred ms]
+(defn- await-until
+  [pred ms]
   (let [end (+ (System/currentTimeMillis) ms)]
     (loop []
       (or (pred)

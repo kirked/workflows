@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.history-schema-test
   "Every implemented history, metrics, cleanup and history-time-to-live operation of the compatible
-  API, called in-process on H2 and, with Docker, PostgreSQL, with each status and body checked
-  against the schema generated from the OpenAPI document. Requests come from the differential
-  history scenarios (which run against Camunda) plus the extra scenario below. Operations with no
-  route are listed in `expected-missing`."
+   API, called in-process on H2 and, with Docker, PostgreSQL, with each status and body checked
+   against the schema generated from the OpenAPI document. Requests come from the differential
+   history scenarios (which run against Camunda) plus the extra scenario below. Operations with no
+   route are listed in `expected-missing`."
   (:require [charred.api :as json]
             [clojure.java.io :as io]
             [clojure.set :as set]
@@ -29,7 +37,8 @@
 (def ^:private schemas (delay (openapi/load-schemas)))
 (def ^:private doc (delay (openapi/read-doc)))
 
-(defn- in-scope? [path]
+(defn- in-scope?
+  [path]
   (boolean (re-find (re-pattern (str "^/(history|metrics)|/history-time-to-live$|^/job/\\{id\\}$"
                          "|/duedate/recalculate$|^/process-definition/statistics$"
                          "|static-called-process-definitions$|^/task/report/candidate-group-count$"
@@ -46,7 +55,8 @@
 
 ;;; Operations
 
-(defn- path-regex [path]
+(defn- path-regex
+  [path]
   (re-pattern (str "^" (str/replace path #"\{[^}]+\}" "[^/]+") "$")))
 
 (def ^:private matchers
@@ -54,13 +64,15 @@
            {:id id :method method :path path :re (path-regex path)
             :weight (count (re-seq #"\{" path))})))
 
-(defn- operation-of [method uri]
+(defn- operation-of
+  [method uri]
   (->> @matchers
        (filter #(and (= method (:method %)) (re-matches (:re %) uri)))
        (sort-by :weight)
        first))
 
-(defn- documented-statuses [{:keys [path method]}]
+(defn- documented-statuses
+  [{:keys [path method]}]
   (set (keys (get-in @doc ["paths" path (name method) "responses"]))))
 
 (defn- implemented?
@@ -74,7 +86,8 @@
 
 ;;; Environment
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -92,13 +105,15 @@
             (f {:handler (routes/handler deps) :router (routes/router deps)}))))
       (finally (stop)))))
 
-(defn- bytes-of [b]
+(defn- bytes-of
+  [b]
   (cond (instance? InputStream b) (.readAllBytes ^InputStream b)
         (string? b) (.getBytes ^String b "UTF-8")
         (bytes? b) b
         :else nil))
 
-(defn- send! [{:keys [handler]} method uri query-string body content-type]
+(defn- send!
+  [{:keys [handler]} method uri query-string body content-type]
   (let [resp (handler {:request-method method :uri uri :query-string query-string :scheme :http
                        :server-name "localhost" :server-port 80
                        :headers (if body {"content-type" content-type} {})
@@ -109,7 +124,8 @@
      :body (when (and raw (str/includes? ct "json") (pos? (alength ^bytes raw)))
              (json/read-json (String. ^bytes raw "UTF-8")))}))
 
-(defn- multipart [{:keys [fields files]}]
+(defn- multipart
+  [{:keys [fields files]}]
   (let [b "xxBOUNDARYxx"
         out (java.io.ByteArrayOutputStream.)
         w (fn [s] (.write out (.getBytes ^String s "UTF-8")))]
@@ -122,13 +138,16 @@
     (w (str "--" b "--\r\n"))
     [(.toByteArray out) (str "multipart/form-data; boundary=" b)]))
 
-(defn- subst [s vars]
+(defn- subst
+  [s vars]
   (str/replace s #"\$\{([^}]+)\}" (fn [[m k]] (str (get vars (keyword k) m)))))
 
-(defn- file-content [x]
+(defn- file-content
+  [x]
   (if (and (string? x) (.exists (io/file x))) (io/file x) x))
 
-(defn- run-step [transport vars {:keys [method path query body] :as step}]
+(defn- run-step
+  [transport vars {:keys [method path query body] :as step}]
   (let [mp (:multipart step)
         path (subst path vars)
         [uri qs] (str/split (str/replace-first path #"^/engine-rest" "") #"\?" 2)
@@ -149,7 +168,8 @@
 
 ;;; Validation
 
-(defn- explain [schema value]
+(defn- explain
+  [schema value]
   (some-> (m/explain schema value) me/humanize))
 
 (defn- check
@@ -173,13 +193,17 @@
 
 ;;; Scenarios
 
-(defn- q [& kvs] (apply array-map kvs))
+(defn- q
+  [& kvs]
+  (apply array-map kvs))
 
 (defn- req
   ([method path] {:method method :path (str "/engine-rest" path)})
   ([method path body] (cond-> (req method path) body (assoc :body body))))
 
-(defn- save [step m] (assoc step :save m))
+(defn- save
+  [step m]
+  (assoc step :save m))
 
 (def ^:private decisions
   (str "<definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\""
@@ -407,7 +431,8 @@
   {:id :extra
    :steps (vec (concat [@#'hist/deploy] @#'hist/setup extra-steps))})
 
-(defn- scenarios []
+(defn- scenarios
+  []
   (conj (vec @#'hist/scenarios) extra))
 
 ;;; Run

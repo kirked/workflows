@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.store.notify
   "Wakes job executors when work appears: LISTEN/NOTIFY on PostgreSQL, an in-process signal on H2.
-  Lossy by design; the executor also polls."
+   Lossy by design; the executor also polls."
   (:require [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
             [wf.store.dialect :as dialect])
@@ -12,7 +20,8 @@
 
 (defonce ^:private listeners (atom {}))
 
-(defn- work? [events]
+(defn- work?
+  [events]
   (some #(#{:job/created :job/failed :job/updated :run/suspension-set :definition/suspension-set
             :job-definition/updated :batch/created :batch/seeded :batch/monitored
             :batch/suspension-set}
@@ -31,13 +40,15 @@
   (when (and (dialect/single-node? kind) (work? events))
     (doseq [f (vals @listeners)] (f))))
 
-(defn- connect ^Connection [{:db/keys [url user password]}]
+(defn- connect
+  ^Connection [{:db/keys [url user password]}]
   (let [p (Properties.)]
     (when user (.setProperty p "user" user))
     (when password (.setProperty p "password" password))
     (DriverManager/getConnection url p)))
 
-(defn- listen-loop [cfg wake! running? conn-ref]
+(defn- listen-loop
+  [cfg wake! running? conn-ref]
   (while @running?
     (try
       (with-open [c (connect cfg)
@@ -55,7 +66,7 @@
 
 (defn listen!
   "Calls (wake!) when work may have appeared; returns a stop fn. PostgreSQL uses a dedicated
-  connection made from the :db/* keys (it must bypass transaction pooling)."
+   connection made from the :db/* keys (it must bypass transaction pooling)."
   [{:db/keys [kind] :as cfg} wake!]
   (if (dialect/single-node? kind)
     (let [k (Object.)]

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.inclusive-test
   "Inclusive gateway fixture set (IMPL phase 2 exit): models in test/models/engine/inclusive with
-  scenarios and expected paths in expectations.edn, confirmed against Camunda 7.24 (test/differential/inclusive.clj); :failing cases are known engine defects."
+   scenarios and expected paths in expectations.edn, confirmed against Camunda 7.24 (test/differential/inclusive.clj); :failing cases are known engine defects."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
@@ -11,7 +19,8 @@
 
 (def cases (:cases (edn/read-string (slurp "test/models/engine/inclusive/expectations.edn"))))
 
-(defn- step! [drv model [op x y]]
+(defn- step!
+  [drv model [op x y]]
   (case op
     :start nil
     :complete (s/finish-at drv x y)
@@ -23,7 +32,8 @@
                               (= x (get-in (d/state drv) [:tokens (get-in % [:data :step-id]) :process-step])))
                         (d/events drv)))))
 
-(defn- run-case [{:keys [model scenario path divergence]}]
+(defn- run-case
+  [{:keys [model scenario path divergence]}]
   (let [m (s/load-model (str "inclusive/" model))
         [_ vars] (first scenario)
         drv (s/start-model m vars nil)]

@@ -1,10 +1,18 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.operations-test
   "Phase 10 audit operations against Camunda 7.24 and an in-process target on H2: job deletion
-  and due date recalculation, execution signal, trigger and create-incident, message
-  subscriptions, process definition statistics and static called definitions, redeploy,
-  history reports, annotations, candidate group counts and the engine-level resources. Needs
-  CAMUNDA_URL (Run auth on, job executor off, no deployments). Not compared (see README): ids,
-  timestamps, the schema log entries and the registered deployments."
+   and due date recalculation, execution signal, trigger and create-incident, message
+   subscriptions, process definition statistics and static called definitions, redeploy,
+   history reports, annotations, candidate group counts and the engine-level resources. Needs
+   CAMUNDA_URL (Run auth on, job executor off, no deployments). Not compared (see README): ids,
+   timestamps, the schema log entries and the registered deployments."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [differential.events-test :as events]
@@ -17,11 +25,16 @@
   ([method path body] (cond-> {:method method :path (str "/engine-rest" path)}
                         body (assoc :body body))))
 
-(defn- ignoring [step & paths] (assoc step :ignore (vec paths)))
+(defn- ignoring
+  [step & paths]
+  (assoc step :ignore (vec paths)))
 
-(defn- save [step k path] (assoc step :save {k path}))
+(defn- save
+  [step k path]
+  (assoc step :save {k path}))
 
-(defn- start [key save-as & [vars]]
+(defn- start
+  [key save-as & [vars]]
   (-> (req :post (str "/process-definition/key/" key "/start") {:variables (or vars {})})
       (ignoring [:body "links"] [:body "id"] [:body "definitionId"])
       (save save-as [:body "id"])))
@@ -36,7 +49,8 @@
    :ignore [[:body]]
    :save {:dep [:body "id"]}})
 
-(defn- definition [key save-as]
+(defn- definition
+  [key save-as]
   (-> (req :get (str "/process-definition?key=" key))
       (ignoring [:body])
       (save save-as [:body 0 "id"])))
@@ -164,10 +178,12 @@
    (-> (req :delete "/metrics/task-worker") (assoc :query {:date "2020-01-01T00:00:00.000+0000"}))
    (assoc (req :delete "/deployment/${dep}") :query {:cascade "true"})])
 
-(defn- observe [url scenario auth]
+(defn- observe
+  [url scenario auth]
   (h/normalize (:steps scenario) (h/run-scenario url scenario auth)))
 
-(defn- camunda-auth []
+(defn- camunda-auth
+  []
   {:user (or (System/getenv "CAMUNDA_USER") "demo")
    :pass (or (System/getenv "CAMUNDA_PASSWORD") "demo")})
 

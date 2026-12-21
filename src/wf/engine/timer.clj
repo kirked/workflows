@@ -1,15 +1,23 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.engine.timer
   "Pure due-date computation for timer definitions; UTC throughout, no clock access.
 
-    (arm :duration \"PT1H\" now)           => {:due Instant}
-    (arm :date \"2030-01-01T00:00:00Z\" now) => {:due Instant}
-    (arm :cycle \"R3/PT10M\" now)          => {:due Instant :repeat \"R2/PT10M\"}
+     (arm :duration \"PT1H\" now)           => {:due Instant}
+     (arm :date \"2030-01-01T00:00:00Z\" now) => {:due Instant}
+     (arm :cycle \"R3/PT10M\" now)          => {:due Instant :repeat \"R2/PT10M\"}
 
-  :repeat is the remainder of a cycle to re-arm after the job fires (nil when exhausted),
-  as Camunda's job `repeat`; pass it back as the :cycle value with {:after? true}. Cycle forms:
-  ISO 8601 R[n]/interval, R[n]/start/interval (occurrences at start + k*interval), and Quartz
-  cron (as Camunda); cron and R without n repeat forever. A value may be a string or a java.time
-  object. Failures throw ex-info with ::error."
+   :repeat is the remainder of a cycle to re-arm after the job fires (nil when exhausted),
+   as Camunda's job `repeat`; pass it back as the :cycle value with {:after? true}. Cycle forms:
+   ISO 8601 R[n]/interval, R[n]/start/interval (occurrences at start + k*interval), and Quartz
+   cron (as Camunda); cron and R without n repeat forever. A value may be a string or a java.time
+   object. Failures throw ex-info with ::error."
   (:require [clojure.string :as str])
   (:import (com.cronutils.model CronType)
            (com.cronutils.model.definition CronDefinitionBuilder)
@@ -18,9 +26,13 @@
            (java.time Duration Instant LocalDate LocalDateTime OffsetDateTime Period ZoneOffset
                       ZonedDateTime)))
 
-(defn- fail [msg] (throw (ex-info msg {::error msg})))
+(defn- fail
+  [msg]
+  (throw (ex-info msg {::error msg})))
 
-(defn- utc ^ZonedDateTime [^Instant i] (.atZone i ZoneOffset/UTC))
+(defn- utc
+  ^ZonedDateTime [^Instant i]
+  (.atZone i ZoneOffset/UTC))
 
 (def ^:private interval-re
   #"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?")
@@ -40,10 +52,12 @@
        :duration (-> (Duration/ofHours (n h)) (.plusMinutes (n mi))
                      (.plusMillis (if sec (long (* 1000 (Double/parseDouble sec))) 0)))})))
 
-(defn- plus ^ZonedDateTime [^ZonedDateTime t {:keys [^Period period ^Duration duration]}]
+(defn- plus
+  ^ZonedDateTime [^ZonedDateTime t {:keys [^Period period ^Duration duration]}]
   (-> t (.plus period) (.plus duration)))
 
-(defn- zero-iv? [{:keys [^Period period ^Duration duration]}]
+(defn- zero-iv?
+  [{:keys [^Period period ^Duration duration]}]
   (and (.isZero period) (.isZero duration)))
 
 (defn ->instant
@@ -69,7 +83,8 @@
 (def ^:private cron-parser
   (delay (CronParser. (CronDefinitionBuilder/instanceDefinitionFor CronType/QUARTZ))))
 
-(defn- cron-next ^Instant [s ^Instant now]
+(defn- cron-next
+  ^Instant [s ^Instant now]
   (let [cron (try (.parse ^CronParser @cron-parser ^String s)
                   (catch IllegalArgumentException e (fail (str "invalid cron " (pr-str s) ": " (ex-message e)))))
         nxt (.nextExecution (ExecutionTime/forCron cron) (utc now))]
@@ -77,7 +92,8 @@
 
 (def ^:private iso-cycle #"R(-?\d*)/(.+)")
 
-(defn- iso-cycle-due [[_ n tail] ^Instant now after?]
+(defn- iso-cycle-due
+  [[_ n tail] ^Instant now after?]
   (let [reps (when (seq n) (Long/parseLong n))
         parts (str/split tail #"/")
         [start iv] (case (count parts)
@@ -98,7 +114,7 @@
 
 (defn arm
   "{:due Instant :repeat remainder-or-nil}; :repeat only for :cycle. kind is :date, :duration
-  or :cycle. With {:after? true} an occurrence at exactly `now` does not count (re-arming)."
+   or :cycle. With {:after? true} an occurrence at exactly `now` does not count (re-arming)."
   ([kind value now] (arm kind value now nil))
   ([kind value ^Instant now {:keys [after?]}]
    (case kind
@@ -126,8 +142,8 @@
 
 (defn retry-plan
   "{:retries n :due Instant-or-nil} after a failure, as Camunda's DefaultJobRetryCmd. `cycle` is
-  the failedJobRetryTimeCycle text (R<n>/<interval>, or a comma list of intervals) or nil;
-  `retries` the job's current count; `first?` whether it has not failed before."
+   the failedJobRetryTimeCycle text (R<n>/<interval>, or a comma list of intervals) or nil;
+   `retries` the job's current count; `first?` whether it has not failed before."
   [cycle retries first? ^Instant now]
   (let [left {:retries (max 0 (dec (or retries default-retries))) :due nil}]
     (if (str/blank? cycle)

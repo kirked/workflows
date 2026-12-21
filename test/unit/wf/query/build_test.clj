@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.query.build-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -11,7 +19,8 @@
 (def pg (q/engine :postgres))
 (def h2 (q/engine :h2))
 
-(defn- code [f]
+(defn- code
+  [f]
   (try (f) nil
        (catch clojure.lang.ExceptionInfo e
          (when (err/invalid? e) (:code (ex-data e))))))

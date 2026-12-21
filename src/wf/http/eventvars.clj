@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.eventvars
   "Camunda variable DTOs ({value, type, valueInfo}) to and from typed values (DESIGN 5.4), as
-  used by the message, signal and condition requests.
-  Failures are ex-info {:type :http/variable :error-type \"InvalidRequestException\"|\"RestException\"}
-  with Camunda's message; the caller decides the prefix and status."
+   used by the message, signal and condition requests.
+   Failures are ex-info {:type :http/variable :error-type \"InvalidRequestException\"|\"RestException\"}
+   with Camunda's message; the caller decides the prefix and status."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [wf.query.coerce :as coerce]
@@ -10,24 +18,30 @@
   (:import (java.math BigDecimal)
            (java.util Base64)))
 
-(defn- fail [error-type msg]
+(defn- fail
+  [error-type msg]
   (throw (ex-info msg {:type :http/variable :error-type error-type})))
 
-(defn- cannot [value type java]
+(defn- cannot
+  [value type java]
   (fail "InvalidRequestException"
         (str "Cannot convert value '" (if (nil? value) "null" value) "' of type '" type
              "' to java type " java)))
 
-(defn- decapitalize [s] (str (str/lower-case (subs s 0 1)) (subs s 1)))
+(defn- decapitalize
+  [s]
+  (str (str/lower-case (subs s 0 1)) (subs s 1)))
 
-(defn- as-long [x lo hi type java]
+(defn- as-long
+  [x lo hi type java]
   (let [n (cond (integer? x) x
                 (and (number? x) (== x (Math/rint (double x)))) (long x)
                 (and (string? x) (re-matches #"-?\d+" x)) (parse-long x)
                 :else (cannot x type java))]
     (if (<= lo n hi) n (cannot x type java))))
 
-(defn- infer [x]
+(defn- infer
+  [x]
   (cond
     (nil? x) {:type :null :value nil}
     (string? x) {:type :string :value x}
@@ -38,12 +52,14 @@
     (number? x) {:type :double :value (double x)}
     :else {:type :json :value x}))
 
-(defn- serializable [x type]
+(defn- serializable
+  [x type]
   (when-not (or (nil? x) (string? x))
     (fail "InvalidRequestException"
           (str "Must provide 'null' or String value for value of SerializableValue type '" type "'."))))
 
-(defn- file [x {:keys [filename mimeType mimetype encoding] :as info}]
+(defn- file
+  [x {:keys [filename mimeType mimetype encoding] :as info}]
   (when-not info
     (fail "InvalidRequestException" "Cannot create file without valueInfo."))
   (when (str/blank? (str filename))
@@ -60,7 +76,8 @@
       mime (assoc :mime (str mime))
       encoding (assoc :encoding (str encoding)))))
 
-(defn- typed [x type info]
+(defn- typed
+  [x type info]
   (case (decapitalize type)
     "file" (file x info)
     "null" {:type :null :value nil}
@@ -107,7 +124,7 @@
 
 (defn decode
   "Camunda variables map ({name {value type valueInfo}}, keyword or string keys) to
-  {name typed-value}; nil gives {}."
+   {name typed-value}; nil gives {}."
   [vars]
   (into {}
         (map (fn [[k dto]]
@@ -118,7 +135,9 @@
                   (infer dto))]))
         vars))
 
-(defn- num-out [x] (if (instance? BigDecimal x) (.doubleValue ^BigDecimal x) x))
+(defn- num-out
+  [x]
+  (if (instance? BigDecimal x) (.doubleValue ^BigDecimal x) x))
 
 (defn encode-value
   "Typed value to the Camunda variable DTO."
@@ -143,7 +162,8 @@
                               (:mime t) (assoc :mimeType (:mime t))
                               (:encoding t) (assoc :encoding (:encoding t)))))))
 
-(defn encode [vars]
+(defn encode
+  [vars]
   (into {} (map (fn [[k t]] [k (encode-value t)])) vars))
 
 (defn plain

@@ -1,3 +1,11 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.el.spin
   "Read-only Spin subset: S(), JSON(), XML() with accessors. No reflection, no mapTo."
   (:require [charred.api :as json]
@@ -7,24 +15,29 @@
 
 (defrecord Spin [kind node])
 
-(defn- parse-json [s]
+(defn- parse-json
+  [s]
   (try (json/read-json s)
        (catch Exception e (c/el-error "invalid JSON" {:cause (ex-message e)}))))
 
-(defn- parse-xml [s]
+(defn- parse-xml
+  [s]
   (try (let [doc (xml/parse-str s :support-dtd false :namespace-aware false)]
          (dorun (tree-seq map? #(filter map? (:content %)) doc))
          (dorun (tree-seq coll? seq (:content doc)))
          doc)
        (catch Exception e (c/el-error "invalid XML" {:cause (ex-message e)}))))
 
-(defn- text-of [e]
+(defn- text-of
+  [e]
   (cond (string? e) e
         (map? e) (apply str (map text-of (:content e)))
         (sequential? e) (apply str (map text-of e))
         :else ""))
 
-(defn- wrap [kind node] (->Spin kind node))
+(defn- wrap
+  [kind node]
+  (->Spin kind node))
 
 (defn make
   "Build a Spin value from a string or already parsed data. kind: :json :xml or nil (detect)."
@@ -39,16 +52,22 @@
     (= kind :json) (wrap :json v)
     :else (c/el-error "cannot create Spin value" {:value v})))
 
-(defn to-text [^Spin s]
+(defn to-text
+  [^Spin s]
   (case (:kind s)
     :json (json/write-json-str (:node s))
     :xml (xml/emit-str (:node s))
     :xml-attr (str (:value (:node s)))))
 
-(defn- elem-name [e] (name (:tag e)))
-(defn- children [e] (filter map? (:content e)))
+(defn- elem-name
+  [e]
+  (name (:tag e)))
+(defn- children
+  [e]
+  (filter map? (:content e)))
 
-(defn- arity-check [m args ok]
+(defn- arity-check
+  [m args ok]
   (when-not (ok (count args)) (c/el-error (str "wrong argument count for " m) {})))
 
 (defn call

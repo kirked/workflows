@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns differential.task-test
   "The /task lifecycle, task listeners and task variables against Camunda 7.24 and an in-process
-  target on H2. Camunda's job executor must be off."
+   target on H2. Camunda's job executor must be off."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clojure.walk :as walk]
@@ -11,7 +19,7 @@
 
 (defn- observe
   "Normalized results of a scenario on one side. A step's :drop keys are removed first, so that
-  they take no id number. The target keeps counting definition versions across cascade deletes."
+   they take no id number. The target keeps counting definition versions across cascade deletes."
   [url {:keys [steps] :as scenario} auth]
   (let [raw (mapv (fn [step r]
                     (walk/postwalk #(cond (map? %) (apply dissoc % (:drop step))
@@ -27,7 +35,8 @@
                         body (assoc :body body))))
 
 ;; in the path: saved ids are only substituted there
-(defn- query [path q]
+(defn- query
+  [path q]
   (req :get (str path "?" (str/join "&" (map (fn [[k v]] (str (name k) "=" v)) q)))))
 
 (def ^:private deploy
@@ -178,10 +187,16 @@
 
 ;; client ids, unique per run: Camunda refuses one that was ever used
 (def ^:private run-id (subs (str (random-uuid)) 0 8))
-(defn- cid [s] (str s "-" run-id))
+(defn- cid
+  [s]
+  (str s "-" run-id))
 
-(defn- create [id body] (req :post "/task/create" (assoc body :id (cid id))))
-(defn- on [method id suffix & [body]] (req method (str "/task/" (cid id) suffix) body))
+(defn- create
+  [id body]
+  (req :post "/task/create" (assoc body :id (cid id))))
+(defn- on
+  [method id suffix & [body]]
+  (req method (str "/task/" (cid id) suffix) body))
 
 (def ^:private standalone
   [(create "a" {:name "A" :description "d" :owner "o" :delegationState "PENDING" :priority 3
@@ -260,7 +275,8 @@
 
 (def ^:private comment-drop ["userId" "links"])
 
-(defn- multipart [path fields files]
+(defn- multipart
+  [path fields files]
   {:method :post :path (str "/engine-rest" path) :multipart {:fields fields :files files}
    :drop ["links"]})
 

@@ -1,30 +1,38 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.deploy
   "Deployments (DESIGN 4, 6.7, STORAGE 5): one deploy or delete is one transaction.
-  Resources are stored in wf.files (not derived, so written here), then :deployment/created and
-  one :definition/created per BPMN process or DMN decision are chained onto their streams and
-  projected. Versions count up per kind, key and tenant (always nil).
+   Resources are stored in wf.files (not derived, so written here), then :deployment/created and
+   one :definition/created per BPMN process or DMN decision are chained onto their streams and
+   projected. Versions count up per kind, key and tenant (always nil).
 
-  The message and signal start events of the latest version of a process key, and no other, have
-  subscription rows: :definition/subscribed and :definition/unsubscribed on the definition streams.
-  Its timer start events likewise have jobs (:job/created), dropped by the same :unsubscribed.
+   The message and signal start events of the latest version of a process key, and no other, have
+   subscription rows: :definition/subscribed and :definition/unsubscribed on the definition streams.
+   Its timer start events likewise have jobs (:job/created), dropped by the same :unsubscribed.
 
-  Config (`service`):
-    :ds :kind        DataSource and :h2 or :postgres
-    :command         command service (wf.service.command) used to cancel runs on cascade delete
-    :project!        (fn [tx {:events [...]}]); default wf.projection/project!
-    :notify!         (fn [{:events [...]}]) after commit
-    :clock :ids      default Instant/now and wf.id/uuid7
-    :history-mode    :hide (default), :erase or :purge; what a cascading delete does to history
-    :handlers        handler registry; when given, BPMN is checked against it
+   Config (`service`):
+     :ds :kind        DataSource and :h2 or :postgres
+     :command         command service (wf.service.command) used to cancel runs on cascade delete
+     :project!        (fn [tx {:events [...]}]); default wf.projection/project!
+     :notify!         (fn [{:events [...]}]) after commit
+     :clock :ids      default Instant/now and wf.id/uuid7
+     :history-mode    :hide (default), :erase or :purge; what a cascading delete does to history
+     :handlers        handler registry; when given, BPMN is checked against it
 
-  Failures are ex-info with :type
-    :deploy/invalid        :resources {name {:errors [finding] :warnings [finding]}} :kinds {name :bpmn|:dmn}
-    :deploy/bad-request    malformed input
-    :deploy/not-found      :deployment-id or :resource-id
-    :deploy/has-instances  open runs and no cascade; :definition-id :count
-    :deploy/duplicate-start  :message
-  A message start name belongs to one process key; signal start names may be shared, but not
-  repeated within one process (both as Camunda)."
+   Failures are ex-info with :type
+     :deploy/invalid        :resources {name {:errors [finding] :warnings [finding]}} :kinds {name :bpmn|:dmn}
+     :deploy/bad-request    malformed input
+     :deploy/not-found      :deployment-id or :resource-id
+     :deploy/has-instances  open runs and no cascade; :definition-id :count
+     :deploy/duplicate-start  :message
+   A message start name belongs to one process key; signal start names may be shared, but not
+   repeated within one process (both as Camunda)."
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
@@ -74,25 +82,34 @@
          cfg
          {:store (events/store kind) :stmts (statements kind)}))
 
-(defn- q [{:keys [stmts]} tx name params]
+(defn- q
+  [{:keys [stmts]} tx name params]
   (let [f (or (get stmts name) (throw (ex-info "Unknown statement" {:name name})))]
     (f tx params)))
 
-(defn- failure [type msg data] (ex-info msg (assoc data :type type)))
+(defn- failure
+  [type msg data]
+  (ex-info msg (assoc data :type type)))
 
-(defn- ->instant ^Instant [t]
+(defn- ->instant
+  ^Instant [t]
   (cond (nil? t) nil
         (instance? Instant t) t
         (instance? java.sql.Timestamp t) (.toInstant ^java.sql.Timestamp t)
         (instance? java.time.OffsetDateTime t) (.toInstant ^java.time.OffsetDateTime t)
         :else (throw (ex-info "unexpected timestamp class" {:class (class t)}))))
 
-(defn- kebab [r]
+(defn- kebab
+  [r]
   (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) r))
 
-(defn- micros ^Instant [^Instant t] (.truncatedTo t ChronoUnit/MICROS))
+(defn- micros
+  ^Instant [^Instant t]
+  (.truncatedTo t ChronoUnit/MICROS))
 
-(defn- hex [^bytes bs] (format "%064x" (BigInteger. 1 bs)))
+(defn- hex
+  [^bytes bs]
+  (format "%064x" (BigInteger. 1 bs)))
 
 ;;; Resources
 
@@ -104,7 +121,8 @@
           (or (str/ends-with? n ".dmn") (str/ends-with? n ".dmn11.xml")) :dmn
           (re-find #"\.cmmn(10|11)?(\.xml)?$" n) :cmmn)))
 
-(defn- target-namespace [bytes]
+(defn- target-namespace
+  [bytes]
   (get-in (xml/parse bytes) [:attrs ["" "targetNamespace"]]))
 
 (defn- plan-bpmn
@@ -123,13 +141,15 @@
                   :version-tag (:model/version-tag m) :ttl (:model/history-ttl m)
                   :jobs (jobdef/of-model m)})))}))
 
-(defn- dmn-finding [severity {:keys [kind id loc] :as m}]
+(defn- dmn-finding
+  [severity {:keys [kind id loc] :as m}]
   {:severity severity :code (keyword "dmn" (name kind)) :id id :loc loc
    :message (str "DMN " (str/replace (name kind) "-" " ")
                  (when id (str " at " id))
                  (when-let [d (not-empty (dissoc m :kind :id :loc))] (str ": " (pr-str d))))})
 
-(defn- dmn-language-findings [m languages]
+(defn- dmn-language-findings
+  [m languages]
   (for [{:keys [id table literal]} (vals (:decisions m))
         [context cells] [[:dmn-input (concat (map :expr (:inputs table))
                                              (mapcat :inputs (:rules table)))]
@@ -142,7 +162,8 @@
     {:severity :error :code :language/not-allowed :id id :loc nil
      :message (str why " in decision " id)}))
 
-(defn- plan-dmn [bytes languages]
+(defn- plan-dmn
+  [bytes languages]
   (try
     (let [m (dmn/parse bytes)
           errors (into (mapv #(dmn-finding :error %) (:errors m))
@@ -162,7 +183,8 @@
                  :message (str "input rejected: " (ex-message t))}]
        :warnings []})))
 
-(defn- plan [languages handlers {:keys [name bytes]}]
+(defn- plan
+  [languages handlers {:keys [name bytes]}]
   (case (resource-kind name)
     :bpmn (assoc (plan-bpmn bytes languages handlers) :kind :bpmn)
     :dmn (assoc (plan-dmn bytes languages) :kind :dmn)
@@ -171,7 +193,8 @@
                      :message "CMMN resources are not supported"}]}
     {:kind nil :errors [] :warnings [] :defs []}))
 
-(defn- check-plans! [resources plans]
+(defn- check-plans!
+  [resources plans]
   (let [bad (filter (fn [[_ p]] (seq (:errors p))) (map vector resources plans))]
     (when (seq bad)
       (throw (failure :deploy/invalid "Could not parse deployment resources"
@@ -199,7 +222,8 @@
               e (events/insert-event! store tx period e)]
           (recur more e (conj out e)))))))
 
-(defn- retryable? [^Throwable t]
+(defn- retryable?
+  [^Throwable t]
   (loop [t t]
     (cond (nil? t) false
           (and (instance? SQLException t) (#{"40001" "40P01" "23505"} (.getSQLState ^SQLException t))) true
@@ -229,7 +253,8 @@
 
 ;;; Reading
 
-(defn- deployment-row [svc tx deployment-id]
+(defn- deployment-row
+  [svc tx deployment-id]
   (when-let [r (q svc tx :get-deployment {:deployment-id deployment-id})]
     (-> (kebab r) (update :created-at ->instant))))
 
@@ -238,11 +263,13 @@
   [{:keys [ds] :as svc} deployment-id]
   (deployment-row svc ds deployment-id))
 
-(defn- file-row [r] (-> (kebab r) (dissoc :content)))
+(defn- file-row
+  [r]
+  (-> (kebab r) (dissoc :content)))
 
 (defn resources
   "Resources of a deployment ({:file-id :name :media-type :size :sha256}) sorted by name; nil when
-  the deployment does not exist."
+   the deployment does not exist."
   [{:keys [ds] :as svc} deployment-id]
   (when (deployment-row svc ds deployment-id)
     (mapv file-row (q svc ds :deployment-files {:deployment-id deployment-id :period base-period}))))
@@ -260,7 +287,7 @@
 
 (defn model-loader
   "(fn [tx definition-id]) giving the parsed BPMN model of a stored process definition, for the
-  command service's :load-model."
+   command service's :load-model."
   [kind]
   (let [svc {:stmts (statements kind)}]
     (fn [tx definition-id]
@@ -274,12 +301,14 @@
 
 ;;; Start event subscriptions
 
-(defn- literal [x]
+(defn- literal
+  [x]
   (case (first x)
     :el/lit (second x)
     (try (some-> (expr/evaluate x {:vars {}}) str) (catch Exception _ nil))))
 
-(defn- start-subscriptions [{:keys [kind ids]} tx definition-id]
+(defn- start-subscriptions
+  [{:keys [kind ids]} tx definition-id]
   (let [m ((model-loader kind) tx definition-id)]
     (vec (for [e (sort-by :loc (vals (:elements m)))
                :let [k (get-in e [:event :kind])]
@@ -320,7 +349,8 @@
                last)]
     (and (some? t) (not= :definition/unsubscribed t))))
 
-(defn- duplicate! [resource-or-key kind event-name]
+(defn- duplicate!
+  [resource-or-key kind event-name]
   (let [what (clojure.core/name kind)]
     (throw (failure :deploy/duplicate-start
                     (str "ENGINE-09011 Cannot deploy process definition '" resource-or-key
@@ -355,7 +385,7 @@
 
 (defn resubscribe!
   "Moves the start subscriptions and timers of each process key to its latest version that is not hidden,
-  within `tx`, after deploying or deleting. Returns the stored events, already projected."
+   within `tx`, after deploying or deleting. Returns the stored events, already projected."
   [{:keys [kind project!] :as svc} tx model-keys ctx]
   (let [sq {:stmts (statements kind)}
         changes (for [k (sort (distinct model-keys))
@@ -394,10 +424,13 @@
   [rs]
   (vals (reduce (fn [m r] (assoc m (:name r) r)) (array-map) rs)))
 
-(defn- with-digest [{:keys [bytes] :as r}]
+(defn- with-digest
+  [{:keys [bytes] :as r}]
   (assoc r :size (alength ^bytes bytes) :sha256 (hex (chain/sha256 bytes))))
 
-(defn- hex-of [x] (if (string? x) x (hex x)))
+(defn- hex-of
+  [x]
+  (if (string? x) x (hex x)))
 
 (defn- filter-duplicates
   "[:duplicate deployment-row] or [:deploy resources]."
@@ -417,12 +450,13 @@
           (and (empty? changed) (= (count old) (count rs))) [:duplicate latest]
           :else [:deploy rs])))))
 
-(defn- next-version [svc tx kind key]
+(defn- next-version
+  [svc tx kind key]
   (inc (or (:version (q svc tx :max-version {:kind (name kind) :model-key key})) 0)))
 
 (defn- definition-events
   "[{:id :event}] for the planned definitions of the resources. `preset` maps [kind key] to the id
-  an import keeps."
+   an import keeps."
   [{:keys [ids] :as svc} tx deployment-id suspended? rs plans preset]
   (let [specs (for [[r p] (map vector rs plans), d (:defs p)]
                 (assoc d :file-id (:file-id r) :sha256 (:sha256 r)))
@@ -446,7 +480,7 @@
 
 (defn- deploy-tx!
   "An import (`import!`) also gives :created-at, :deployment-id, :definition-ids ([kind key] to id)
-  and :subscribe? false, which leaves the start events to `resubscribe!` at activation."
+   and :subscribe? false, which leaves the start events to `resubscribe!` at activation."
   [{:keys [clock ids project!] :as svc} tx {:keys [name source actor activation-time] :as req}]
   (let [now (micros (or (:created-at req) (clock)))
         rs (mapv with-digest (by-name (:resources req)))
@@ -492,15 +526,15 @@
 
 (defn deploy!
   "Deploys resources. req:
-    :name :source :actor
-    :resources [{:name :bytes :media-type}]
-    :enable-duplicate-filtering  reuse the latest deployment of the same name and source when its
-                                 resources are identical
-    :deploy-changed-only         deploy only resources that differ from that deployment (implies
-                                 duplicate filtering)
-    :activation-time             Instant; definitions are created suspended until then
-  Returns {:deployment row :definitions [rows] :duplicate? bool}; a reused deployment has no
-  definitions. Throws :deploy/invalid with Camunda-style per-resource findings."
+     :name :source :actor
+     :resources [{:name :bytes :media-type}]
+     :enable-duplicate-filtering  reuse the latest deployment of the same name and source when its
+                                  resources are identical
+     :deploy-changed-only         deploy only resources that differ from that deployment (implies
+                                  duplicate filtering)
+     :activation-time             Instant; definitions are created suspended until then
+   Returns {:deployment row :definitions [rows] :duplicate? bool}; a reused deployment has no
+   definitions. Throws :deploy/invalid with Camunda-style per-resource findings."
   [{:keys [ds kind] :as svc} req]
   (authz/check! :deployment/create {})
   (when (empty? (:resources req))
@@ -517,7 +551,7 @@
 
 (defn import!
   "Deploys a Camunda deployment under its own ids and time (DESIGN 11.4); no permission check, as
-  the importer is not a client. req as for `deploy!` plus the keys of `deploy-tx!`."
+   the importer is not a client. req as for `deploy!` plus the keys of `deploy-tx!`."
   [svc req]
   (run-tx svc #(deploy-tx! svc % (assoc req :subscribe? (:subscribe? req false)))))
 
@@ -533,19 +567,24 @@
 
 ;;; Delete
 
-(defn- definition-text [d] (id/definition-text (:model-key d) (:version d) (:definition-id d)))
+(defn- definition-text
+  [d]
+  (id/definition-text (:model-key d) (:version d) (:definition-id d)))
 
-(defn- runs-of [svc tx deployment-id]
+(defn- runs-of
+  [svc tx deployment-id]
   (mapv (fn [r] (update (kebab r) :period #(if (instance? java.sql.Date %) (.toLocalDate ^java.sql.Date %) %)))
         (q svc tx :deployment-runs {:deployment-id deployment-id})))
 
-(defn- has-instances! [defs open]
+(defn- has-instances!
+  [defs open]
   (let [d (first (filter (set (map :definition-id open)) (map :definition-id defs)))
         d (first (filter #(= d (:definition-id %)) defs))]
     (throw (failure :deploy/has-instances "deployment has running instances"
                     {:definition-id (definition-text d) :count (count open)}))))
 
-(defn- cancel-open! [{:keys [command]} runs actor]
+(defn- cancel-open!
+  [{:keys [command]} runs actor]
   (when-not command
     (throw (failure :deploy/bad-request "no command service to cancel runs" {})))
   (doseq [r runs]
@@ -556,7 +595,8 @@
            (when-not (#{:command/run-ended :command/not-found} (:type (ex-data e)))
              (throw e))))))
 
-(defn- delete-tx! [{:keys [clock ids project! history-mode] :as svc} tx deployment-id {:keys [cascade? actor]}]
+(defn- delete-tx!
+  [{:keys [clock ids project! history-mode] :as svc} tx deployment-id {:keys [cascade? actor]}]
   (let [dep (or (deployment-row svc tx deployment-id)
                 (throw (failure :deploy/not-found "no such deployment" {:deployment-id deployment-id})))
         defs (definitions svc deployment-id)
@@ -595,9 +635,9 @@
 
 (defn delete!
   "Deletes a deployment: its derived row goes and its definitions are hidden (their events are
-  needed to replay runs). Without :cascade? any open run rejects it (:deploy/has-instances).
-  With :cascade? open runs are cancelled through the command service (:command), then the
-  history of every run of its definitions is deleted in `:history-mode`. Throws :deploy/not-found."
+   needed to replay runs). Without :cascade? any open run rejects it (:deploy/has-instances).
+   With :cascade? open runs are cancelled through the command service (:command), then the
+   history of every run of its definitions is deleted in `:history-mode`. Throws :deploy/not-found."
   [{:keys [ds] :as svc} deployment-id {:keys [cascade? actor] :as opts}]
   (authz/check! :deployment/delete {:deployment-id (id/uuid->text deployment-id)})
   (when-not (get-deployment svc deployment-id)

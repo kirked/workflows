@@ -1,7 +1,15 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.import.import-test
   "Runs are driven to each wait state in Camunda 7.24, imported, and finished in both engines; the
-  imported run must take the same path and end with the same variables as the one left in Camunda
-  (DESIGN 11, IMPL Phase 11). Needs Docker: Camunda runs in a container on a PostgreSQL one."
+   imported run must take the same path and end with the same variables as the one left in Camunda
+   (DESIGN 11, IMPL Phase 11). Needs Docker: Camunda runs in a container on a PostgreSQL one."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
@@ -89,15 +97,19 @@
 
 ;;; Camunda side
 
-(defn- tree [c run] (into [run] (map :id) (cam/req c :get (str "/process-instance?superProcessInstance=" run))))
+(defn- tree
+  [c run]
+  (into [run] (map :id) (cam/req c :get (str "/process-instance?superProcessInstance=" run))))
 
 (def ^:private tree-ids tree)
 
-(defn- external [c run topic]
+(defn- external
+  [c run topic]
   (first (filter #(= topic (:topicName %))
                  (mapcat #(cam/req c :get (str "/external-task?processInstanceId=" %)) (tree c run)))))
 
-(defn- job-at [c run step kind]
+(defn- job-at
+  [c run step kind]
   (first (for [r (tree c run)
                j (cam/req c :get (str "/job?processInstanceId=" r "&" (if (= kind :timer) "timers=true" "messages=true")))
                :let [d (cam/req c :get (str "/job-definition/" (:jobDefinitionId j)))]
@@ -124,11 +136,13 @@
     :message (cam/req c :post "/message" {:messageName a :processInstanceId run})
     :signal (cam/req c :post "/signal" {:name a :executionId nil})))
 
-(defn- camunda-vars [c run]
+(defn- camunda-vars
+  [c run]
   (into {} (map (fn [v] [(:name v) (:value v)]))
         (cam/req c :get (str "/history/variable-instance?processInstanceId=" run))))
 
-(defn- camunda-visits [c run known watch]
+(defn- camunda-visits
+  [c run known watch]
   (->> (mapcat #(cam/req c :get (str "/history/activity-instance?processInstanceId=" %)) (tree c run))
        (remove #(known (:id %)))
        (map :activityId)
@@ -143,16 +157,22 @@
                           WHERE PROC_INST_ID_ = ? AND EVENT_TYPE_ = 'compensate' ORDER BY CREATED_, ID_"
                      run)))
 
-(defn- camunda-known [c run]
+(defn- camunda-known
+  [c run]
   (into #{} (map :id) (mapcat #(cam/req c :get (str "/history/activity-instance?processInstanceId=" %)) (tree c run))))
 
 ;;; Target side
 
-(defn- q* [ds sql ps] (jdbc/execute! ds (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
+(defn- q*
+  [ds sql ps]
+  (jdbc/execute! ds (into [sql] ps) {:builder-fn rs/as-unqualified-lower-maps}))
 
-(defn- q [ds sql & ps] (q* ds sql ps))
+(defn- q
+  [ds sql & ps]
+  (q* ds sql ps))
 
-(defn- run-step! [command run-id step-id & [vars]]
+(defn- run-step!
+  [command run-id step-id & [vars]]
   (cmd/execute! command run-id (cond-> {:type :step/complete :step-id step-id}
                                  vars (assoc :variables vars))))
 
@@ -178,26 +198,31 @@
       :message (cmd/execute! command root {:type :message/correlate :name a})
       :signal (cmd/execute! command root {:type :signal/deliver :name a}))))
 
-(defn- plain [type text num]
+(defn- plain
+  [type text num]
   (cond (= "boolean" type) (str (= 1M num))
         num (str (long num))
         :else text))
 
-(defn- wf-vars [ds run]
+(defn- wf-vars
+  [ds run]
   (->> (q ds "SELECT name, type, text_value, num_value, created_at FROM wf.variables WHERE run_id = ? AND scope_id = ? AND NOT hidden ORDER BY created_at" run run)
        (reduce (fn [m {:keys [name type text_value num_value]}] (assoc m name (plain type text_value num_value))) {})))
 
-(defn- norm [v] (cond (number? v) (str (long v)) (boolean? v) (str v) :else (when v (str v))))
+(defn- norm
+  [v]
+  (cond (number? v) (str (long v)) (boolean? v) (str v) :else (when v (str v))))
 
 (defn- comparable
   "Process-level variables by name, without the loop bookkeeping and the locals of compensated
-  scopes that Camunda keeps in history."
+   scopes that Camunda keeps in history."
   [m]
   (into (sorted-map) (map (fn [[k v]] [k (norm v)]))
         (apply dissoc m ["nrOfInstances" "nrOfActiveInstances" "nrOfCompletedInstances" "loopCounter"
                          "lv" "seen"])))
 
-(defn- run-events [{:keys [ds kind]} rid]
+(defn- run-events
+  [{:keys [ds kind]} rid]
   (let [store (events/store kind)
         {:keys [period]} (events/find-run store ds rid)]
     (events/stream-events store ds period rid)))
@@ -208,9 +233,12 @@
        (filter #(= :compensation/subscribed (:type %)))
        (mapv #(get-in % [:data :process-step]))))
 
-(defn- wf-counts [t tree] (into {} (map (fn [r] [r (count (run-events t r))])) tree))
+(defn- wf-counts
+  [t tree]
+  (into {} (map (fn [r] [r (count (run-events t r))])) tree))
 
-(defn- wf-visits [t tree since watch]
+(defn- wf-visits
+  [t tree since watch]
   (->> tree
        (mapcat (fn [rid] (drop (get since rid 0) (run-events t rid))))
        (filter #(= :step/started (:type %)))
@@ -220,7 +248,8 @@
 
 ;;; Environment
 
-(defn- service-ds ^HikariDataSource [cfg]
+(defn- service-ds
+  ^HikariDataSource [cfg]
   (if (= :postgres (:db/kind cfg))
     (let [c (HikariConfig.)]
       (.setJdbcUrl c (:db/url cfg))
@@ -231,7 +260,8 @@
       (HikariDataSource. c))
     (datasource/open (assoc cfg :db/pool {:max-size 8}))))
 
-(defn- with-target [kind f]
+(defn- with-target
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -242,7 +272,8 @@
                                      :load-model (deploy/model-loader kind)})})))
       (finally (stop)))))
 
-(defn- start-scenarios! [c]
+(defn- start-scenarios!
+  [c]
   (cam/deploy! c "imp" (for [m models] [(str m ".bpmn") (str "test/models/import/" m ".bpmn")]))
   (into {} (for [s scenarios
                  :let [run (:id (cam/start-run c (:key s) (:vars s) (:id s)))]]

@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.runner
   "Command-sequence generator and runner. A script is {:model :vars :choices}; choices is a vector
-  of [a b] integers. At each step the runner lists the valid commands for the current state in a
-  deterministic order and picks (nth cmds (mod a n)); b chooses the variables sent with it. The
-  same script always gives the same events."
+   of [a b] integers. At each step the runner lists the valid commands for the current state in a
+   deterministic order and picks (nth cmds (mod a n)); b chooses the variables sent with it. The
+   same script always gives the same events."
   (:require [clojure.test.check.generators :as gen]
             [clojure.string :as str]
             [unit.wf.engine.generative.invariants :as inv]
@@ -54,14 +62,16 @@
       (for [n (by-name :signal)] {:op :signal :name n})
       (for [[id t] (waiting :timer)] {:op :timer :job (get-in t [:waiting :job-id])})))))
 
-(defn- vars-for [b n]
+(defn- vars-for
+  [b n]
   (let [m {"d0" (str "val-" n)}]
     (case (mod b 3)
       0 nil
       1 m
       2 (assoc m (nth models/var-names (mod (quot b 3) 4)) (odd? (quot b 12))))))
 
-(defn- apply-op! [drv {:keys [op] :as c} vars b]
+(defn- apply-op!
+  [drv {:keys [op] :as c} vars b]
   (case op
     :complete (d/complete! drv (:step c) vars)
     :task-complete (d/execute! drv (cond-> {:type :task/complete :task-id (:task c)}
@@ -107,7 +117,7 @@
 
 (defn run-script
   "Run the script, checking every invariant after each command. Returns
-  {:violation nil-or-map :trace [commands] :drv driver}."
+   {:violation nil-or-map :trace [commands] :drv driver}."
   [{:keys [model vars choices]}]
   (let [drv (d/driver model)
         trace (volatile! [])

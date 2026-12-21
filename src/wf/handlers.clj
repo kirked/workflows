@@ -1,9 +1,17 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.handlers
   "Handler registry (DESIGN 5.5):
-    {:delegates {name {:fn f :mode :detached}} :beans {bean {method f}}}
-  A delegate gets {:variables :fields :execution :task} and returns nil or
-  {:variables :bpmn-error}. A bean method gets the evaluated arguments; it changes variables by
-  returning {:result :variables :bpmn-error}."
+     {:delegates {name {:fn f :mode :detached}} :beans {bean {method f}}}
+   A delegate gets {:variables :fields :execution :task} and returns nil or
+   {:variables :bpmn-error}. A bean method gets the evaluated arguments; it changes variables by
+   returning {:result :variables :bpmn-error}."
   (:require [malli.core :as m]
             [malli.error :as me]))
 
@@ -22,7 +30,8 @@
     [:bpmn-error {:optional true}
      [:map {:closed true} [:code :string] [:message {:optional true} [:maybe :string]]]]]])
 
-(defn- check [schema x msg data]
+(defn- check
+  [schema x msg data]
   (when-let [why (some-> (m/explain schema x) me/humanize)]
     (throw (ex-info (str msg ": " (pr-str why)) data))))
 
@@ -40,7 +49,8 @@
             {}
             (if (symbol? syms) [syms] syms))))
 
-(defn detached? [registry name]
+(defn detached?
+  [registry name]
   (= :detached (get-in registry [:delegates name :mode])))
 
 (defn call
@@ -61,7 +71,7 @@
 
 (defn invoke-handler
   "The command service's :invoke-handler. A detached delegate is not run here: the throw carries
-  :run, to be called outside the transaction."
+   :run, to be called outside the transaction."
   [registry]
   (fn [{:keys [kind name resumed?] :as invoke} _]
     (if (and (= :handler kind) (detached? registry name))

@@ -1,8 +1,16 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.modification-test
   "Generated models with command sequences that include random process instance modifications
-  (start before, after, transition; cancel one instance or all of an element). A modification the
-  engine refuses must change nothing; an accepted one must keep every core invariant. Join
-  quiescence is not checked: a modification may leave a join waiting for tokens that never come."
+   (start before, after, transition; cancel one instance or all of an element). A modification the
+   engine refuses must change nothing; an accepted one must keep every core invariant. Join
+   quiescence is not checked: a modification may leave a join waiting for tokens that never come."
   (:require [clojure.pprint :as pp]
             [clojure.test :refer [deftest is]]
             [clojure.test.check :as tc]
@@ -26,7 +34,9 @@
                        (gen/vector gen/boolean (count models/var-names))
                        (gen/vector (gen/tuple (gen/choose 0 100000) (gen/choose 0 100000)) 5 40))))
 
-(defn- pick [xs n] (when (seq xs) (nth xs (mod n (count xs)))))
+(defn- pick
+  [xs n]
+  (when (seq xs) (nth xs (mod n (count xs)))))
 
 (defn- instructions
   "A deterministic modification from the model and the live tokens."
@@ -45,7 +55,8 @@
       4 [{:kind :cancel-all :element-id element}]
       5 [{:kind :cancel :step-id (pick tokens (quot a 3))} (start :start-before)])))
 
-(defn- modify! [model drv a b]
+(defn- modify!
+  [model drv a b]
   (let [ins (instructions model drv a b)
         before (count (d/events drv))]
     (try
@@ -57,7 +68,8 @@
             {:invariant :refused-modification-changed-events :instructions ins})
           (throw e))))))
 
-(defn- step [model drv trace snaps [a b] n]
+(defn- step
+  [model drv trace snaps [a b] n]
   (or (inv/check-all model drv)
       (let [s (d/state drv)
             cands (when (= :active (:run/status s)) (runner/candidates model drv))]
@@ -74,7 +86,8 @@
             (vswap! snaps conj [(count (d/events drv)) (d/state drv)])
             :continue)))))
 
-(defn run-script [{:keys [model vars choices]}]
+(defn run-script
+  [{:keys [model vars choices]}]
   (let [drv (d/driver model)
         trace (volatile! [])
         snaps (volatile! [])

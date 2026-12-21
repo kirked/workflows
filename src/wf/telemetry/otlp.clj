@@ -1,13 +1,21 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.telemetry.otlp
   "OTLP/HTTP JSON metrics exporter for wf.telemetry.otel, with no OpenTelemetry SDK. Values are
-  aggregated in memory (cumulative since open) and POSTed periodically as an
-  ExportMetricsServiceRequest to {endpoint}/v1/metrics using hato.
+   aggregated in memory (cumulative since open) and POSTed periodically as an
+   ExportMetricsServiceRequest to {endpoint}/v1/metrics using hato.
 
-  Encoding follows the OTLP JSON mapping: lowerCamelCase names, 64-bit integers (counts,
-  timestamps, integer values) as decimal strings, enums as numbers, attribute values as AnyValue.
+   Encoding follows the OTLP JSON mapping: lowerCamelCase names, 64-bit integers (counts,
+   timestamps, integer values) as decimal strings, enums as numbers, attribute values as AnyValue.
 
-  The endpoint is the operator's own setting and is not subject to the connector private-address
-  block (collectors are normally on private addresses); redirects are never followed."
+   The endpoint is the operator's own setting and is not subject to the connector private-address
+   block (collectors are normally on private addresses); redirects are never followed."
   (:require [charred.api :as c]
             [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
@@ -75,7 +83,7 @@
 
 (defn export-request
   "ExportMetricsServiceRequest as JSON-ready data from a `wf.telemetry.otel/snapshot`. `resource` is a
-  map of string to string; start and now are epoch nanoseconds."
+   map of string to string; start and now are epoch nanoseconds."
   [{:keys [resource snapshot start now]}]
   (let [metrics (concat
                  (for [[n ps] (series (:counters snapshot))] (sum-metric n (t/catalog n) ps start now))
@@ -175,7 +183,7 @@
 
 (defn- export!
   "Sends one cumulative snapshot with up to `attempts` tries and exponential backoff between them
-  (stopped early by `closing`); drops it on failure, since the next export carries the totals."
+   (stopped early by `closing`); drops it on failure, since the next export carries the totals."
   [{:keys [client url headers timeout-ms backoff-ms stats closing] :as ctx} body attempts]
   (loop [n 1]
     (let [r (send! client url headers timeout-ms body)
@@ -216,10 +224,10 @@
 
 (defn open
   "An `Instruments` that aggregates in memory and exports over OTLP/HTTP JSON. cfg is the
-  :telemetry :otel map: :endpoint (base URL), :headers, :resource (service.name defaults to wf),
-  :interval-ms (default 10000), :timeout-ms per request (10000), :max-attempts per export (3),
-  :retry-backoff-ms (500, doubled per attempt, capped at 5 s). Throws ex-info {:type
-  :telemetry/config} on a bad configuration. `close!` stops the exporter and sends a final export."
+   :telemetry :otel map: :endpoint (base URL), :headers, :resource (service.name defaults to wf),
+   :interval-ms (default 10000), :timeout-ms per request (10000), :max-attempts per export (3),
+   :retry-backoff-ms (500, doubled per attempt, capped at 5 s). Throws ex-info {:type
+   :telemetry/config} on a bad configuration. `close!` stops the exporter and sends a final export."
   [{:keys [endpoint headers resource interval-ms timeout-ms max-attempts retry-backoff-ms] :as cfg}]
   (check! cfg)
   (let [url (endpoint-url endpoint)

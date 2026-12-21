@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.http.history-delete-test
   "History deletion in :hide mode, removal times, time to live endpoints, cleanable reports and
-  history cleanup, on H2 and, with Docker, PostgreSQL."
+   history cleanup, on H2 and, with Docker, PostgreSQL."
   (:require [charred.api :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -18,7 +26,8 @@
   (:import (java.io ByteArrayInputStream)
            (java.time Duration Instant)))
 
-(defn- model [id body]
+(defn- model
+  [id body]
   (str "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
        " xmlns:camunda=\"http://camunda.org/schema/1.0/bpmn\" id=\"d-" id "\" targetNamespace=\"n\">"
        "<process id=\"" id "\" isExecutable=\"true\" camunda:historyTimeToLive=\"1\">" body
@@ -28,7 +37,8 @@
 
 (def ^:private waiting (model "waiting" "<startEvent id=\"s\"/><sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"w\"/><receiveTask id=\"w\"/>"))
 
-(defn- with-env [kind f]
+(defn- with-env
+  [kind f]
   (let [[cfg stop] (test-db/fresh-db kind)]
     (try
       (with-open [admin (datasource/open cfg)]
@@ -47,7 +57,8 @@
                 :command command :deploy svc}))))
       (finally (stop)))))
 
-(defn- send! [{:keys [handler]} method uri & [body content-type]]
+(defn- send!
+  [{:keys [handler]} method uri & [body content-type]]
   (let [[uri query] (str/split uri #"\?" 2)
         text (cond (string? body) body body (json/write-json-str body))
         resp (handler {:request-method method :uri uri :query-string query :scheme :http
@@ -58,7 +69,8 @@
         b (if (instance? java.io.InputStream b) (slurp b) b)]
     [(:status resp) (if (and (string? b) (re-find #"^\s*[\[{]" b)) (json/read-json b :key-fn keyword) b)]))
 
-(defn- deploy! [env files]
+(defn- deploy!
+  [env files]
   (let [b "xxBOUNDARYxx"
         body (str (str/join (for [[n content] files]
                               (str "--" b "\r\nContent-Disposition: form-data; name=\"" n
@@ -69,7 +81,8 @@
     (assert (= 200 status) (pr-str r))
     r))
 
-(defn- start! [env key variables]
+(defn- start!
+  [env key variables]
   (let [[status r] (send! env :post (str "/engine-rest/process-definition/key/" key "/start")
                           {:variables variables})]
     (assert (= 200 status) (pr-str r))
@@ -82,19 +95,27 @@
     (assert (= 204 (first (send! env :delete (str "/engine-rest/process-instance/" id)))))
     id))
 
-(defn- history-of [env id] (send! env :get (str "/engine-rest/history/process-instance/" id)))
+(defn- history-of
+  [env id]
+  (send! env :get (str "/engine-rest/history/process-instance/" id)))
 
-(defn- variables-of [env id]
+(defn- variables-of
+  [env id]
   (second (send! env :get (str "/engine-rest/history/variable-instance?processInstanceId=" id))))
 
-(defn- ring [] (keys/from-pair "k1" (keys/generate)))
+(defn- ring
+  []
+  (keys/from-pair "k1" (keys/generate)))
 
-(defn- verified? [{:keys [admin kind]}]
+(defn- verified?
+  [{:keys [admin kind]}]
   (let [r (verify/verify {:ds admin :kind kind :ring (ring)} {})]
     (when-not (:ok r) (println (pr-str (:findings r))))
     (:ok r)))
 
-(defn- rebuild! [{:keys [admin]}] (proj/rebuild! admin {}))
+(defn- rebuild!
+  [{:keys [admin]}]
+  (proj/rebuild! admin {}))
 
 (deftest deletion
   (doseq [kind (test-db/kinds)]
@@ -179,7 +200,8 @@
                                               :cleanableProcessInstanceCount])
                              r)))))))))))
 
-(defn- cleanup-service [env ttl]
+(defn- cleanup-service
+  [env ttl]
   (cleanup/service {:history (history/service {:ds (:ds env) :kind (:kind env)})
                     :ttl ttl
                     :clock #(deref (:clock env))}))

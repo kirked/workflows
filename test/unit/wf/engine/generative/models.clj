@@ -1,17 +1,25 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns unit.wf.engine.generative.models
   "test.check generator of executable model EDN (wf.schema.model shape). A block tree is generated
-  (and shrunk), then `build` turns it into elements and flows.
+   (and shrunk), then `build` turns it into elements and flows.
 
-  Soundness rules, so that a model never deadlocks by construction:
-  - blocks are well nested with one entry and one exit; terminal branches (terminate end, error
-    end) occur only as direct branches of a fork
-  - an error end occurs only inside a subprocess with a boundary that catches its code
-  - every loop body starts with a wait, so no cycle runs without a command
-  - a non-interrupting boundary handler is wrapped in a subprocess (it may run several times at
-    once, and instances must not mix at joins) and ends in its own none end; an interrupting
-    one merges back through an exclusive gateway after the host
-  - no inclusive pair under a fork that is itself inside a loop: a sibling token could reach
-    the join through the back edge, which the structural join rule (rightly) never lets pass"
+   Soundness rules, so that a model never deadlocks by construction:
+   - blocks are well nested with one entry and one exit; terminal branches (terminate end, error
+     end) occur only as direct branches of a fork
+   - an error end occurs only inside a subprocess with a boundary that catches its code
+   - every loop body starts with a wait, so no cycle runs without a command
+   - a non-interrupting boundary handler is wrapped in a subprocess (it may run several times at
+     once, and instances must not mix at joins) and ends in its own none end; an interrupting
+     one merges back through an exclusive gateway after the host
+   - no inclusive pair under a fork that is itself inside a loop: a sibling token could reach
+     the join through the back edge, which the structural join rule (rightly) never lets pass"
   (:require [clojure.test.check.generators :as gen]))
 
 (def var-names ["c0" "c1" "c2" "c3"])
@@ -40,7 +48,8 @@
 (def ^:private gen-nowait
   (gen/elements [{:t :leaf :kind :manual} {:t :leaf :kind :plain} {:t :leaf :kind :throw}]))
 
-(defn- gen-boundary [ctx size]
+(defn- gen-boundary
+  [ctx size]
   (gen/bind
    (gen/frequency
     [[3 (gen/fmap (fn [[k n i]] {:kind k :name n :int? i})
@@ -53,12 +62,14 @@
      (gen/fmap (fn [h] (assoc b :handler h))
                (if (pos? size) (block ctx size) (gen/frequency [[3 gen-wait] [2 gen-nowait]]))))))
 
-(defn- boundary-codes [bs]
+(defn- boundary-codes
+  [bs]
   (into #{} (mapcat (fn [{:keys [kind code]}]
                       (when (= :error kind) (if (= "" code) error-codes [code]))))
         bs))
 
-(defn- gen-boundaries [ctx size]
+(defn- gen-boundaries
+  [ctx size]
   (gen/frequency [[5 (gen/return [])]
                   [3 (gen/vector (gen-boundary ctx size) 1)]
                   [1 (gen/vector (gen-boundary ctx size) 2)]]))
@@ -81,7 +92,8 @@
                                :else (gen/return {:t :error-end :code (second k)})))
                  (cons :block kinds))))))
 
-(defn- fork [t ctx size term-weight]
+(defn- fork
+  [t ctx size term-weight]
   (let [ctx (cond-> ctx (and (#{:par :inc} t) (:in-loop? ctx)) (assoc :loop-fork? true))]
     (gen/bind (gen/choose 2 3)
               (fn [n]
@@ -136,14 +148,16 @@
 (def ^:dynamic *b* nil)
 (def ^:dynamic *scope* nil)
 
-(defn- el! [type props]
+(defn- el!
+  [type props]
   (let [n (:n (swap! *b* update :n inc))
         id (str "e" n)]
     (swap! *b* assoc-in [:elements id]
            (merge {:id id :type type :scope *scope* :loc [n 0] :in [] :out [] :exclusive? true} props))
     id))
 
-(defn- link! [from to & {:keys [cond default?]}]
+(defn- link!
+  [from to & {:keys [cond default?]}]
   (let [n (:n (swap! *b* update :n inc))
         id (str "f" n)]
     (swap! *b* (fn [b]
@@ -157,7 +171,8 @@
 
 (declare build-block)
 
-(defn- build-seq [items]
+(defn- build-seq
+  [items]
   (let [bs (mapv build-block items)]
     (doseq [[[_ x] [e _]] (partition 2 1 bs)] (link! x e))
     [(ffirst bs) (second (peek bs))]))
@@ -179,7 +194,8 @@
     (doseq [[_ x] live] (link! x j))
     [f j]))
 
-(defn- leaf-element [{:keys [kind name]}]
+(defn- leaf-element
+  [{:keys [kind name]}]
   (case kind
     :user (el! :user-task {})
     :external (el! :service-task {:impl {:kind :external :topic [:el/lit "t"]}})
@@ -191,7 +207,8 @@
     :plain (el! :task {})
     :throw (el! :intermediate-throw-event {:event {:kind :none}})))
 
-(defn- boundary-event [host {:keys [kind name code int?]}]
+(defn- boundary-event
+  [host {:keys [kind name code int?]}]
   (el! :boundary-event
        {:attached-to host :interrupting? (boolean int?)
         :event (case kind
@@ -220,7 +237,8 @@
     (when merge-gw (link! host merge-gw))
     [host (or merge-gw host)]))
 
-(defn- build-block [{:keys [t] :as b}]
+(defn- build-block
+  [{:keys [t] :as b}]
   (case t
     :leaf (with-boundaries (leaf-element b) (:boundaries b))
     :seq (build-seq (:items b))

@@ -1,6 +1,14 @@
+;   Copyright (c) Doug Kirk. All rights reserved.
+;   The use and distribution terms for this software are covered by the
+;   Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/)
+;   which can be found in the file LICENSE at the root of this distribution.
+;   By using this software in any fashion, you are agreeing to be bound by
+;   the terms of this license.
+;   You must not remove this notice, or any other, from this software.
+
 (ns wf.service.files
   "File contents of variables and attachments go to wf.files; events hold only a reference.
-  `svc` is the command service."
+   `svc` is the command service."
   (:require [wf.audit.chain :as chain]
             [wf.store.sql :as sql])
   (:import (java.time Instant ZoneOffset)
@@ -8,7 +16,8 @@
 
 (def ^:private default-max-binary-bytes (* 10 1024 1024))
 
-(defn- check-size! [limit ^bytes content name]
+(defn- check-size!
+  [limit ^bytes content name]
   (when (> (alength content) (long limit))
     (let [msg (str "Value of variable '" name "' exceeds the limit of " limit " bytes")]
       (throw (ex-info msg {:type :variable/too-large :wf.http/status 413
