@@ -341,7 +341,7 @@ It is depth on top of the allowlist and the ban on external FEEL functions, not 
 - Each call has a deadline (the language's `:timeout-ms`). At the deadline the evaluation is interrupted. JUEL checks for the interrupt at every node and inside regex matching, so it stops promptly, including a catastrophic regex. FEEL cannot be interrupted from outside, and the JVM cannot stop a thread, so a FEEL evaluation that ignores the interrupt keeps running and its thread stays occupied: it counts as stuck.
 - An expression that timed out and is still running is refused for `:quarantine-ms` (60 s), so retries do not start more copies. The mark is dropped when the evaluation ends.
 - At `:max-stuck` stuck evaluations (8) all evaluation is refused until some end, which keeps threads for the service's own work and bounds the CPU a runaway can hold to that many cores.
-- Counters are in `/api/status/metrics` (`wf_eval_active`, `wf_eval_queued`, `wf_eval_stuck`, `wf_eval_timeouts_total`, `wf_eval_rejected_total`); alert on `wf_eval_stuck` above zero.
+- Metrics `wf.eval.active`, `wf.eval.queued`, `wf.eval.stuck`, `wf.eval.timeouts` and `wf.eval.rejected` go out as OTLP metrics (section 10); alert on `wf.eval.stuck` above zero.
 
 What the worker mode would add and this does not: killing a runaway evaluation (stuck threads end only when they finish or on restart), separation from the service's secrets and network, and a limit on memory. Until it is built, deployment rights remain a denial of service risk limited to the bounds above (SECURITY-REVIEW 7).
 
@@ -791,7 +791,7 @@ The native API exposes the model in STORAGE.md directly. Anything that changes s
 | `GET /api/files/{id}` | Download a file |
 | `GET /api/reports/{name}` | Reports: `run-durations`, `task-durations`, `task-counts`, `candidate-group-task-counts`, `decision-statistics`, `definition-statistics`, `step-statistics`, `history-step-statistics`, `cleanable` (`kind=run\|decision\|batch`), `metrics` and `metrics/{name}/sum`; kebab-case parameters, `{:items [...]}` |
 | `GET /api/schema` | OpenAPI document generated from the Malli schemas |
-| `GET /api/status/{live,ready,metrics,import,seals,cleanup}` | Health, Prometheus metrics, import progress, seal status and the history cleanup job |
+| `GET /api/status/{live,ready,import,seals,cleanup}` | Health, import progress, seal status and the history cleanup job |
 
 A command gives a file variable as `{"type": "file", "filename": ..., "mime": ..., "value": base64}`. A file read back, and in a claimed job, has `ref` in place of `value`.
 
@@ -904,7 +904,7 @@ Adding it would then mean tenant memberships, the tenant endpoints, the `tenant-
 
 **Logging.** mu-log events carry run, definition, step and operation ids as context. A small custom publisher writes them to SLF4J, and Logback outputs JSON. Library logs use the same backend, giving one stream.
 
-**Metrics.** Command latency, job acquisition lag, queue depth per topic, retries, incidents, pool usage, long-poll waiters, seal age, deletions waiting to be carried out, history due for removal, partitions available and import progress.
+**Metrics.** Not Prometheus: engine code emits `:wf/metric` mu-log events through `wf.telemetry/record!` (one volatile read while off), and a separate publisher aggregates them in memory and a small exporter of our own sends them as OTLP/HTTP JSON (`:telemetry :otel`), with no dependency on the OpenTelemetry SDK; a Prometheus backend is driven through an OTel collector. The exporter keeps cumulative state, so a failed export is dropped after bounded retries without a queue. The endpoint is operator configuration and exempt from the connector private-address block. Catalogue, name mapping, dashboard and alerts: OPERATIONS.md. Covered: command latency, job acquisition lag, queue depth per topic, retries, incidents, pool usage, long-poll waiters, seal age, deletions waiting to be carried out, history due for removal, partitions available and import progress.
 
 **Configuration.** One aero file with profiles (`local`, `test`, `prod`), validated at startup. `local` uses H2; the others use PostgreSQL. Secrets come from environment variables or mounted files.
 

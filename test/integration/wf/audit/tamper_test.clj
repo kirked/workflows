@@ -610,14 +610,7 @@
            (append! env [sb] 1)
            (is (await-until #(= 2 (get-in (sealer/status svc) [:last-seal :seal-id])) 5000))
            (jdbc/execute! (:admin env) ["DELETE FROM wf.events WHERE stream_id = ?" sb])
-           (is (await-until #(false? (some-> (sealer/status svc) :verify :ok)) 5000))
-           (is (str/includes? (sealer/metrics-text svc) "wf_audit_verify_ok 0")))
-         (testing "metrics"
-           (let [m (sealer/metrics-text svc)]
-             (is (str/includes? m "wf_seal_last_id 2"))
-             (is (str/includes? m "wf_seal_unsealed_events 0"))
-             (is (str/includes? m "wf_seal_anchor_lag 0"))
-             (is (str/includes? m "wf_seal_runs{result=\"sealed\"}"))))
+           (is (await-until #(false? (some-> (sealer/status svc) :verify :ok)) 5000)))
          (finally (sealer/stop! svc)))))))
 
 (deftest http-status
@@ -640,10 +633,8 @@
                body (charred.api/read-json (:body r))]
            (is (= true (get-in body ["verification" "ok"]))))
          (is (= 400 (:status (get! "/api/status/seals" "verify=true&stream=nope"))))
-         (let [r (get! "/api/status/metrics" nil)]
-           (is (= 200 (:status r)))
-           (is (str/includes? (:body r) "wf_seal_last_id 3"))
-           (is (re-find #"(?m)^wf_eval_stuck \d+$" (:body r))))
+         (testing "no Prometheus endpoint; metrics go through OpenTelemetry"
+           (is (= 404 (:status (get! "/api/status/metrics" nil)))))
          (testing "disabled"
            (let [r ((routes/handler {}) {:request-method :get :uri "/api/status/seals"
                                          :headers {"accept" "application/json"} :scheme :http
@@ -654,7 +645,7 @@
 (deftest status-routes-need-system-read
   (let [policy (http-authz/entry "/api/status/seals" :get)]
     (is (fn? policy))
-    (is (fn? (http-authz/entry "/api/status/metrics" :get)))
+    (is (nil? (http-authz/entry "/api/status/metrics" :get)))
     (is (nil? (policy {} {})) "no principal bound: allowed")
     (binding [authz/*authz* {:principal {:user-id "nobody" :groups []} :rules []}]
       (is (thrown? clojure.lang.ExceptionInfo (policy {} {}))))))

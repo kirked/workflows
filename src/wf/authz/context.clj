@@ -100,11 +100,14 @@
 (defn run-info
   "{:definition-key :open} of a run, or nil."
   [db run-id]
-  (jdbc/execute-one! db [(str "SELECT d.model_key AS definition_key, r.open FROM wf.runs r"
-                              " JOIN wf.definitions d ON d.definition_id = r.definition_id"
-                              " WHERE r.run_id = ? ORDER BY r.open DESC")
-                         run-id]
-                     {:builder-fn rs/as-unqualified-kebab-maps}))
+  (let [q (fn [where]
+            (jdbc/execute-one! db [(str "SELECT d.model_key AS definition_key, r.open FROM wf.runs r"
+                                        " JOIN wf.definitions d ON d.definition_id = r.definition_id"
+                                        " WHERE r.run_id = ?" where)
+                                   run-id]
+                               {:builder-fn rs/as-unqualified-kebab-maps}))]
+    ;; the open partition first: the common case, and it avoids locking every month
+    (or (q " AND r.open") (q ""))))
 
 (defn run-ids
   "The ids map of a run for `check!`."

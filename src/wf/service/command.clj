@@ -52,7 +52,8 @@
             [wf.service.standalone :as standalone]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
-            [wf.store.sql :as sql])
+            [wf.store.sql :as sql]
+            [wf.telemetry :as telemetry])
   (:import (java.sql SQLException)
            (java.time Instant LocalDate ZoneOffset)
            (java.time.temporal ChronoUnit)))
@@ -102,9 +103,10 @@
   "Finds the run, locks its root; {:run-id :root-id :period :new?}."
   [{:keys [store ids]} tx run-id command]
   (if (= :run/start (:type command))
-    (let [run-id (or run-id (ids))
+    (let [given run-id
+          run-id (or given (ids))
           parent (get-in command [:parent :run-id])]
-      (when (events/find-run store tx run-id)
+      (when (and given (events/find-run store tx given)) ; a generated id cannot exist
         (throw (failure :command/run-exists "run exists" {:run-id run-id})))
       (if parent
         (let [p (or (events/find-run store tx parent)
@@ -391,20 +393,42 @@
                           (follow-ups s))]
       (when before-commit (before-commit tx result))
       result)))
+(defn- observe-command!
+  [command t0 outcome]
+  (telemetry/record! "wf.command.duration" (/ (- (System/nanoTime) t0) 1e6)
+                     {:command (some-> (:type command) str (subs 1)) :outcome outcome}))
+
+(defn- observe-events!
+  "Counts incidents raised and failed attempts that will be retried."
+  [events]
+  (doseq [{:keys [type data]} events]
+    (case type
+      :incident/raised (telemetry/record! "wf.incidents.raised" 1
+                                          {:type (or (:incident-type data) (some-> (:kind data) name))})
+      :job/failed (when (pos? (long (:retries data 0))) (telemetry/record! "wf.job.retries" 1))
+      nil)))
+
 (defn execute!
   "Runs one command on a run (run-id nil for :run/start allocates one) in one transaction.
   Returns {:run-id :root-id :op-id :txid :events [stored] :state :vs}."
   ([svc run-id command] (execute! svc run-id command nil))
   ([{:keys [kind store notify!] :as svc} run-id command opts]
-   (let [result (events/call-with-commit-lock
-                 store
-                 (fn []
-                   (try (attempt svc run-id command opts)
-                        (catch Throwable t
-                          (if (retryable? t)
-                            (attempt svc run-id command opts)
-                            (throw t))))))]
+   (let [t0 (System/nanoTime)
+         result (try
+                  (events/call-with-commit-lock
+                   store
+                   (fn []
+                     (try (attempt svc run-id command opts)
+                          (catch Throwable t
+                            (if (retryable? t)
+                              (attempt svc run-id command opts)
+                              (throw t))))))
+                  (catch Throwable t
+                    (observe-command! command t0 :error)
+                    (throw t)))]
+     (observe-command! command t0 :ok)
      (let [all (into (vec (:events result)) (:called-events result))]
+       (when (telemetry/enabled?) (observe-events! all))
        (notify/committed! kind all)
        (when (seq all)
          (try (doseq [[run-id events] (group-by :stream/id all)]

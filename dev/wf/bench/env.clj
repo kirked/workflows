@@ -40,7 +40,8 @@
                                       "-c" (str "shared_buffers=" (or shared-buffers "1GB"))
                                       "-c" "max_wal_size=4GB" "-c" "jit=off" "-c" "max_connections=200"
                                       "-c" "shared_preload_libraries=pg_stat_statements"
-                                      "-c" "pg_stat_statements.track=all" "-c" "track_io_timing=on"]))
+                                      "-c" "pg_stat_statements.track=all" "-c" "pg_stat_statements.track_planning=on"
+                                      "-c" "track_io_timing=on"]))
     .start))
 
 (defn with-pg
@@ -279,6 +280,18 @@
                                             (Thread/sleep (long ms)))))
             (.setDaemon true) .start)]
     (fn [] (reset! run? false) (.join t 5000))))
+
+(defn lock-sampler
+  "Samples, every 50 ms, the relation locks held by each node backend inside a transaction;
+  returns [stats-atom stop-fn]. The atom holds {:n samples :sum locks :max locks}."
+  [db]
+  (let [st (atom {:n 0 :sum 0 :max 0})
+        stop (every 50 #(doseq [r (q db "SELECT count(*) AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+                                         WHERE a.application_name LIKE 'node%' AND l.locktype = 'relation'
+                                           AND a.state IN ('active', 'idle in transaction')
+                                         GROUP BY l.pid")]
+                          (swap! st (fn [s] (-> s (update :n inc) (update :sum + (:n r)) (update :max max (:n r)))))))]
+    [st stop]))
 
 (defn wait-sampler
   "Counts what the nodes' backends are doing, every 100 ms; returns [counts-atom stop-fn]."

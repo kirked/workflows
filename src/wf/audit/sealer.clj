@@ -1,5 +1,5 @@
 (ns wf.audit.sealer
-  "The background sealing job and scheduled verification (DESIGN 6.5), seal status and metrics.
+  "The background sealing job and scheduled verification (DESIGN 6.5), seal status.
   Every node may run it; the database admits one sealer at a time (PostgreSQL advisory lock, the
   H2 commit lock), so nodes take turns."
   (:require [com.brunobonacci.mulog :as mu]
@@ -93,30 +93,3 @@
           :interval-ms (:interval-ms cfg)
           :sealer (select-keys @state [:last-run :runs :anchor-errors])
           :verify (some-> (:verify @state) (dissoc :ms))}))
-
-(defn- family [^StringBuilder sb name help samples]
-  (when (seq samples)
-    (.append sb (str "# HELP " name " " help "\n# TYPE " name " gauge\n"))
-    (doseq [[labels v] samples]
-      (.append sb (str name (when labels (str "{" labels "}")) " " v "\n")))))
-
-(defn metrics-text
-  "Prometheus text for seals and verification."
-  [sealer]
-  (let [s (status sealer)
-        sb (StringBuilder.)
-        one (fn [v] (when (some? v) [[nil v]]))]
-    (family sb "wf_seal_last_id" "Id of the latest seal" (one (some-> s :last-seal :seal-id)))
-    (family sb "wf_seal_age_seconds" "Age of the latest seal" (one (:age-seconds s)))
-    (family sb "wf_seal_unsealed_events" "Events not yet covered by a seal" (one (:unsealed-events s)))
-    (family sb "wf_seal_oldest_unsealed_age_seconds"
-            "Age of the oldest event not yet sealed (commit to seal delay)"
-            (one (or (:oldest-unsealed-age-seconds s) 0)))
-    (family sb "wf_seal_anchor_lag" "Seals not yet in the external anchor" (one (get-in s [:anchor :lag])))
-    (family sb "wf_seal_anchor_errors" "Failed anchor writes" (one (get-in s [:sealer :anchor-errors] 0)))
-    (family sb "wf_seal_runs" "Sealing passes by result"
-            (for [[k n] (get-in s [:sealer :runs])] [(str "result=\"" (name k) "\"") n]))
-    (when-let [v (:verify s)]
-      (family sb "wf_audit_verify_ok" "1 when the last verification found nothing wrong" (one (if (:ok v) 1 0)))
-      (family sb "wf_audit_verify_errors" "Errors found by the last verification" (one (:errors v))))
-    (str sb)))

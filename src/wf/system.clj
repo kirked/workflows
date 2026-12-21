@@ -132,6 +132,18 @@
           :listen (select-keys cfg [:db/kind :db/url :db/user :db/password]))
   :stop ((resolve-fn 'wf.service.external/close! "external task poller") external-poller))
 
+;; Metrics: the OTLP publisher for :wf/metric events and the gauge sampler (both off by default).
+(defstate telemetry
+  :start (let [c (get-in cfg [:telemetry :otel])]
+           (when-let [otel ((resolve-fn 'wf.telemetry.otel/start! "OTLP publisher") c)]
+             {:otel otel
+              :sampler ((resolve-fn 'wf.telemetry.sampler/start! "telemetry sampler")
+                        {:ds datasource :kind (:db/kind cfg) :sealer sealer :poller external-poller}
+                        (select-keys c [:sample-ms :slow-every]))}))
+  :stop (when telemetry
+          ((:sampler telemetry))
+          ((:stop (:otel telemetry)))))
+
 ;; Erasing and purging: `clean` does it on PostgreSQL; on H2 (one process) the service does the same.
 (defn- removal-service []
   ((resolve-fn 'wf.service.removal/service "history removal")

@@ -56,3 +56,27 @@
 
 (deftest body-limit-default
   (is (= 52428800 (get-in (config/load-config :local) [:http :max-body-bytes]))))
+
+(deftest allow-private-validation
+  (let [conn #(assoc base :connectors {:http {:allow-private %}})
+        oidc #(assoc base :auth/oidc {:issuer "https://i.example" :audience "a" :user-claim ["sub"]
+                                      :groups-claim ["g"] :jwks-allow-private %})]
+    (is (= ["10.0.0.0/8" "*.internal"]
+           (get-in (cfg-from :prod (conn ["10.0.0.0/8" "*.internal"])) [:connectors :http :allow-private])))
+    (is (= ["fd00::/8"] (get-in (cfg-from :prod (oidc ["fd00::/8"])) [:auth/oidc :jwks-allow-private])))
+    (doseq [bad ["10.0.0.0/33" "10.0.0.300" "fe80::/129"]]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":connectors :http :allow-private entry"
+                            (cfg-from :prod (conn [bad]))) bad)
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":jwks-allow-private entry"
+                            (cfg-from :prod (oidc [bad]))) bad))))
+
+(deftest telemetry-config
+  (testing "OTel needs an endpoint when enabled"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"needs an :endpoint"
+                          (cfg-from :prod (assoc base :telemetry {:otel {:enabled? true}}))))
+    (is (= true (get-in (cfg-from :prod (assoc base :telemetry {:otel {:enabled? true :endpoint "http://c:4317"
+                                                                       :headers {"api-key" "k"}}}))
+                        [:telemetry :otel :enabled?]))))
+  (testing "headers are redacted"
+    (is (= {"api-key" "***"}
+           (get-in (config/redact {:telemetry {:otel {:headers {"api-key" "k"}}}}) [:telemetry :otel :headers])))))

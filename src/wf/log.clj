@@ -3,7 +3,8 @@
   (:require [clojure.string :as str]
             [com.brunobonacci.mulog :as mu]
             [com.brunobonacci.mulog.buffer :as rb]
-            [com.brunobonacci.mulog.publisher :as pub])
+            [com.brunobonacci.mulog.publisher :as pub]
+            [wf.telemetry :as telemetry])
   (:import (net.logstash.logback.argument StructuredArguments)
            (org.slf4j Logger LoggerFactory)))
 
@@ -47,7 +48,8 @@
   (agent-buffer [_] buffer)
   (publish-delay [_] 200)
   (publish [_ buf]
-    (doseq [[_ event] (rb/items buf)]
+    (doseq [[_ event] (rb/items buf)
+            :when (not= telemetry/event-name (:mulog/event-name event))]
       (log-event! logger event))
     (rb/clear buf)))
 

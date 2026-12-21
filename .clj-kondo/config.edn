@@ -11,4 +11,5 @@
 
  :lint-as {mount.core/defstate clojure.core/def
            unit.wf.connectors-test/with-server clojure.core/let
-           unit.wf.auth.jwks-test/with-servers clojure.core/let}}
+           unit.wf.auth.jwks-test/with-servers clojure.core/let
+           unit.wf.http.outbound-test/with-server clojure.core/let}}

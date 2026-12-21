@@ -5,7 +5,8 @@
 
   A waiting fetch sleeps until a job notification, the next lock expiry or the poll interval; a
   claim locks each row with SKIP LOCKED and rechecks it, so claimers never wait on each other."
-  (:require [next.jdbc :as jdbc]
+  (:require [com.brunobonacci.mulog :as mu]
+            [next.jdbc :as jdbc]
             [wf.authz.context :as authz]
             [wf.codec :as codec]
             [wf.engine.expr :as expr]
@@ -164,7 +165,9 @@
    :priority (:priority r)
    :retries (:retries r)
    :error-message (:error_message r)
-   :error-details (last-details svc tx (:job_id r))
+   ;; fail-job always sets failed_process_step_id, so a job without it has no failure event
+   :error-details (when (or (:failed_process_step_id r) (nil? (:process_step_id r)))
+                    (last-details svc tx (:job_id r)))
    :created-at (jobs/->instant (:created_at r))
    :variables (variables svc tx r local? variable-names)
    :extension-properties (if extension-properties?
@@ -204,6 +207,20 @@
                ;; rows just locked no longer match, which shifts the offset
                (recur (+ offset (- size (- (count out') (count out)))) out')))))))))
 
+(defn- set-lock! [svc tx id owner ^Instant until]
+  (query svc tx :external-set-lock {:job-id id :owner owner :until (some-> until odt)}))
+
+(defn- release!
+  "Gives back claims whose requester left before they could be delivered."
+  [svc worker-id tasks]
+  (try (in-tx svc (fn [tx]
+                    (doseq [{:keys [job-id]} tasks
+                            :when (= worker-id (:lock-owner (task svc tx job-id :job-for-update)))]
+                      (set-lock! svc tx job-id nil nil))))
+       (wake! svc)
+       (catch Exception e
+         (mu/log ::release-failed :mulog/level :warn :worker-id worker-id :exception e))))
+
 (defn- next-unlock-ms [{{:keys [ds]} :command :as svc} topics]
   (when (seq topics)
     (let [t (now svc)]
@@ -242,7 +259,8 @@
   topic: {:topic :lock-ms :variable-names :local? :extension-properties? :business-key
           :definition-id :definition-ids :definition-key :definition-keys :version-tag
           :tenant-ids :process-variables {name plain}}
-  :client-gone? (fn [] bool) stops a wait and keeps a claim from being made."
+  :client-gone? (fn [] bool) stops a wait, keeps a claim from being made, and gives back a claim
+  made as the client left."
   [{:keys [poller] :as svc} {:keys [wait-ms] :as request} {:keys [client-gone?]}]
   (let [request (update request :max-tasks #(or % 0))
         _ (check-request! request)
@@ -259,8 +277,14 @@
           []
           (let [tasks (claim! svc request topics)
                 left (.toMillis TimeUnit/NANOSECONDS (- deadline (System/nanoTime)))]
-            (if (or (seq tasks) (not (pos? left)))
+            (cond
+              (and (seq tasks) (gone?))
+              (do (release! svc (:worker-id request) tasks) [])
+
+              (or (seq tasks) (not (pos? left)))
               (vec tasks)
+
+              :else
               (do (sleep! poller wake (min left poll-ms (or (next-unlock-ms svc topics) poll-ms)) gone?)
                   (recur))))))
       (finally (swap! waiters disj wake)))))
@@ -352,9 +376,6 @@
   (let [j (task svc (:ds command) id)]
     (authz/check! permission (ids-of svc j))
     j))
-
-(defn- set-lock! [svc tx id owner ^Instant until]
-  (query svc tx :external-set-lock {:job-id id :owner owner :until (some-> until odt)}))
 
 (defn lock! [svc id {:keys [worker-id lock-ms]}]
   (worker! worker-id)

@@ -69,10 +69,13 @@ Configuration is `resources/config.edn` (aero), read from the classpath. Environ
 | `:audit/seals` | `:interval-ms` (60000), `:wait-ms` (5000), `:dev-key?`, `:signing {:key-id :private-key :private-key-file}`, `:trusted-keys {id {:public-key :public-key-file :until-seal}}`, `:anchor {:kind :file\|:memory :path}`, `:verify {:enabled? :interval-ms :full-interval-ms}` | see profiles |
 | `:history/deletion` | `{:mode :hide\|:erase\|:purge}` (D6.7) | `:hide` |
 | `:history/ttl` | `{:enforce? :mode :window {:start "22:00" :end "06:00"} :batch-ttl :definitions {key {:enforce? :mode}}}` | enforcement off |
+| `:telemetry :otel` | `{:enabled? (WF_OTEL_ENABLED) :endpoint (WF_OTEL_ENDPOINT) :headers {..} :resource {..} :interval-ms 10000 :timeout-ms 10000 :max-attempts 3 :retry-backoff-ms 500 :sample-ms :slow-every}`; see Metrics | off |
 
 Keep `:connectors :http :timeout-ms` well under `:jobs :lock-ms`. Outside the local and test profiles a connector refuses any host that resolves to a loopback, private, link-local (cloud metadata), shared or reserved address, checked once per hop on the address that is then connected to; list internal services models may call in `:allow-private`. Also set `:allowed-hosts` in production when the models' destinations are known, because without it a deployed model can call any public host (SECURITY-REVIEW.md, finding 6).
 
-A runaway expression cannot be killed in the JVM. It is interrupted at its deadline; one that ignores that (FEEL) stays "stuck" on its pool thread. Watch `wf_eval_stuck` in `/api/status/metrics`: above zero means a model has a runaway expression (it is refused for a minute after each timeout), and at `:max-stuck` all expression evaluation fails with incidents until the stuck ones end or the node restarts.
+Outbound requests (connector and OIDC fetches) use their own minimal HTTP/1.1 client: no proxy support (`HTTP_PROXY` and similar are ignored, so connectors cannot reach hosts that are only reachable through a proxy), one connection per request (no keep-alive or pooling), identity encoding only (a response with any other `Content-Encoding` fails), and only GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. `:timeout-ms` is one deadline for the lookup, connect, TLS handshake, request write and response. `:allow-private` entries shaped like an IP or CIDR are validated at startup (address and prefix length).
+
+A runaway expression cannot be killed in the JVM. It is interrupted at its deadline; one that ignores that (FEEL) stays "stuck" on its pool thread. Watch `wf.eval.stuck` (Prometheus `wf_eval_stuck`; see Metrics): above zero means a model has a runaway expression (it is refused for a minute after each timeout), and at `:max-stuck` all expression evaluation fails with incidents until the stuck ones end or the node restarts.
 
 ## Database
 
@@ -112,7 +115,7 @@ Give the service `WF_SEAL_KEY_ID=seal-2026` and the private PEM as `WF_SEAL_PRIV
 
 To rotate: create a new pair, add its public key to the trusted directory (or `:trusted-keys` with `:until-seal` for a key that signed only up to a seal number), switch `WF_SEAL_KEY_ID` and the private key, restart. Seals signed by the old key still verify while its public key stays trusted. A lost private key means only that new seals need a new key; keep every public key as long as the seals it signed exist.
 
-Metrics at `/api/status/metrics` show seal age and anchor lag; alert when `wf_seal_oldest_unsealed_age_seconds` passes about 2 minutes. A transaction held open delays sealing for everyone (D6.5).
+The metrics `wf.seal.age` and `wf.seal.anchor.lag` show seal age and anchor lag; alert when `wf.seal.oldest.unsealed.age` (Prometheus `wf_seal_oldest_unsealed_age_seconds`) passes about 2 minutes. A transaction held open delays sealing for everyone (D6.5).
 
 ## Subcommands
 
@@ -153,18 +156,137 @@ Run it with the service stopped. Everything is rebuilt in one transaction, so a 
 | --- | --- | --- |
 | `GET /api/status/live` | none | `{"status":"UP"}` while the process runs |
 | `GET /api/status/ready` | none | 200 `UP`, or 503 `DOWN` when the database is unreachable or shutdown has begun; use it for load balancer health checks |
-| `GET /api/status/metrics` | `system/read` | Prometheus text: `wf_seal_*` (unsealed events, oldest unsealed age, last seal id and age, anchor lag and errors, runs), `wf_audit_verify_*` and `wf_eval_*` (expression evaluations running, queued, stuck, timed out and refused) |
 | `GET /api/status/seals[?verify=true&stream=<uuid>]` | `system/read` | Seal status and, on request, a verification |
 | `GET /api/status/import` | `system/read` | Import progress |
 | `GET /api/status/cleanup` | authenticated | History cleanup state: enabled, window, last run |
 
-`/engine-rest/metrics` is Camunda's metrics API, not Prometheus. Other metrics listed in D10 (command latency, queue depth, pool usage) are not exported yet.
+The service has no Prometheus endpoint; metrics are exported as OTLP (next section). `/engine-rest/metrics` is Camunda's metrics API.
 
 Logs are JSON through mu-log, SLF4J and Logback, with run, definition, step and operation ids as context. A logged exception shows its class, message, top stack frames and causes, and only the keys of its `ex-info` data, never the values (request and variable content). On shutdown readiness fails first and waiting long polls are answered with empty lists so that workers reconnect elsewhere.
 
+## Metrics
+
+Metrics are `:wf/metric` mu-log events (`:metric`, `:value`, `:attrs`). A separate publisher, started only when `:telemetry :otel :enabled?` is true, aggregates them in memory and exports them as OTLP/HTTP with a JSON body to `:endpoint`; the Logback publisher ignores them. The service has its own small encoder and exporter on the JDK HTTP client and does not depend on the OpenTelemetry SDK. With telemetry off an emission costs one volatile read. A gauge probe thread samples the database and pool every `:sample-ms` (30 s; the slower probes for history, partitions and import every `:slow-every` samples, default 10). Probes are independent: one failing probe is logged and skipped.
+
+    WF_OTEL_ENABLED=true
+    WF_OTEL_ENDPOINT=http://collector:4318     # OTLP/HTTP JSON; /v1/metrics is added if missing (gRPC and protobuf are not supported)
+    # :headers {"authorization" "Bearer ..."} (values are redacted in the logged config and never logged by the exporter)
+    # :resource {"service.name" "wf" "service.instance.id" "node-1"}  set a distinct instance id per node
+    # :interval-ms 10000  :timeout-ms 10000 (per request)  :max-attempts 3  :retry-backoff-ms 500 (doubles, capped at 5 s)
+
+The exporter POSTs an `ExportMetricsServiceRequest` in the OTLP JSON encoding to `{endpoint}/v1/metrics` with `Content-Type: application/json`, plus the configured headers. Counters and histograms are cumulative since the service started (cumulative temporality; the start time is fixed per process), gauges are the last value per attribute set, and every export repeats the full state, so a missed export loses nothing. Nothing is sent while no metric has been emitted. A request is retried (up to `:max-attempts`, exponential backoff) on a network error, timeout or HTTP 408, 429, 500, 502, 503 or 504; other statuses, and exhausted retries, drop that export with a warning (`:wf.telemetry.otlp/export-dropped`: host and port, attempts, reason; no URL path, userinfo or headers) and count it in `wf.telemetry.export.failures`. There is no queue, so memory stays bounded and the engine never waits on the collector. On shutdown the exporter stops and sends one final export. `https` endpoints use the JVM default trust store (use `-Djavax.net.ssl.trustStore` for a private CA); redirects are not followed.
+
+The collector is usually on a private address. The telemetry endpoint is the operator's own setting and is not subject to the connector private-address block (`:connectors :http`), which governs only addresses that models call. Do not point it at anything the models should not reach; changing it needs access to the service configuration.
+
+For Prometheus, run an OpenTelemetry Collector with an OTLP receiver on HTTP and the Prometheus exporter (or remote write) and scrape that. A minimal collector configuration:
+
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      prometheus:
+        endpoint: 0.0.0.0:9464
+    service:
+      pipelines:
+        metrics:
+          receivers: [otlp]
+          exporters: [prometheus]
+
+Prometheus then scrapes `collector:9464`. The collector maps names: dots become underscores; the unit adds a suffix (`ms` becomes `_milliseconds`, `s` becomes `_seconds`; units in braces such as `{job}` and the empty unit add none); counters get `_total`; histograms become `_bucket`, `_sum` and `_count`. So `wf.seal.oldest.unsealed.age` (s) is `wf_seal_oldest_unsealed_age_seconds`, `wf.job.retries` is `wf_job_retries_total` and `wf.command.duration` (ms) is `wf_command_duration_milliseconds_bucket`.
+
+| Metric | Kind, unit | Attributes | Meaning |
+| --- | --- | --- | --- |
+| `wf.command.duration` | histogram, ms | `command`, `outcome` (`ok`, `error`) | One command in its transaction |
+| `wf.job.acquisition.lag` | histogram, ms | `kind` | From a job being due (or created) to a node locking it |
+| `wf.job.queue.depth` | gauge | `kind` | Due, unlocked jobs |
+| `wf.job.queue.oldest.age` | gauge, s | | Oldest due, unlocked job |
+| `wf.telemetry.export.failures` | counter | | Metric exports dropped after all attempts failed (the exporter's own health) |
+| `wf.job.retries` | counter | | Failed attempts that will be retried (job executor failures; external task failures with retries left) |
+| `wf.task.queue.depth` | gauge | `topic` | External tasks available |
+| `wf.incidents.raised` | counter | `type` | Incidents raised |
+| `wf.incidents.open` | gauge | | Open incidents |
+| `wf.db.pool.connections` | gauge | `state` (`active`, `idle`, `max`) | Pool use of this node |
+| `wf.db.pool.pending` | gauge | | Threads waiting for a connection |
+| `wf.longpoll.waiters` | gauge | | Fetches waiting on this node |
+| `wf.seal.last.id` | gauge | | Latest seal id |
+| `wf.seal.age` | gauge, s | | Age of the latest seal |
+| `wf.seal.unsealed.events` | gauge | | Events not yet sealed |
+| `wf.seal.oldest.unsealed.age` | gauge, s | | Commit to seal delay |
+| `wf.seal.anchor.lag` | gauge | | Seals not yet anchored |
+| `wf.seal.anchor.errors` | counter | | Failed anchor writes |
+| `wf.seal.runs` | counter | `result` | Sealing passes |
+| `wf.audit.verify.ok` | gauge | | 1 when the last verification was clean |
+| `wf.audit.verify.errors` | gauge | | Errors in the last verification |
+| `wf.eval.active` | gauge | | Evaluations running |
+| `wf.eval.queued` | gauge | | Evaluations waiting for a thread |
+| `wf.eval.stuck` | gauge | | Timed-out evaluations still running |
+| `wf.eval.timeouts` | counter | | Evaluations over their time limit |
+| `wf.eval.rejected` | counter | | Evaluations refused (pool full, suspended, quarantined) |
+| `wf.history.deletions.waiting` | gauge | | Erasures and purges not yet carried out |
+| `wf.history.due` | gauge | | Run trees past their removal time |
+| `wf.partitions.available` | gauge | | Months from now with event partitions (PostgreSQL only; H2 reports nothing) |
+| `wf.import.items` | gauge | `kind`, `status` | Import items |
+| `wf.import.history.rows` | gauge | | History rows imported |
+
+Gauges are per node: aggregate with `max`, `min` or `sum` as fits (the shipped rules do). Counters count what this node saw; sum across nodes. Seal and verification gauges come from the sealer node only. `wf.job.retries` counts retries of external task and job executor failures, not those of start and batch definition-stream jobs.
+
+**Dashboards and alerts.** `ops/grafana-dashboard.json` (import into Grafana with a Prometheus data source) and `ops/alerts.yml` (Prometheus rule file) use the Prometheus names above. They have not been loaded into Grafana or checked with `promtool`; check them against your collector's naming first. Alert thresholds:
+
+| Alert | Condition | Action |
+| --- | --- | --- |
+| WfSealingLate | `wf_seal_oldest_unsealed_age_seconds` over 120 for 5 m | Long transaction, stopped sealer node or unreachable anchor |
+| WfAnchorBehind | `wf_seal_anchor_lag` over 3, or any `wf_seal_anchor_errors_total` in 10 m | Fix anchor storage |
+| WfVerifyFailing | `wf_audit_verify_ok` 0 or `wf_audit_verify_errors` above 0 | Treat as tamper evidence until explained |
+| WfEvaluationStuck | `wf_eval_stuck` above 0 for 5 m | Find the runaway expression; restart the node if needed |
+| WfEvaluationRejecting | any `wf_eval_rejected_total` increase for 10 m | Pool full or quarantined |
+| WfJobBacklog | `wf_job_queue_oldest_age_seconds` over 300 for 10 m | Executor stopped, pool exhausted or a lock leak |
+| WfJobAcquisitionSlow | p95 of `wf_job_acquisition_lag_milliseconds` over 5 s | Raise `:jobs :concurrency` or add nodes |
+| WfCommandSlow | p95 of `wf_command_duration_milliseconds` over 1 s | Database or lock contention |
+| WfCommandErrors | error outcomes over 5 percent of commands | Check logs |
+| WfPoolSaturated | `wf_db_pool_pending` above 0 for 5 m | Raise `WF_DB_POOL_SIZE` |
+| WfIncidentsRising | over 10 incidents raised in 15 m | Check the failing model or service |
+| WfPartitionsLow | `wf_partitions_available` under 2 for 1 h | Partition creation is failing |
+| WfHistoryDeletionsStuck | `wf_history_deletions_waiting` above 0 for a day | Run `clean` as `wf_maintenance` |
+| WfNodeSilent | `wf_db_pool_connections` absent for 5 m | Node down or export broken |
+
+**Dependencies and testing.** None added: the encoder (`wf.telemetry.otlp`) uses the JSON library and JDK HTTP client already present. Tested against hand-written expected JSON for each metric kind (`wf.telemetry.otlp-test`) and an in-JVM HTTP receiver (`wf.telemetry.otlp-export-test`: path, headers, content type, cumulative values over several intervals, retry, drop and recovery, unreachable endpoint, flush on close). **Not tested against a real OpenTelemetry Collector or Prometheus.** To verify interoperability, save the collector configuration above as `otel.yaml` and run (needs a download of the image):
+
+    docker run --rm -p 4318:4318 -p 9464:9464 -v "$PWD/otel.yaml:/etc/otelcol-contrib/config.yaml" otel/opentelemetry-collector-contrib:latest
+
+then start the service with `WF_OTEL_ENABLED=true WF_OTEL_ENDPOINT=http://localhost:4318`, do some work and check `curl localhost:9464/metrics` for `wf_command_duration_milliseconds_bucket` and `wf_job_retries_total`; a rejected request shows in the collector log and as `wf.telemetry.export.failures`.
+
+## Backup and restore
+
+The database is the only state; events are the truth and every other table can be rebuilt from them. Back up with `pg_dump -Fc` (consistent snapshot, nodes may keep running) and, separately, the roles (`pg_dumpall --roles-only`; roles and their memberships are cluster-level and the dump does not contain them), the seal anchor file and the `:archive :dir` exports. For continuous protection use PostgreSQL base backups with WAL archiving instead; the steps below then apply to the restored cluster.
+
+**Restore procedure** (rehearsed in `wf.service.backup-drill-test`: dump, restore into a fresh PostgreSQL 16 container, verify, rebuild):
+
+1. Create the roles first (`psql -f roles.sql`), then `pg_restore` the dump as the superuser, so ownership and grants come back unchanged. Migrations and grants come back with the dump; do not run `migrate-db` before restoring.
+2. Restore the anchor file from the same time as the backup if you need a verification of that point. With the current anchor file, a restored database that is behind it reports `:seal-missing` for every seal the backup lacks. That finding is the measure of lost work (RPO) and not a sign of tampering, as long as the seals the backup does contain still match the anchor.
+3. Run `wf verify` (against the anchor), then `wf archive --list` and `wf verify --export yyyy-mm` for each archived month.
+4. Optionally run `wf rebuild` with every node stopped to recreate the derived tables from the events; the drill checks that the rebuilt tables equal the restored ones. Needed only if the dump was of events only or the derived tables look wrong.
+5. Start the nodes. Jobs and timers due while the service was down run at once; long-poll workers reconnect on their own. Locks held in the dump expire after their lock time.
+
+**Archive interplay.** `archive --drop` leaves the export in `:archive :dir` as the only copy of that month, so the export directory belongs in the backup set and must be copied at least as often as it changes. A restored database whose archived month is dropped can attach it again with `archive --restore --period yyyy-mm`, which loads the month from the export when its tables are gone (checked in the drill; verify is clean afterwards and rebuild is stable). A database backup taken before an `archive --drop` still contains the tables; one taken after it needs the export. Do not mix an old dump with a newer export directory for the same month without running `archive --list` first.
+
+**Assumptions.** RPO equals the backup interval for `pg_dump`, or the WAL archive delay with continuous archiving, plus nothing for the service, since every commit is durable at once. Seals add a detection window: events newer than the last anchored seal (normally under two minutes) are covered by the database's own integrity but not yet by the anchor. RTO is the restore time of the database plus verification; verification and rebuild read all events, so on a large database they take about as long as a full scan; skip `rebuild` for a full dump, and run `verify --from-seal n` to check only the recent part first. The drill's own timings (a small database) say little about size; measure with your data.
+
+## Rolling upgrade behind a load balancer
+
+Several nodes may share one database; the sealer signs on one at a time and a node that is down only stops being a target. A rolling upgrade is a restart of one node after another. The drill `wf.service.rolling-upgrade-test` runs two nodes on PostgreSQL behind a small in-JVM balancer (raw sockets, health check on `/api/status/ready`, idle timeout, optional disconnect propagation) with two starters and four workers going continuously. Results:
+
+- **Graceful restart.** With the drain order below, no request failed over a rolling restart of both nodes, no started instance was lost, none finished its task twice, and every task was done once. Order: readiness fails (503), wait for the balancer to notice (several health check intervals), then stop; waiting long polls are answered with empty lists and workers reconnect to the other node. The drill waits 400 ms with a 100 ms check; set the wait to at least two check intervals plus the check timeout.
+- **Abrupt restart** (the process killed without failing readiness): in the drill one request failed, a completion in flight, and the instance and task states stayed correct. A fetch whose response was lost stays locked until its `lockDuration` ends; no work is lost or run twice because completion needs the lock. Workers should retry on connection errors and treat an error on `complete` as "the task may be handed out again".
+- **Long polls.** `fetchAndLock` waits up to `asyncResponseTimeout` (at most 30 minutes) and answers in 250 ms steps or on a database notification. A balancer idle timeout shorter than the poll cuts the client off with its own error (504 in the drill) while the backend carries on; tasks can be locked for a client that is no longer there. Set the balancer's idle timeout above the longest `asyncResponseTimeout` (balancer defaults of about a minute are too short for long polls; check your product's setting), or keep worker polls below it.
+- **Client disconnects.** The service sees a closed client connection during a long poll, stops waiting and locks nothing. A claim made at the very moment the client leaves is now released at once (fixed here: `fetch-and-lock` rechecks after claiming and unlocks). That needs the balancer to close its backend connection when the client closes; otherwise the service cannot know. Without propagation the drill shows the worst case: a task claimed for a gone client is locked until its `lockDuration` ends, then handed out again. Use short lock durations for long-polling workers and enable the balancer's client-abort propagation where it has a setting; the drill used only a purpose-built balancer, so check this for your product (for example by cancelling a long poll and watching `wf.longpoll.waiters`).
+- **Needed configuration:** health check on `/api/status/ready`; deregistration delay at least as long as the drain wait and the longest in-flight request; balancer idle timeout above the longest poll; one distinct `service.instance.id` per node for metrics; `:jobs :lock-ms` longer than the longest job and shorter than the time you accept for a dead node's work to wait.
+- Migrations run at start of the first new node under an advisory lock. Make a migration compatible with the previous version's code (add before use) if old and new nodes run together; this service's migrations so far only add.
+
 ## Load balancer and limits
 
-- The load balancer idle timeout must exceed the longest `asyncResponseTimeout` workers use (up to 30 minutes); the service's own idle timeout must exceed the balancer's.
+- The load balancer idle timeout must exceed the longest `asyncResponseTimeout` workers use (up to 30 minutes); the service's own idle timeout must exceed the balancer's. See the previous section for the measured effects.
 - Request bodies over `:http :max-body-bytes` get 413 on both APIs; file and bytes variables over `:variables :max-binary-bytes` get 413; outbound responses over `:connectors :http :max-response-bytes` fail the call.
 - There is no rate limiting; apply it at the gateway.
 

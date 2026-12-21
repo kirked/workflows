@@ -13,7 +13,7 @@ Measurements against the targets of [IMPL.md](IMPL.md) section 6 (Phase 12), on 
 
 | Target | Result on this rig | Verdict |
 | --- | --- | --- |
-| 500 step completions/s, two nodes | 420/s saturated with 4 monthly partitions (JVM 1.07 cores, PostgreSQL 1.06 cores); 225 to 235/s with 60 | Not met here; see below |
+| 500 step completions/s, two nodes | 420/s saturated with 4 monthly partitions (JVM 1.07 cores, PostgreSQL 1.06 cores); 369/s with 60 (232/s before the pruning fixes) | Not met here; see below |
 | External task complete p99 100 ms | 54 ms at 150 steps/s (4 partitions); about 200 ms at saturation; 440 ms at 160 steps/s with 60 partitions | Met only lightly loaded, with few partitions |
 | `fetchAndLock` wake-up p99 250 ms | 27 ms idle, 23 ms at 40 runs/s, 74 ms at 80 runs/s, from the return of the start command; 156, 77 and 246 ms from the start of the command | Met |
 | Task list at 1M open tasks p95 200 ms | Worst of 22 requests 158 ms (candidate user, candidate groups); see STORAGE.md | Met (in its own container, `fsync = off`) |
@@ -24,7 +24,22 @@ Measurements against the targets of [IMPL.md](IMPL.md) section 6 (Phase 12), on 
 
 ### Throughput and the limit of this rig
 
-At full speed with 4 partitions, one step costs 2.5 ms of JVM CPU and 2.5 ms of PostgreSQL CPU. At 500 steps/s that is 1.3 JVM cores and 1.3 PostgreSQL cores plus the network, which a 2-vCPU VM shared with the port forward cannot give, so the target cannot be judged here; a 4 to 8 core database host should reach it with 4 partitions. With **60 monthly partitions** the PostgreSQL cost per step is 5.5 ms (2.2 times), which would need about 2.8 cores at 500/s. The cause is partitions in every statement that cannot prune: each statement locks and plans every month of the tables it touches, the per-backend fast-path lock slots (16) overflow, and backends then wait on the `LockManager` lightweight lock (the second most common wait in the samples). I did not find a setting that removes this on PostgreSQL 16; PostgreSQL 18 makes the fast-path slots scale with `max_locks_per_transaction`, which I have not tried. The statements that still touch every closed month are, by cost: `UPDATE wf.runs SET start_process_step_id ... WHERE run_id` (once per step start), `removal_at` for a tree, `UPDATE wf.steps ... WHERE step_id = (SELECT ... FROM wf.jobs)`. They are worth fixing next, by passing the run's `period` as `set-run-seq` and `set-run-state` now do, once imported runs are known to carry the same period.
+At full speed with 4 partitions, one step costs 2.5 ms of JVM CPU and 2.5 ms of PostgreSQL CPU. At 500 steps/s that is 1.3 JVM cores and 1.3 PostgreSQL cores plus the network, which a 2-vCPU VM shared with the port forward cannot give, so the target cannot be judged here; a 4 to 8 core database host should reach it with 4 partitions. Before the partition fixes described below, **60 monthly partitions** cost 5.5 ms of PostgreSQL CPU per step (2.2 times); now they cost 3.1 ms (1.2 times the 2.5 to 2.7 ms of 4 partitions). The cause is partitions in every statement that cannot prune: each statement locks and plans every month of the tables it touches, the per-backend fast-path lock slots (16) overflow, and backends then wait on the `LockManager` lightweight lock (the second most common wait in the samples). I did not find a setting that removes this on PostgreSQL 16; PostgreSQL 18 makes the fast-path slots scale with `max_locks_per_transaction`, which I have not tried.
+
+**Partition pruning fixes.** Statements on the command path that named neither `open` nor `period` for a partitioned table now do, as `set-run-seq` and `set-run-state` already did (every run of a tree, imported ones included, has the root's period): `set-run-start-step`, `set-tree-removal`, the `removal_at` subselect of `insert-run`, the `process_step_id` subselect of `insert-job`, `close-run-participants` (tasks subselect), `release-step` and `set-step-type` (`open`), `find-run` (the open row first, then any), the projection's run lookup (`select-run-in` when the start event gives the period), `authz/run-info` (open first), and the external task claim, which no longer reads `job/failed` events for a job that never failed. A start command with a generated run id no longer checks that the run does not exist. Measured as below (45 s runs after 15 s warm-up, two nodes, `jit = off`):
+
+| | 4 partitions before | 4 after | 60 before | 60 after |
+| --- | --- | --- | --- | --- |
+| Step completions/s, saturated | 402 | 424 | 232 | 369 |
+| PostgreSQL CPU per step | 2.70 ms | 2.53 ms | 5.54 ms | 3.10 ms |
+| JVM CPU per step | 2.52 ms | 2.50 ms | 2.94 ms | 2.60 ms |
+| Start command p50 / p99 | n/a | 130 / 194 ms | 249 / 454 ms | 150 / 253 ms |
+| `LockManager` waits (share of backend samples) | n/a | n/a | 2305 of about 17000 | 920 of about 16000 |
+| Relation locks held per busy backend, mean (max) | 112 (347) | 78 (242) | 531 (2116) | 141 (1136) |
+
+The lock row comes from separate runs with `locks=1`, which samples `pg_locks` every 50 ms and slows the system down (the 60-partition baseline then did 214 steps/s), so compare only the lock figures; it is a mean over sampled backends inside a transaction, not an exact count per transaction. The 4-partition baseline was run on a copy of the tree before the changes.
+
+What remains at 60 partitions (3.1 against 2.5 ms of PostgreSQL CPU per step, 369 against 424 steps/s): statements that filter by `period` as a parameter still plan with more partitions (mean planning 0.6 to 2.5 ms against under 0.5 ms for `set-run-state`, `set-run-start-step`, `insert-job`), the `LockManager` wait does not vanish (920 samples), and `UPDATE wf.runs SET state` is the largest statement after the event insert. The next candidates are caching the run's period across the statements of one command by sending fewer statements (`set-run-seq`, `set-run-state` and `set-run-start-step` could be one update), and PostgreSQL 18.
 
 The saturated external task complete p99 (about 200 ms) is queueing: every pool connection is busy, so latency is pool wait plus work. It is not the latency of an idle system.
 

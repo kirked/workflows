@@ -90,7 +90,7 @@ Only the lock owner may complete. A bad claim body is 400 `request/invalid`.
 
 `GET /api/reports/{name}` returns `{"items": [...]}` and takes kebab-case parameters (see `GET /api/schema`): `run-durations`, `task-durations`, `task-counts`, `candidate-group-task-counts`, `decision-statistics`, `definition-statistics`, `step-statistics`, `history-step-statistics`, `cleanable` (`kind=run|decision|batch`), `metrics` and `metrics/{name}/sum`.
 
-`GET /api/status/{live,ready,metrics,seals,import,cleanup}` are described in OPERATIONS.md.
+`GET /api/status/{live,ready,seals,import,cleanup}` are described in OPERATIONS.md. Metrics are not served over HTTP; they are exported as OTLP (OPERATIONS.md, Metrics).
 
 ## Errors
 

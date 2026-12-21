@@ -76,6 +76,19 @@
                                   :trusted-keys-dir #env WF_SEAL_TRUSTED_KEYS_DIR
                                   :anchor    {:kind :file :path #env WF_SEAL_ANCHOR_PATH}}}
 
+ ;; Metrics (DESIGN 10): :wf/metric mu-log events exported as OTLP/HTTP JSON by a separate
+ ;; publisher (no OpenTelemetry SDK). Off by default. :headers and :resource are maps of string to
+ ;; string; :interval-ms is the export period, :timeout-ms the per-request limit, :max-attempts the
+ ;; tries per export and :sample-ms the period of the gauge sampler.
+ :telemetry {:otel {:enabled?     #boolean #or [#env WF_OTEL_ENABLED "false"]
+                    :endpoint     #env WF_OTEL_ENDPOINT
+                    :headers      {}
+                    :resource     {"service.name" "wf"}
+                    :interval-ms  10000
+                    :timeout-ms   10000
+                    :max-attempts 3
+                    :sample-ms    30000}}
+
  ;; Archiving by period (DESIGN 6.6, PostgreSQL only). :dir holds the exports; `archive`, `clean`
  ;; and `verify` need it. `archive` must connect as the owner of the tables (WF_DB_USER).
  :archive {:dir #env WF_ARCHIVE_DIR}

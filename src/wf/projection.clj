@@ -66,16 +66,19 @@
 (defn- run-ctx
   "Context of a run's events: from its row, else from its :run/started in this batch."
   [stmts tx run-id root-id events]
-  (let [one (fn [id] (or (psql/call-stmt stmts tx :select-open-run {:run-id id})
-                         (psql/call-stmt stmts tx :select-run {:run-id id})))
-        row (one run-id)
-        start (first (filter #(= :run/started (:type %)) events))
+  (let [start (first (filter #(= :run/started (:type %)) events))
+        one (fn [id period]
+              (or (psql/call-stmt stmts tx :select-open-run {:run-id id})
+                  (if period
+                    (psql/call-stmt stmts tx :select-run-in {:run-id id :period (local-date period)})
+                    (psql/call-stmt stmts tx :select-run {:run-id id}))))
+        row (one run-id (:period start))
         data (:data start)]
     (cond
       row {:run-id run-id :root-id (:root_id row) :definition-id (:definition_id row)
            :period (local-date (:period row)) :stream-kind :run :held (boolean (:held row))}
       start (let [root (:root-id data)
-                  root-row (when (not= root run-id) (one root))]
+                  root-row (when (not= root run-id) (one root (:period start)))]
               {:run-id run-id :root-id root :definition-id (:definition-id data)
                :period (or (:period start) (local-date (:period root-row))
                            (row/month-start (:at start)))

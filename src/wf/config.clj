@@ -43,4 +43,5 @@
     (:options (:http cfg)) (update-in [:http :options] #(reduce (fn [m k] (cond-> m (contains? m k) (assoc k "***")))
                                                                 % [:key-password :keystore-password :truststore-password]))
     (get-in cfg [:auth/upstream :shared-secret]) (assoc-in [:auth/upstream :shared-secret] "***")
-    (get-in cfg [:audit/seals :signing :private-key]) (assoc-in [:audit/seals :signing :private-key] "***")))
+    (get-in cfg [:audit/seals :signing :private-key]) (assoc-in [:audit/seals :signing :private-key] "***")
+    (seq (get-in cfg [:telemetry :otel :headers])) (update-in [:telemetry :otel :headers] update-vals (constantly "***"))))

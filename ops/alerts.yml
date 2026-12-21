@@ -1,0 +1,87 @@
+groups:
+  - name: wf
+    rules:
+      - alert: WfSealingLate
+        expr: max(wf_seal_oldest_unsealed_age_seconds) > 120
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: Events wait over 2 minutes for a seal (long transaction, stopped sealer or unreachable anchor)
+      - alert: WfAnchorBehind
+        expr: max(wf_seal_anchor_lag) > 3 or increase(wf_seal_anchor_errors_total[10m]) > 0
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: Seals are not reaching the external anchor
+      - alert: WfVerifyFailing
+        expr: min(wf_audit_verify_ok) == 0 or max(wf_audit_verify_errors) > 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: Audit verification found errors (tamper evidence or a restore problem)
+      - alert: WfEvaluationStuck
+        expr: max(wf_eval_stuck) > 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: A runaway expression holds a pool thread; at max-stuck all evaluation fails
+      - alert: WfEvaluationRejecting
+        expr: sum(increase(wf_eval_rejected_total[5m])) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Expression evaluations are being refused
+      - alert: WfJobBacklog
+        expr: max(wf_job_queue_oldest_age_seconds) > 300
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: The oldest due job has waited over 5 minutes (executor stopped, pool exhausted or lock leak)
+      - alert: WfJobAcquisitionSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(wf_job_acquisition_lag_milliseconds_bucket[5m]))) > 5000
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: p95 time from a job becoming due to a node locking it is over 5 seconds
+      - alert: WfCommandSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(wf_command_duration_milliseconds_bucket[5m]))) > 1000
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: p95 command latency is over 1 second
+      - alert: WfCommandErrors
+        expr: |
+          sum(rate(wf_command_duration_milliseconds_count{outcome="error"}[5m]))
+            / sum(rate(wf_command_duration_milliseconds_count[5m])) > 0.05
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Over 5 percent of commands fail
+      - alert: WfPoolSaturated
+        expr: max(wf_db_pool_pending) > 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: Threads wait for a database connection
+      - alert: WfIncidentsRising
+        expr: sum(increase(wf_incidents_raised_total[15m])) > 10
+        labels: {severity: ticket}
+        annotations:
+          summary: More than 10 incidents raised in 15 minutes
+      - alert: WfPartitionsLow
+        expr: min(wf_partitions_available) < 2
+        for: 1h
+        labels: {severity: page}
+        annotations:
+          summary: Fewer than 2 future months have event partitions (PostgreSQL)
+      - alert: WfHistoryDeletionsStuck
+        expr: min_over_time(wf_history_deletions_waiting[1d]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: Erasures or purges stay waiting for a day; is `clean` running as wf_maintenance?
+      - alert: WfNodeSilent
+        expr: absent(wf_db_pool_connections)
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: No metrics arrive (service down or OTLP export broken)

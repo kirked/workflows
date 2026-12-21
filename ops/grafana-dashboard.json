@@ -1,0 +1,77 @@
+{
+  "title": "Workflow service",
+  "uid": "wf-service",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {"from": "now-6h", "to": "now"},
+  "templating": {"list": [{"name": "datasource", "type": "datasource", "query": "prometheus"}]},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Command latency p50 / p95 (ms)", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(wf_command_duration_milliseconds_bucket[5m])))"},
+       {"refId": "B", "legendFormat": "p95", "expr": "histogram_quantile(0.95, sum by (le) (rate(wf_command_duration_milliseconds_bucket[5m])))"}]},
+    {"id": 2, "type": "timeseries", "title": "Commands per second by outcome", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [{"refId": "A", "legendFormat": "{{outcome}}", "expr": "sum by (outcome) (rate(wf_command_duration_milliseconds_count[5m]))"}]},
+    {"id": 3, "type": "timeseries", "title": "Job queue depth by kind", "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [{"refId": "A", "legendFormat": "{{kind}}", "expr": "sum by (kind) (wf_job_queue_depth)"}]},
+    {"id": 4, "type": "timeseries", "title": "Oldest due job (s) and acquisition lag p95 (ms)", "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "oldest due (s)", "expr": "max(wf_job_queue_oldest_age_seconds)"},
+       {"refId": "B", "legendFormat": "lag p95 (ms)", "expr": "histogram_quantile(0.95, sum by (le) (rate(wf_job_acquisition_lag_milliseconds_bucket[5m])))"}]},
+    {"id": 5, "type": "timeseries", "title": "External tasks available by topic", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [{"refId": "A", "legendFormat": "{{topic}}", "expr": "sum by (topic) (wf_task_queue_depth)"}]},
+    {"id": 6, "type": "timeseries", "title": "Incidents: open and raised per 5m", "gridPos": {"x": 0, "y": 16, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "open", "expr": "max(wf_incidents_open)"},
+       {"refId": "B", "legendFormat": "raised {{type}}", "expr": "sum by (type) (increase(wf_incidents_raised_total[5m]))"},
+       {"refId": "C", "legendFormat": "job retries", "expr": "sum(increase(wf_job_retries_total[5m]))"}]},
+    {"id": 7, "type": "timeseries", "title": "Database pool and long-poll waiters", "gridPos": {"x": 8, "y": 16, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "{{service_instance_id}} {{state}}", "expr": "wf_db_pool_connections"},
+       {"refId": "B", "legendFormat": "pending", "expr": "sum(wf_db_pool_pending)"},
+       {"refId": "C", "legendFormat": "waiters", "expr": "sum(wf_longpoll_waiters)"}]},
+    {"id": 8, "type": "timeseries", "title": "Expression evaluation", "gridPos": {"x": 16, "y": 16, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "active", "expr": "sum(wf_eval_active)"},
+       {"refId": "B", "legendFormat": "queued", "expr": "sum(wf_eval_queued)"},
+       {"refId": "C", "legendFormat": "stuck", "expr": "max(wf_eval_stuck)"},
+       {"refId": "D", "legendFormat": "timeouts/5m", "expr": "sum(increase(wf_eval_timeouts_total[5m]))"},
+       {"refId": "E", "legendFormat": "rejected/5m", "expr": "sum(increase(wf_eval_rejected_total[5m]))"}]},
+    {"id": 9, "type": "timeseries", "title": "Seals: oldest unsealed age and last seal age (s)", "gridPos": {"x": 0, "y": 24, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "oldest unsealed", "expr": "max(wf_seal_oldest_unsealed_age_seconds)"},
+       {"refId": "B", "legendFormat": "last seal", "expr": "max(wf_seal_age_seconds)"}]},
+    {"id": 10, "type": "timeseries", "title": "Seals: unsealed events, anchor lag, anchor errors, verify", "gridPos": {"x": 8, "y": 24, "w": 8, "h": 8},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "unsealed events", "expr": "max(wf_seal_unsealed_events)"},
+       {"refId": "B", "legendFormat": "anchor lag", "expr": "max(wf_seal_anchor_lag)"},
+       {"refId": "C", "legendFormat": "anchor errors/10m", "expr": "sum(increase(wf_seal_anchor_errors_total[10m]))"},
+       {"refId": "D", "legendFormat": "verify errors", "expr": "max(wf_audit_verify_errors)"}]},
+    {"id": 11, "type": "stat", "title": "Last verification ok", "gridPos": {"x": 16, "y": 24, "w": 4, "h": 4},
+     "datasource": "${datasource}",
+     "targets": [{"refId": "A", "expr": "min(wf_audit_verify_ok)"}]},
+    {"id": 12, "type": "stat", "title": "Future partitions (PostgreSQL)", "gridPos": {"x": 20, "y": 24, "w": 4, "h": 4},
+     "datasource": "${datasource}",
+     "targets": [{"refId": "A", "expr": "min(wf_partitions_available)"}]},
+    {"id": 13, "type": "timeseries", "title": "History: deletions waiting, runs due for removal", "gridPos": {"x": 16, "y": 28, "w": 8, "h": 4},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "deletions waiting", "expr": "max(wf_history_deletions_waiting)"},
+       {"refId": "B", "legendFormat": "due", "expr": "max(wf_history_due)"}]},
+    {"id": 14, "type": "timeseries", "title": "Import items by kind and status", "gridPos": {"x": 0, "y": 32, "w": 24, "h": 6},
+     "datasource": "${datasource}",
+     "targets": [
+       {"refId": "A", "legendFormat": "{{kind}} {{status}}", "expr": "max by (kind, status) (wf_import_items)"},
+       {"refId": "B", "legendFormat": "history rows", "expr": "max(wf_import_history_rows)"}]}
+  ]
+}

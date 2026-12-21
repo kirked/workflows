@@ -1,6 +1,6 @@
 -- :name job-candidates :? :*
 -- Due, unlocked engine jobs, best first. Rows another node is claiming or running are skipped.
-SELECT j.job_id, j.run_id, j.root_id, j.exclusive
+SELECT j.job_id, j.run_id, j.root_id, j.exclusive, j.kind, j.due_at, j.created_at
 FROM wf.jobs j
 WHERE j.kind IN ('async', 'timer', 'batch') AND NOT j.suspended AND NOT j.held AND j.retries > 0
   AND (j.due_at IS NULL OR j.due_at <= :now)
@@ -62,8 +62,8 @@ LIMIT 1
 -- :name external-candidates :? :*
 -- Fetchable external tasks of the topics. Not locked here: external-claim asks again per row.
 SELECT j.job_id, j.run_id, j.definition_id, j.step_id, j.process_step_id, j.topic, j.priority,
-       j.retries, j.error_message, j.created_at, r.business_key, d.model_key, d.version,
-       d.version_tag
+       j.retries, j.error_message, j.failed_process_step_id, j.created_at, r.business_key, d.model_key,
+       d.version, d.version_tag
 FROM wf.jobs j
 JOIN wf.runs r ON r.run_id = j.run_id AND r.open
 JOIN wf.definitions d ON d.definition_id = j.definition_id

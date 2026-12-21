@@ -1,3 +1,9 @@
+-- :name find-open-run :? :1
+-- The open row only, so that closed months are neither locked nor planned.
+SELECT run_id, open, period, root_id
+FROM wf.runs
+WHERE run_id = :run-id AND open
+
 -- :name find-run :? :1
 -- Any row of the run; the open one first.
 SELECT run_id, open, period, root_id

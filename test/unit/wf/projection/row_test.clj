@@ -148,7 +148,7 @@
   (is (= "resolved" (get-in (ops (ev :incident/resolved {:incident-id (id 1)})) [0 1 :status]))))
 
 (deftest history
-  (is (= [[:set-tree-removal {:run-id run :removal-at at}]]
+  (is (= [[:set-tree-removal {:run-id run :period (row/month-start at) :removal-at at}]]
          (ops (ev :history/removal-time-set {:removal-time at}))))
   (is (= [[:delete-history {:target-stream-id run :seqs [3 4]}]]
          (ops (ev :history/deleted {:target-stream-id run :mode :hide :seqs [3 4]})))))

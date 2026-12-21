@@ -4,6 +4,11 @@
 -- :name select-run :? :1
 SELECT run_id, root_id, definition_id, period, held FROM wf.runs WHERE run_id = :run-id
 
+-- :name select-run-in :? :1
+-- A run whose period is known: one month of closed runs, not all.
+SELECT run_id, root_id, definition_id, period, held FROM wf.runs
+WHERE run_id = :run-id AND period = :period
+
 -- :name select-open-run :? :1
 -- The common case; it reads the open partition only, not every month of closed runs.
 SELECT run_id, root_id, definition_id, period, held FROM wf.runs WHERE run_id = :run-id AND open
@@ -13,7 +18,8 @@ INSERT INTO wf.runs (run_id, open, period, root_id, parent_id, definition_id, bu
                      held, started_at, started_by, seq, restarted_from, removal_at)
 VALUES (:run-id, true, :period, :root-id, :parent-id, :definition-id, :business-key, 'active',
         false, :started-at, :started-by, :seq, :restarted-from,
-        (SELECT x.removal_at FROM wf.runs x WHERE x.run_id = :root-id AND x.run_id <> :run-id))
+        (SELECT x.removal_at FROM wf.runs x
+         WHERE x.run_id = :root-id AND x.period = :period AND x.run_id <> :run-id))
 
 -- :name close-run :! :n
 UPDATE wf.runs SET open = false, status = :status, ended_at = :ended-at, end_reason = :end-reason
@@ -30,11 +36,12 @@ UPDATE wf.runs SET definition_id = :definition-id WHERE run_id = :run-id
 
 -- :name set-run-start-step :! :n
 UPDATE wf.runs SET start_process_step_id = :process-step
-WHERE run_id = :run-id AND start_process_step_id IS NULL
+WHERE run_id = :run-id AND period = :period AND start_process_step_id IS NULL
 
 -- :name set-tree-removal :! :n
--- The root's removal time covers every run of its tree.
-UPDATE wf.runs SET removal_at = :removal-at WHERE root_id = :run-id OR run_id = :run-id
+-- The root's removal time covers every run of its tree, which all have the root's period.
+UPDATE wf.runs SET removal_at = :removal-at
+WHERE period = :period AND (root_id = :run-id OR run_id = :run-id)
 
 -- :name set-decision-removal :! :n
 UPDATE wf.decisions SET removal_at = :removal-at WHERE decision_id = :decision-id
@@ -66,7 +73,7 @@ UPDATE wf.steps SET status = 'pending' WHERE step_id = :step-id AND open AND sta
 
 -- :name release-step :! :n
 UPDATE wf.steps SET status = 'active', started_at = :started-at
-WHERE status = 'pending' AND step_id = (SELECT step_id FROM wf.jobs WHERE job_id = :job-id)
+WHERE status = 'pending' AND open AND step_id = (SELECT step_id FROM wf.jobs WHERE job_id = :job-id)
 
 -- :name close-run-steps :! :n
 UPDATE wf.steps SET open = false,
@@ -77,7 +84,7 @@ UPDATE wf.steps SET open = false,
 WHERE run_id = :run-id AND open
 
 -- :name set-step-type :! :n
-UPDATE wf.steps SET step_type = :step-type WHERE step_id = :step-id
+UPDATE wf.steps SET step_type = :step-type WHERE step_id = :step-id AND open
 
 -- :name set-step-task :! :n
 UPDATE wf.steps SET task_id = :task-id, step_type = 'userTask' WHERE step_id = :step-id
@@ -218,7 +225,7 @@ WHERE run_id = :run-id AND open
 
 -- :name close-run-participants :! :n
 UPDATE wf.participants SET open = false, removed_at = :ended-at
-WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id)
+WHERE open AND task_id IN (SELECT task_id FROM wf.tasks WHERE run_id = :run-id AND period = :period)
 
 -- :name insert-incident :! :n
 INSERT INTO wf.incidents (incident_id, open, period, run_id, root_id, definition_id, step_id,
@@ -265,7 +272,7 @@ INSERT INTO wf.jobs (job_id, kind, definition_id, run_id, root_id, step_id, proc
                      priority, retries, due_at, exclusive, suspended, held, created_at,
                      job_definition_id)
 VALUES (:job-id, :kind, :definition-id, :run-id, :root-id, :step-id,
-        COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id),
+        COALESCE((SELECT process_step_id FROM wf.steps WHERE step_id = :step-id AND period = :period),
                  CAST(:process-step AS varchar)),
         :topic, :priority, :retries, :due-at, :exclusive, :suspended, :held, :created-at,
         :job-definition-id)

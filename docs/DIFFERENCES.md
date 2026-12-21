@@ -19,7 +19,7 @@ Where this service behaves differently from Camunda 7.24 (Community Edition, the
 | Telemetry endpoints are not provided | Not applicable | None |
 | Databases other than PostgreSQL 16+ (production) and H2 (local only) | D1.1 | None |
 | TLS at the service itself, including mutual TLS | Load balancer terminates TLS | Terminate at the gateway |
-| Expression evaluation is bounded in-process, not isolated in killable worker processes: a runaway FEEL evaluation that ignores the interrupt keeps its pool thread until it ends or the node restarts (D4.5) | The worker mode is designed, not built | Watch `wf_eval_stuck`; restrict who can deploy |
+| Expression evaluation is bounded in-process, not isolated in killable worker processes: a runaway FEEL evaluation that ignores the interrupt keeps its pool thread until it ends or the node restarts (D4.5) | The worker mode is designed, not built | Watch `wf.eval.stuck`; restrict who can deploy |
 | `http-connector` refuses loopback, private, link-local and reserved addresses outside the local and test profiles (Camunda's connector calls anything) | Deployment rights must not reach the service's own network (D5.6) | Set `:allow-private` for internal services, or `:block-private? false` |
 
 ## Identifiers and shape
@@ -130,7 +130,7 @@ Where this service behaves differently from Camunda 7.24 (Community Edition, the
 | No default admin user and no demo user; first administrator by `create-admin` | Security | None |
 | Authorization is enforced by default | Security | `:authorization/enabled false` to match Camunda's default (not recommended) |
 | `X-Forwarded-*` headers are not read (DESIGN 10 says trusted proxies may use them; the code does not) | Not implemented | Configure the gateway to pass identity headers (upstream mode) |
-| Metrics at `/api/status/metrics` cover seals and verification only | Subset built | Use `/engine-rest/metrics` for Camunda's counters |
+| Metrics are exported as OTLP/HTTP JSON (no OpenTelemetry SDK), not as a Prometheus endpoint | Different by design | Use an OTel collector for Prometheus; `/engine-rest/metrics` has Camunda's counters |
 | No rate limiting; account lockout after 10 failed Basic logins until an administrator unlocks | Gateway concern | Rate limit at the gateway |
 | Request bodies over `:http :max-body-bytes` (50 MiB) are 413; HTTP connector responses over `:connectors :http :max-response-bytes` (10 MiB) fail the call | Safety | Raise the limits |
 | H2 is for local use: single node, no partitions, no archive, no import | D6.10 | Use PostgreSQL |

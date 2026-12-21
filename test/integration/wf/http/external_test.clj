@@ -274,6 +274,15 @@
                                            :topics [{:topic "t1" :lock-ms 1000}]}
                                           {:client-gone? (constantly true)})))
        (is (= 1 (task-count env "?notLocked=true"))))
+     (testing "a client that leaves as its tasks are claimed gives them back"
+       (let [calls (atom 0)
+             before (task-count env "?notLocked=true")]
+         (is (= [] (external/fetch-and-lock (:service env)
+                                            {:worker-id "leaving" :max-tasks 1 :wait-ms 5000
+                                             :topics [{:topic "t1" :lock-ms 60000}]}
+                                            {:client-gone? #(> (swap! calls inc) 1)})))
+         (is (= 2 @calls))
+         (is (= before (task-count env "?notLocked=true")))))
      (testing "shutdown answers waiting requests"
        (let [done (waiting env {:topic {:topicName "none"}})]
          (external/close! (:poller env))

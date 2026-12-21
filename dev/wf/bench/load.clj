@@ -166,10 +166,11 @@
 (defn- top-statements
   "The statements that took the most time since the last reset."
   [db n]
-  (env/q db (str "SELECT calls, round(total_exec_time::numeric) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms,
+  (env/q db (str "SELECT calls, round((total_exec_time + total_plan_time)::numeric) AS total_ms,
+                         round(mean_exec_time::numeric, 2) AS mean_ms, round(mean_plan_time::numeric, 2) AS plan_ms,
                          rows, left(regexp_replace(query, '\\s+', ' ', 'g'), 110) AS query
                   FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-                  ORDER BY total_exec_time DESC LIMIT " n)))
+                  ORDER BY total_exec_time + total_plan_time DESC LIMIT " n)))
 
 (defn throughput
   [cfg opts]
@@ -196,12 +197,19 @@
         (.clear ^java.util.Collection (:complete-rec ld))
         (let [samples (atom [])
               [waits stop-waits] (env/wait-sampler admin)
+              ;; the sampler takes every lock manager partition: only with locks=1, and expect lower throughput
+              [locks stop-locks] (if (pos? (env/opt opts "locks" 0))
+                                   (env/lock-sampler admin)
+                                   [(atom {:n 0 :sum 0 :max 0}) (fn [])])
               stop (env/every 5000 #(swap! samples conj {:heap (env/heap-mb) :queue (env/queue-depth admin)
                                                          :pools (mapv (comp env/pool-stats :ds) nodes)}))]
           (env/sleep (* 1000 secs))
           (stop)
           (stop-waits)
+          (stop-locks)
           (println "backend states (samples)" (take 10 (sort-by (comp - val) @waits)))
+          (println (format "relation locks per busy backend: mean %.1f max %d (%d samples)"
+                           (double (/ (:sum @locks) (max 1 (:n @locks)))) (:max @locks) (:n @locks)))
           (let [t1 (Instant/now)
                 dt (/ (- (System/nanoTime) ts) 1e9)
                 started (- (.get ^AtomicLong (:started ld)) (first c0))

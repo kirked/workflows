@@ -8,7 +8,7 @@
     :authorize?    false turns enforcement off
     :extra-routes  reitit route data appended to the compatible API
     :external      wf.service.external/poller waking fetches; by default they only poll
-    :sealer        wf.audit.sealer handle behind /api/status/seals and /metrics; nil when off
+    :sealer        wf.audit.sealer handle behind /api/status/seals; nil when off
     :max-body-bytes  largest request body (default wf.http.limits/default-max-bytes)"
   (:require [charred.api :as json]
             [clojure.string :as str]

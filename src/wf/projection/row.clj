@@ -112,7 +112,7 @@
                                              :called-run-id run-id}]))))
 
 (defmethod project-event :run/ended [ctx {:keys [data at]}]
-  (let [p {:run-id (:run-id ctx) :ended-at at}
+  (let [p {:run-id (:run-id ctx) :period (:period ctx) :ended-at at}
         reason (or (:reason data) "deleted")
         incident (if (= :completed (:status data)) "resolved" "deleted")]
     [[:close-run (assoc p :status (run-status (:status data)) :end-reason (:reason data))]
@@ -156,7 +156,8 @@
     (cond
       (:decision-id data) [[:set-decision-removal {:decision-id (:decision-id data) :removal-at at}]]
       (= :batch (:stream-kind ctx)) [[:set-batch-removal {:batch-id (:stream/id e) :removal-at at}]]
-      :else [[:set-tree-removal {:run-id (or (:run-id ctx) (:stream/id e)) :removal-at at}]])))
+      :else [[:set-tree-removal {:run-id (or (:run-id ctx) (:stream/id e)) :period (:period ctx)
+                                 :removal-at at}]])))
 
 ;;; steps
 
@@ -167,7 +168,7 @@
                           :parent-id (when (not= scope (:run-id ctx)) scope)
                           :step-type (or (*step-type* (:definition-id ctx) process-step) "activity")
                           :started-at at :seq seq)]
-     [:set-run-start-step {:run-id (:run-id ctx) :process-step process-step}]]))
+     [:set-run-start-step {:run-id (:run-id ctx) :period (:period ctx) :process-step process-step}]]))
 
 (defn- end-step [ctx {:keys [data at]} status task-status task-reason incident-status]
   (let [id (:step-id data)]

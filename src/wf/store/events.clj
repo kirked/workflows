@@ -58,7 +58,8 @@
 (defn find-run
   "{:run-id :open :period :root-id} of the run's row, open first, or nil."
   [{:keys [stmts]} tx run-id]
-  (when-let [r (sql/call stmts :find-run tx {:run-id run-id})]
+  (when-let [r (or (sql/call stmts :find-open-run tx {:run-id run-id})
+                   (sql/call stmts :find-run tx {:run-id run-id}))]
     {:run-id (:run_id r) :open (:open r) :period (->date (:period r)) :root-id (:root_id r)}))
 
 (defn lock-root!

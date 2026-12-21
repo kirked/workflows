@@ -113,6 +113,7 @@
 (defn- request-of [{:strs [url method headers payload]}]
   (when-not (and (string? url) (not (str/blank? url))) (fail "input url is required"))
   (when-not (and (string? method) (not (str/blank? method))) (fail "input method is required"))
+  (when-not (outbound/valid-method? method) (fail "input method is invalid"))
   (when-not (or (nil? headers) (map? headers)) (fail "input headers must be a map"))
   (when-not (or (nil? payload) (string? payload)) (fail "input payload must be a string"))
   [url (cond-> {:method (keyword (str/lower-case method))

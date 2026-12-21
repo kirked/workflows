@@ -10,22 +10,23 @@
   (:require [charred.api :as c]
             [com.brunobonacci.mulog :as mu]
             [next.jdbc :as jdbc]
-            [wf.batch :as batch]
-            [wf.job-definition :as jobdef]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
+            [wf.batch :as batch]
             [wf.engine.expr :as expr]
             [wf.engine.timer :as timer]
+            [wf.job-definition :as jobdef]
             [wf.schema.event :as ev]
             [wf.service.command :as cmd]
             [wf.store.events :as events]
             [wf.store.notify :as notify]
             [wf.store.sql :as sql]
-            [wf.store.transient :as transient])
+            [wf.store.transient :as transient]
+            [wf.telemetry :as telemetry])
   (:import (java.io PrintWriter StringWriter)
            (java.net InetAddress)
            (java.sql Timestamp)
-           (java.time Instant LocalDate OffsetDateTime ZoneOffset)
+           (java.time Duration Instant LocalDate OffsetDateTime ZoneOffset)
            (java.time.temporal ChronoUnit)
            (java.util.concurrent ExecutorService Executors Semaphore TimeUnit)))
 
@@ -125,6 +126,10 @@
                           (query command tx :job-exclusive-busy {:root-id root :now (odt t)})))
                (recur more roots out)
                (do (query command tx :job-lock {:job-id (:job_id r) :owner owner :until (odt until)})
+                   (when (telemetry/enabled?)
+                     (telemetry/record! "wf.job.acquisition.lag"
+                                        (max 0 (.toMillis (Duration/between (->instant (or (:due_at r) (:created_at r))) t)))
+                                        {:kind (:kind r)}))
                    (recur more (cond-> roots root (conj root)) (conj out (:job_id r))))))))))))
 
 (defn- unlock! [{:keys [command owner]} job-id]

@@ -2,7 +2,8 @@
   "Malli schema for the application configuration."
   (:require [clojure.string :as str]
             [malli.core :as m]
-            [malli.error :as me]))
+            [malli.error :as me]
+            [wf.http.outbound :as outbound]))
 
 (def ^:private hhmm [:re #"^([01]\d|2[0-3]):[0-5]\d$"])
 (def ^:private opt-str [:maybe :string])
@@ -121,6 +122,21 @@
        [:enabled? {:optional true} :boolean]
        [:interval-ms {:optional true} [:int {:min 100}]]
        [:full-interval-ms {:optional true} [:int {:min 100}]]]]]]
+   ;; metrics as OTLP/HTTP JSON (DESIGN 10), off by default
+   [:telemetry {:optional true}
+    [:map {:closed true}
+     [:otel {:optional true}
+      [:map {:closed true}
+       [:enabled? :boolean]
+       [:endpoint {:optional true} opt-str]
+       [:headers {:optional true} [:maybe [:map-of :string :string]]]
+       [:resource {:optional true} [:maybe [:map-of :string :string]]]
+       [:interval-ms {:optional true} [:int {:min 1000}]]
+       [:timeout-ms {:optional true} [:int {:min 100}]]
+       [:max-attempts {:optional true} [:int {:min 1 :max 10}]]
+       [:retry-backoff-ms {:optional true} [:int {:min 10}]]
+       [:sample-ms {:optional true} [:int {:min 1000}]]
+       [:slow-every {:optional true} [:int {:min 1}]]]]]]
    ;; exports of archived periods (DESIGN 6.6); PostgreSQL only
    [:archive {:optional true}
     [:map {:closed true}
@@ -193,4 +209,16 @@
       (conj ":audit/seals needs a durable :anchor (:kind :file) in the prod profile")
 
       (and sealing? (= :file (get-in seals [:anchor :kind])) (not (get-in seals [:anchor :path])))
-      (conj ":audit/seals :anchor :kind :file needs :path"))))
+      (conj ":audit/seals :anchor :kind :file needs :path")
+
+      (and (get-in cfg [:telemetry :otel :enabled?]) (str/blank? (get-in cfg [:telemetry :otel :endpoint])))
+      (conj ":telemetry :otel :enabled? needs an :endpoint (OTLP/HTTP)")
+
+      true
+      (into (keep (fn [[k entry]]
+                    (when-let [msg (outbound/entry-error entry)]
+                      (str k " entry " (pr-str entry) ": " msg))))
+            (concat (map vector (repeat ":connectors :http :allow-private")
+                         (get-in cfg [:connectors :http :allow-private]))
+                    (map vector (repeat ":auth/oidc :jwks-allow-private")
+                         (:jwks-allow-private oidc)))))))
