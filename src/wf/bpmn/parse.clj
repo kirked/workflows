@@ -579,6 +579,55 @@
          :detail (if z-tag? (lname n) "attribute")}])
      (mapcat #(zeebe-scan % id) (:content n)))))
 
+;;; diagram interchange
+
+(def ^:private di-ns "http://www.omg.org/spec/BPMN/20100524/DI")
+(def ^:private dc-ns "http://www.omg.org/spec/DD/20100524/DC")
+(def ^:private dd-ns "http://www.omg.org/spec/DD/20100524/DI")
+
+(defn- tagged
+  [n ns local]
+  (filter #(= [ns local] (:tag %)) (:content n)))
+
+(defn- coords
+  "The named attributes of n as doubles, or nil unless all are finite numbers."
+  [n ks]
+  (let [vs (mapv #(some-> (attr n (name %)) parse-double) ks)]
+    (when (every? #(and % (Double/isFinite %)) vs)
+      (zipmap ks vs))))
+
+(defn- bounds
+  [n]
+  (some-> (first (tagged n dc-ns "Bounds")) (coords [:x :y :width :height])))
+
+(defn- label-bounds
+  [n]
+  (some-> (first (tagged n di-ns "BPMNLabel")) bounds))
+
+(defn- layout
+  "{bpmnElement {:bounds :label}} of shapes and {bpmnElement {:waypoints :label}} of edges."
+  [root]
+  (let [planes (for [d (tagged root di-ns "BPMNDiagram") p (tagged d di-ns "BPMNPlane")] p)
+        part (fn [local geometry]
+               (into {} (for [p planes
+                              n (tagged p di-ns local)
+                              :let [id (attr n "bpmnElement")
+                                    g (when id (geometry n))]
+                              :when g
+                              :let [l (label-bounds n)]]
+                          [id (cond-> g l (assoc :label l))])))]
+    {:shapes (part "BPMNShape" #(when-let [b (bounds %)] {:bounds b}))
+     :edges (part "BPMNEdge" (fn [n]
+                               (let [ws (into [] (keep #(coords % [:x :y])) (tagged n dd-ns "waypoint"))]
+                                 (when (next ws) {:waypoints ws}))))}))
+
+(defn- with-layout
+  [{:keys [elements flows] :as model} {:keys [shapes edges]}]
+  (let [l (cond-> {}
+            (some elements (keys shapes)) (assoc :shapes (select-keys shapes (keys elements)))
+            (some flows (keys edges)) (assoc :edges (select-keys edges (keys flows))))]
+    (cond-> model (seq l) (assoc :model/layout l))))
+
 ;;; entry
 
 (defn- definitions-index
@@ -641,5 +690,6 @@
      (let [defs (definitions-index root)
            outside (vec (zeebe-scan (update root :content
                                             (fn [cs] (remove #(and (bpmn? %) (= "process" (lname %))) cs)))
-                                    nil))]
-       (mapv #(parse-process defs outside %) (bkids root "process"))))))
+                                    nil))
+           di (layout root)]
+       (mapv #(with-layout (parse-process defs outside %) di) (bkids root "process"))))))

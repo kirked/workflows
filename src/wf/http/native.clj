@@ -97,6 +97,7 @@
    :job/not-executable [409 :job/not-executable]
    :job/not-deletable [409 :job/not-deletable]
    :job/not-timer [409 :job/not-timer]
+   :job/failed [409 :job/failed]
    :instance/no-activity [409 :step/no-activity]
    :history/not-found [404 :history/not-found]
    :batch/not-found [404 :batch/not-found]
@@ -170,9 +171,25 @@
     (mapv #(assoc % :permissions (:permissions (identity/get-rule identity (:access-rule-id %)))) rows)
     rows))
 
+(defn- variable-condition
+  "A <name>:<op>:<value> parameter as a variables filter condition."
+  [s]
+  (let [[_ n op v] (re-matches #"(?s)(.+?):(eq|like):(.*)" (str s))]
+    (when-not n
+      (fmt/fail 400 :query/invalid "variable must be <name>:eq|like:<value>"))
+    {:name n :operator op :value v :lenient? true}))
+
+(defn- run-search
+  [params]
+  (if-let [v (get params "variable")]
+    (do (when-not (or (get params "definition-id") (get params "definition-key"))
+          (fmt/fail 400 :query/invalid "variable needs definition-id or definition-key"))
+        (assoc params "variable" (mapv variable-condition (if (string? v) [v] v))))
+    params))
+
 (defn- list-rows
   [{:keys [ds engine] :as svc} {:keys [entity]} req]
-  (let [qp (:query-params req)
+  (let [qp (cond-> (:query-params req) (= :process-instance entity) run-search)
         open (case (get qp "open")
                nil :any
                "true" true
@@ -312,6 +329,39 @@
     (download/response {:mime (:media-type f) :filename (or (:name f) (id/uuid->text u))}
                        (:content f))))
 
+;;; Caller and definition resources
+
+(defn- me
+  [{user :wf/principal}]
+  {:user-id (:user-id user)
+   :groups (vec (:groups user))
+   :authorization? (boolean authz/*authz*)
+   :rules (vec (:rules authz/*authz*))})
+
+(defn- definition-row
+  "Service row of the definition in the path, only when the caller may read it."
+  [svc req]
+  (let [u (uuid! req :definition/not-found)
+        r (row svc (resources "definitions") u)]
+    (or (when r (definition/get-of (:definitions svc) (:kind r) (str u)))
+        (fmt/fail 404 :definition/not-found (str "Not found: " u)))))
+
+(defn- definition-diagram
+  [svc req]
+  (let [d (definition-row svc req)]
+    {:elements (definition/layout (:definitions svc) d)}))
+
+(defn- definition-elements
+  [svc req]
+  (let [d (definition-row svc req)]
+    {:elements (definition/elements (:definitions svc) d)}))
+
+(defn- definition-xml
+  [svc req]
+  (let [{:keys [resource] :as d} (definition-row svc req)]
+    (download/response {:mime "application/xml" :filename resource}
+                       (definition/xml (:definitions svc) d))))
+
 ;;; Claiming
 
 (def ^:private Claim
@@ -400,6 +450,10 @@
                                                     (get-in req [:wf/principal :user-id]))))}}]
      ["/jobs/claim" {:post {:handler (fn [req] (ok req (claim svc req)))}}]
      ["/schema" {:get {:handler (fn [req] (ok req @document))}}]
+     ["/me" {:get {:handler (fn [req] (ok req (me req)))}}]
+     ["/definitions/{id}/diagram" {:get {:handler (fn [req] (ok req (definition-diagram svc req)))}}]
+     ["/definitions/{id}/elements" {:get {:handler (fn [req] (ok req (definition-elements svc req)))}}]
+     ["/definitions/{id}/xml" {:get {:handler (fn [req] (definition-xml svc req))}}]
      (reports/routes svc ok)
      ["/files/{id}" {:get {:handler (fn [req] (file svc req))}}]
      ["/runs/{id}/events" {:get {:handler (fn [req] (ok req (run-events svc req)))}}]

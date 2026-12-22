@@ -693,7 +693,12 @@
 (defmethod perform :job/suspend [svc c actor] (suspend-jobs! svc c true actor))
 (defmethod perform :job/activate [svc c actor] (suspend-jobs! svc c false actor))
 (defmethod perform :job/execute [{:keys [jobs]} {:keys [job-id]} _]
-  (done (job/execute-now! jobs job-id)))
+  (done (job/execute-now!
+         jobs job-id
+         (fn [^Throwable t]
+           (throw (ex-info (or (not-empty (ex-message t)) (.getName (class t)))
+                           {:type :job/failed}
+                           t))))))
 
 (defmethod perform :job/delete [{:keys [jobs]} {:keys [job-id]} actor]
   (done (job/delete-job! jobs job-id {:actor actor})))

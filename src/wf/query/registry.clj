@@ -59,9 +59,9 @@
 
 (defn- native-filters
   "Equality on every plain column, and -from (>=) / -to (<) on ordered ones, plus the entity's
-   :native-extra filters, each {:same name} of a compatible one."
+   :native-extra filters, each {:same name} of a compatible one or its own definition."
   [{:keys [columns native-extra filters]}]
-  (into (update-vals (or native-extra {}) (fn [{:keys [same]}] (get filters same)))
+  (into (update-vals (or native-extra {}) (fn [{:keys [same] :as d}] (if same (get filters same) d)))
         (mapcat (fn [[k {:keys [expr type hidden]}]]
                   (when (and (not hidden) (not= k :open) (plain-ident? expr))
                     (let [n (name k)]

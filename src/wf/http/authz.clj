@@ -569,6 +569,10 @@
    "/api/jobs/claim" {:post :service}
    "/api/schema" {:get :authenticated}
    "/api/files/{id}" {:get file}
+   "/api/me" {:get :authenticated}
+   "/api/definitions/{id}/diagram" {:get :filtered}
+   "/api/definitions/{id}/elements" {:get :filtered}
+   "/api/definitions/{id}/xml" {:get :filtered}
    "/api/runs/{id}/events" {:get run-events}
    "/api/status/cleanup" {:get :authenticated}
    "/api/reports/run-durations" {:get :filtered}
@@ -576,6 +580,9 @@
    "/api/reports/task-counts" {:get :filtered}
    "/api/reports/candidate-group-task-counts" {:get :filtered}
    "/api/reports/decision-statistics" {:get :filtered}
+   "/api/reports/incident-groups" {:get :filtered}
+   "/api/reports/trends" {:get :filtered}
+   "/api/reports/migration-plan" {:get :handler}
    "/api/reports/definition-statistics" {:get :filtered}
    "/api/reports/step-statistics" {:get :handler}
    "/api/reports/history-step-statistics" {:get :handler}

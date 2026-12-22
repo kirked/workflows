@@ -62,7 +62,7 @@
      [#{:get} #"/authorization/check" [:except "Camunda permission check; native access rules are read at /api/access-rules"]]
      [any #"/filter(/.*)?" [:except "saved filters are Camunda-dialect queries; native lists take query parameters"]]
      [#{:delete} #"/metrics/task-worker" [:except "task worker metrics are not stored; the call is a no-op"]]
-     [#{:post} #"/migration/(generate|validate)" [:except "dry runs of a plan; run/migrate refuses an invalid plan with the same findings"]]
+     [#{:post} #"/migration/(generate|validate)" (rep "migration-plan")]
      [#{:get} #"/process-definition/\{id\}/static-called-process-definitions"
       [:except "derivable from the model xml at /api/files/{id}"]]
      ;; history logs are derived from events

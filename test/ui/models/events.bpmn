@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+  <message id="m" name="reply"/>
+  <message id="c" name="confirmation"/>
+  <message id="x" name="cancel"/>
+  <process id="events" name="Events and gateways" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="start"/>
+    <eventBasedGateway id="either"/>
+    <intermediateCatchEvent id="reply" name="Reply"><messageEventDefinition messageRef="m"/></intermediateCatchEvent>
+    <intermediateCatchEvent id="timeout" name="Timeout"><timerEventDefinition><timeDuration xsi:type="tFormalExpression">PT1H</timeDuration></timerEventDefinition></intermediateCatchEvent>
+    <inclusiveGateway id="merge"/>
+    <receiveTask id="wait" name="Wait for confirmation" messageRef="c"/>
+    <callActivity id="bill" name="Bill the customer" calledElement="order"/>
+    <intermediateThrowEvent id="mark" name="Milestone"/>
+    <scriptTask id="script" name="Total" scriptFormat="feel"><script>1 + 1</script></scriptTask>
+    <sendTask id="send" name="Send receipt" camunda:type="external" camunda:topic="mail"/>
+    <endEvent id="end"/>
+    <subProcess id="onCancel" name="On cancel" triggeredByEvent="true">
+      <startEvent id="cancel" isInterrupting="false"><messageEventDefinition messageRef="x"/></startEvent>
+      <endEvent id="cancelled"/>
+      <sequenceFlow id="c1" sourceRef="cancel" targetRef="cancelled"/>
+    </subProcess>
+    <sequenceFlow id="e1" sourceRef="start" targetRef="either"/>
+    <sequenceFlow id="e2" sourceRef="either" targetRef="reply"/>
+    <sequenceFlow id="e3" sourceRef="either" targetRef="timeout"/>
+    <sequenceFlow id="e4" sourceRef="reply" targetRef="merge"/>
+    <sequenceFlow id="e5" sourceRef="timeout" targetRef="merge"/>
+    <sequenceFlow id="e6" sourceRef="merge" targetRef="wait"/>
+    <sequenceFlow id="e7" sourceRef="wait" targetRef="bill"/>
+    <sequenceFlow id="e8" sourceRef="bill" targetRef="mark"/>
+    <sequenceFlow id="e9" sourceRef="mark" targetRef="script"/>
+    <sequenceFlow id="e10" sourceRef="script" targetRef="send"/>
+    <sequenceFlow id="e11" sourceRef="send" targetRef="end"/>
+  </process>
+  <bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement="events">
+    <bpmndi:BPMNShape bpmnElement="start"><dc:Bounds x="30" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="either"><dc:Bounds x="110" y="95" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="reply"><dc:Bounds x="210" y="42" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="timeout"><dc:Bounds x="210" y="172" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="merge"><dc:Bounds x="300" y="95" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="wait"><dc:Bounds x="390" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="bill"><dc:Bounds x="520" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="mark"><dc:Bounds x="650" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="script"><dc:Bounds x="720" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="send"><dc:Bounds x="850" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="end"><dc:Bounds x="990" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="onCancel"><dc:Bounds x="390" y="220" width="260" height="120"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="cancel"><dc:Bounds x="420" y="262" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="cancelled"><dc:Bounds x="580" y="262" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge bpmnElement="e1"><di:waypoint x="66" y="120"/><di:waypoint x="110" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e2"><di:waypoint x="135" y="95"/><di:waypoint x="135" y="60"/><di:waypoint x="210" y="60"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e3"><di:waypoint x="135" y="145"/><di:waypoint x="135" y="190"/><di:waypoint x="210" y="190"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e4"><di:waypoint x="246" y="60"/><di:waypoint x="325" y="60"/><di:waypoint x="325" y="95"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e5"><di:waypoint x="246" y="190"/><di:waypoint x="325" y="190"/><di:waypoint x="325" y="145"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e6"><di:waypoint x="350" y="120"/><di:waypoint x="390" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e7"><di:waypoint x="490" y="120"/><di:waypoint x="520" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e8"><di:waypoint x="620" y="120"/><di:waypoint x="650" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e9"><di:waypoint x="686" y="120"/><di:waypoint x="720" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e10"><di:waypoint x="820" y="120"/><di:waypoint x="850" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="e11"><di:waypoint x="950" y="120"/><di:waypoint x="990" y="120"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="c1"><di:waypoint x="456" y="280"/><di:waypoint x="580" y="280"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

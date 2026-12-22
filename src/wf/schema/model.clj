@@ -116,6 +116,19 @@
    [:loc {:optional true} Loc]
    [:condition {:optional true} Expr]])
 
+(def Bounds
+  [:map [:x number?] [:y number?] [:width number?] [:height number?]])
+
+;; BPMN diagram interchange; no effect on execution
+(def Layout
+  [:map
+   [:shapes {:optional true}
+    [:map-of :string [:map [:bounds Bounds] [:label {:optional true} Bounds]]]]
+   [:edges {:optional true}
+    [:map-of :string [:map
+                      [:waypoints [:vector [:map [:x number?] [:y number?]]]]
+                      [:label {:optional true} Bounds]]]]])
+
 (def Unsupported
   [:map
    [:kind [:enum :non-feel-script :complex-gateway :cmmn-call :async-signal :zeebe-extension
@@ -137,6 +150,7 @@
     [:model/task-priority {:optional true} Expr]
     [:elements [:map-of :string Element]]
     [:flows [:map-of :string Flow]]
+    [:model/layout {:optional true} Layout]
     [:unsupported [:vector Unsupported]]]])
 
 (def validator (m/validator Model))

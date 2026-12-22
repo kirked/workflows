@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+  <process id="broken" name="Broken script" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="start"/>
+    <scriptTask id="explode" name="Explode" scriptFormat="feel" camunda:asyncBefore="true" camunda:resultVariable="out">
+      <extensionElements><camunda:failedJobRetryTimeCycle>R1/PT1S</camunda:failedJobRetryTimeCycle></extensionElements>
+      <script>missing.value + 1</script>
+    </scriptTask>
+    <endEvent id="end"/>
+    <sequenceFlow id="b1" sourceRef="start" targetRef="explode"/>
+    <sequenceFlow id="b2" sourceRef="explode" targetRef="end"/>
+  </process>
+  <bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement="broken">
+    <bpmndi:BPMNShape bpmnElement="start"><dc:Bounds x="40" y="72" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="explode"><dc:Bounds x="130" y="50" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="end"><dc:Bounds x="290" y="72" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge bpmnElement="b1"><di:waypoint x="76" y="90"/><di:waypoint x="130" y="90"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="b2"><di:waypoint x="230" y="90"/><di:waypoint x="290" y="90"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

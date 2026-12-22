@@ -160,9 +160,9 @@
 
 (defn execute-now!
   [{:keys [command]
-    :as svc} job-id]
+    :as svc} job-id & [recorded]]
   (checked svc :job/execute job-id)
-  (jobs/execute-now! command job-id)
+  (jobs/execute-now! command job-id recorded)
   nil)
 
 (defn stacktrace

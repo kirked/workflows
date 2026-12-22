@@ -341,7 +341,7 @@
 
 (defn- run-job!
   "Runs a job locked by us. Returns :done, :skipped (nothing to do now) or :failed; with :manual?
-   in opts a failure is rethrown once recorded."
+   in opts a failure is rethrown once recorded, after :recorded has seen it."
   [{:keys [command running? dead?] :as ex} job-id opts]
   (try
     (if-let [j (job command (:ds command) job-id)]
@@ -361,6 +361,8 @@
             :else
             (do (mu/log ::job-failed :job-id job-id :exception t)
                 (record-failure! ex j t)
+                (when-let [f (:recorded opts)]
+                  (f t))
                 (if (:manual? opts) (throw t) :failed)))))
       :skipped)
     (catch Throwable t
@@ -377,8 +379,9 @@
 
 (defn execute-now!
   "Runs one job in the calling thread, due or not, suspended or not. Throws what the job threw
-   (after recording the failure), or :job/locked while an executor holds it."
-  [command job-id]
+   (after recording the failure), or :job/locked while an executor holds it. recorded, when
+   given, gets a recorded failure first and may throw instead."
+  [command job-id & [recorded]]
   (let [ex {:command command :owner (new-owner) :running? (atom true)}]
     (in-tx command
            (fn [tx]
@@ -391,7 +394,7 @@
                  (throw (failure :job/locked "job is being executed" {:job-id job-id})))
                (query command tx :job-lock {:job-id job-id :owner (:owner ex)
                                             :until (odt (.plusMillis t default-lock-ms))}))))
-    (authz/internal (run-job! ex job-id {:manual? true}))))
+    (authz/internal (run-job! ex job-id {:manual? true :recorded recorded}))))
 
 ;;; The executor
 

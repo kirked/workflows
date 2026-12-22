@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+  <process id="hostile" name="&lt;script&gt;alert('p')&lt;/script&gt;" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="start" name="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"/>
+    <userTask id="work" name="&lt;/text&gt;&lt;script&gt;alert('t')&lt;/script&gt;" camunda:assignee="${who}"/>
+    <endEvent id="end" name="&amp;amp; ]]&gt;"/>
+    <sequenceFlow id="h1" name="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;" sourceRef="start" targetRef="work"/>
+    <sequenceFlow id="h2" sourceRef="work" targetRef="end"/>
+  </process>
+  <bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement="hostile">
+    <bpmndi:BPMNShape bpmnElement="start"><dc:Bounds x="40" y="72" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="work"><dc:Bounds x="130" y="50" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="end"><dc:Bounds x="290" y="72" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge bpmnElement="h1"><di:waypoint x="76" y="90"/><di:waypoint x="130" y="90"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="h2"><di:waypoint x="230" y="90"/><di:waypoint x="290" y="90"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

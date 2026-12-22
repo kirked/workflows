@@ -36,9 +36,18 @@ FROM wf.steps s WHERE s.open AND s.definition_id IN (:v*:definition-ids)
 GROUP BY s.process_step_id
 ORDER BY s.process_step_id
 
+-- :name step-incident-counts :? :*
+SELECT process_step_id, COUNT(*) AS n FROM wf.incidents
+WHERE open AND definition_id IN (:v*:definition-ids)
+GROUP BY process_step_id
+
 -- :name instance-counts :? :*
 SELECT definition_id, COUNT(*) AS n FROM wf.runs
 WHERE open AND definition_id IN (:v*:definition-ids) GROUP BY definition_id
+
+-- :name suspended-counts :? :*
+SELECT definition_id, COUNT(*) AS n FROM wf.runs
+WHERE open AND status = 'suspended' AND definition_id IN (:v*:definition-ids) GROUP BY definition_id
 
 -- :name failed-job-counts :? :*
 SELECT definition_id, COUNT(*) AS n FROM wf.jobs

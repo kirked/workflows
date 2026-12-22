@@ -6,6 +6,7 @@ A standalone workflow management service, written in Clojure. For compatibility,
 - **Camunda 7.24 compatible REST API** under `/engine-rest` for existing clients (opt-in: set `WF_COMPAT_API=true`).
 - **Event sourced:** events are the truth; queryable tables are derived and can be rebuilt. Sealed, signed hash chains make tampering detectable (`verify`).
 - **Camunda import:** moves definitions, identity and running instances from a Camunda 7 database, with history imported in the background.
+- **Web UI:** operate and administer runs (incidents, variables, migration, batches, users and rules), embedded at `/ui` or standalone; sign-in by OIDC or a gateway.
 - **Operations:** job executor, external tasks, HTTP connector with SSRF protection, OIDC or upstream authentication, OTLP metrics export, archive and restore.
 
 ## Quick start
@@ -21,6 +22,15 @@ Production build (no H2 in the jar):
 
 Other subcommands: `migrate-db`, `create-admin`, `verify`, `clean`, `redact`, `archive`, `import`, `rebuild`.
 
+## Web UI
+
+The UI signs users in with OIDC (or takes a gateway's JWT), so it needs a provider even locally; local accounts cannot use it.
+
+    java -jar target/wf-ui.jar serve      # standalone, port 8090, calls WF_UI_CORE_URL
+    WF_UI_ENABLED=true                    # or mount it at /ui on the server
+
+Configuration and gateway setup: [OPERATIONS.md](docs/OPERATIONS.md#web-ui).
+
 ## Deploying with the scripts
 
 A host needs only Java, not the Clojure CLI. Put `wf.jar` in `bin/` beside the scripts and copy `bin/wf.env.example` to `bin/wf.env` (mode 600).
@@ -34,7 +44,7 @@ Each script runs its subcommand with the matching database login (service, owner
 
 ## Tests
 
-    clojure -M:dev:local:test -m kaocha.runner unit integration
+    clojure -M:dev:local:test -m kaocha.runner unit integration ui
 
 PostgreSQL tests use Testcontainers and need Docker. See [AGENTS.md](AGENTS.md) for the full test, differential and lint commands.
 
@@ -45,6 +55,7 @@ PostgreSQL tests use Testcontainers and need Docker. See [AGENTS.md](AGENTS.md) 
 | [DESIGN.md](docs/DESIGN.md) | behaviour, architecture, decisions |
 | [OPERATIONS.md](docs/OPERATIONS.md) | configuration, deployment, health, troubleshooting |
 | [NATIVE-API.md](docs/NATIVE-API.md) | the `/api` API |
+| [UI-DESIGN.md](docs/UI-DESIGN.md) | the Web UI: screens, security, themes |
 | [PORTING.md](docs/PORTING.md) | moving delegates, listeners and scripts to handlers |
 | [DIFFERENCES.md](docs/DIFFERENCES.md) | known differences from Camunda 7.24 |
 | [IMPORT-RUNBOOK.md](docs/IMPORT-RUNBOOK.md) | importing from Camunda 7 |

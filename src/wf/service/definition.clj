@@ -35,6 +35,7 @@
             [next.jdbc :as jdbc]
             [wf.audit.chain :as chain]
             [wf.authz.context :as authz]
+            [wf.bpmn.parse :as bpmn]
             [wf.dmn.eval :as dmn-eval]
             [wf.history.ttl :as ttl]
             [wf.id :as id]
@@ -133,6 +134,32 @@
   [{:keys [ds] :as svc} {:keys [file-id]}]
   (:content (q svc ds :get-definition-file {:file-id file-id :period base})))
 
+(defn layout
+  "Elements of a process definition that the resource's BPMNDI draws: {:id :type :name :bounds
+   :waypoints :label}; empty without layout."
+  [svc {:keys [model-key] :as row}]
+  (let [m (some #(when (= model-key (:model/key %)) %) (bpmn/parse (xml svc row)))
+        {:keys [shapes edges]} (:model/layout m)
+        element (fn [[id g] source type]
+                  (cond-> (assoc g :id id :type type)
+                    (:name (source id)) (assoc :name (:name (source id)))))]
+    (->> (concat (map #(element % (:elements m) (get-in m [:elements (key %) :type])) shapes)
+                 (map #(element % (:flows m) :sequence-flow) edges))
+         (sort-by :id)
+         vec)))
+
+(defn elements
+  "Every flow node of a process definition, with or without layout: {:id :type :name :scope
+   :attached-to}, sorted by id."
+  [svc {:keys [model-key] :as row}]
+  (let [m (some #(when (= model-key (:model/key %)) %) (bpmn/parse (xml svc row)))]
+    (->> (:elements m)
+         (map (fn [[id e]]
+                (cond-> (assoc (select-keys e [:type :name :attached-to]) :id id)
+                  (and (:scope e) (not= model-key (:scope e))) (assoc :scope (:scope e)))))
+         (sort-by :id)
+         vec)))
+
 (def ^:private diagram-suffixes ["png" "jpg" "gif" "svg"])
 
 (defn- stem
@@ -177,18 +204,30 @@
     (mapv (fn [r] {:id (:process_step_id r) :instances (long (:instances r))})
           (q svc ds :activity-statistics {:definition-ids (vec definition-ids)}))))
 
+(defn step-incident-counts
+  "{process-step-id n} of the open incidents of the given definitions."
+  [{:keys [ds] :as svc} definition-ids]
+  (if (empty? definition-ids)
+    {}
+    (into {}
+          (map (fn [r] [(:process_step_id r) (long (:n r))]))
+          (q svc ds :step-incident-counts {:definition-ids (vec definition-ids)}))))
+
 (defn process-statistics
-  "{definition-id {:instances n :failed-jobs n :incidents [{:type :count}]}} of the open runs,
-   failed jobs (with `failed-jobs?`) and incidents (`incidents`: :all or :root, narrowed to `type`)."
+  "{definition-id {:instances n :suspended n :failed-jobs n :incidents [{:type :count}]}} of the
+   open runs, those suspended, failed jobs (with `failed-jobs?`) and incidents (`incidents`: :all
+   or :root, narrowed to `type`)."
   [{:keys [ds] :as svc} definition-ids {:keys [failed-jobs? incidents type]}]
   (if (empty? definition-ids)
     {}
     (let [ids (vec definition-ids)
           by (fn [stmt] (q svc ds stmt {:definition-ids ids}))
-          zero {:instances 0 :failed-jobs 0 :incidents []}
+          zero {:instances 0 :suspended 0 :failed-jobs 0 :incidents []}
           m (reduce (fn [m r] (assoc-in m [(:definition_id r) :instances] (long (:n r))))
                     (zipmap ids (repeat zero))
                     (by :instance-counts))
+          m (reduce (fn [m r] (assoc-in m [(:definition_id r) :suspended] (long (:n r)))) m
+                    (by :suspended-counts))
           m (if failed-jobs?
               (reduce (fn [m r] (assoc-in m [(:definition_id r) :failed-jobs] (long (:n r)))) m
                       (by :failed-job-counts))

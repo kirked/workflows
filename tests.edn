@@ -5,6 +5,8 @@
          {:id :integration
           :test-paths ["test/integration"]
           :skip-meta [:docker]}
+         {:id :ui
+          :test-paths ["test/ui"]}
          ;; only the scenario run against Camunda needs Docker
          {:id :differential
           :test-paths ["test/differential"]

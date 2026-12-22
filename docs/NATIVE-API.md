@@ -1,6 +1,6 @@
 # Native API
 
-The `/api` API is the service's own: a small, uniform interface over the same engine as the Camunda-compatible `/engine-rest` API. Design: [DESIGN.md](DESIGN.md) section 8.4. The authoritative description is generated from the code: `GET /api/schema` returns an OpenAPI 3 document with every command, filter and report. Examples below were run against `wf.main serve` (local profile).
+The `/api` API is the service's own: a small, uniform interface over the same engine as the Camunda-compatible `/engine-rest` API. The Web UI uses only this API. Design: [DESIGN.md](DESIGN.md) section 8.4. The authoritative description is generated from the code: `GET /api/schema` returns an OpenAPI 3 document with every command, filter and report. Examples below were run against `wf.main serve` (local profile).
 
 ## Concepts
 
@@ -55,6 +55,8 @@ An unknown or invalid command is 400 with `error` `command/unknown` or `request/
     GET /api/tasks?assignee=alice&open=true
 
 - Each list takes equality and range filters on its columns (`started-at-from`, `started-at-to`, ...). An unknown filter is 400 and the message lists the allowed ones. `open=true|false` narrows to running or finished.
+- `GET /api/users` also takes `member-of-group` (a group id), and `GET /api/groups` takes `member` (a user id).
+- `GET /api/definitions` also takes `latest=true` (only the newest version of each key) and `model-key-like` (case-insensitive, `%` wildcards).
 - Order is by time, newest first.
 - **Paging** is by cursor: `limit` is 1 to 1000 (default 50); when more rows exist the answer has `next`; pass it as `after`. A bad `limit` or `after` is 400.
 
@@ -70,6 +72,25 @@ An unknown or invalid command is 400 with `error` `command/unknown` or `request/
     curl -u alice:secret -F name=billing -F source=ci -F file=@invoice.bpmn http://localhost:8080/api/deployments
 
 Multipart fields: `name`, `source`, `enable-duplicate-filtering`, `deploy-changed-only`, `activation-time` and one or more file parts (BPMN, DMN and other resources). The answer has `deployment`, `definitions` and `duplicate?`. Invalid models are refused at deployment with 400 `deployment/invalid` naming the element.
+
+## Caller and definition resources
+
+- `GET /api/me`: `{"user-id": "lim", "groups": [...], "authorization?": true, "rules": [...]}`. `rules` are the access rules that apply to the caller (`type`, `user-id`, `group-id`, `resource-type`, `resource-id`, `permissions`), empty when `authorization?` is false.
+- `GET /api/definitions/{id}/diagram`: `{"elements": [{"id", "type", "name"?, "bounds"? | "waypoints"?, "label"?}]}`, sorted by `id`, from the BPMN DI. `bounds` and `label` are `{"x","y","width","height"}`; `waypoints` is a list of `{"x","y"}`; sequence flows have `type` `sequence-flow`. The list is empty without DI.
+- `GET /api/definitions/{id}/elements`: `{"elements": [{"id", "type", "name"?, "scope"?, "attached-to"?}]}`, the flow nodes (not sequence flows), sorted by `id`, with or without DI. `scope` is the enclosing subprocess. A decision definition has none.
+- `GET /api/definitions/{id}/xml`: the deployed resource, as an `application/xml` attachment.
+
+The `diagram`, `elements` and `xml` routes are 404 `definition/not-found` for a definition the caller cannot read.
+
+## Run search
+
+`GET /api/runs` also takes:
+
+- `variable=<name>:<op>:<value>`, repeatable, all must match; `op` is `eq` or `like` (`%` and `_` wildcards). Needs `definition-id` or `definition-key`, else 400. `eq` compares text, and also the number or boolean the value spells.
+- `business-key-like=<pattern>`, `definition-key=<key>`.
+- `run-id-in=<id>,<id>`.
+
+        GET /api/runs?definition-key=invoice&variable=customer:eq:acme&variable=amount:eq:120&open=true
 
 ## External tasks (job claim)
 
@@ -88,7 +109,25 @@ Only the lock owner may complete. A bad claim body is 400 `request/invalid`.
 
 ## Reports and status
 
-`GET /api/reports/{name}` returns `{"items": [...]}` and takes kebab-case parameters (see `GET /api/schema`): `run-durations`, `task-durations`, `task-counts`, `candidate-group-task-counts`, `decision-statistics`, `definition-statistics`, `step-statistics`, `history-step-statistics`, `cleanable` (`kind=run|decision|batch`), `metrics` and `metrics/{name}/sum`.
+`GET /api/reports/{name}` returns `{"items": [...]}` and takes kebab-case parameters (see `GET /api/schema`): `run-durations`, `task-durations`, `task-counts`, `candidate-group-task-counts`, `decision-statistics`, `definition-statistics`, `step-statistics`, `history-step-statistics`, `incident-groups`, `trends`, `migration-plan`, `cleanable` (`kind=run|decision|batch`), `metrics` and `metrics/{name}/sum`. `definition-statistics` items include `suspended`, the number of suspended open runs. `step-statistics` items are `process-step-id`, `instances` (open) and `incidents` (open), one for each step that has either.
+
+The three reports below cover only what the caller may read.
+
+**`incident-groups`** (`limit` 1 to 1000, default 100; `after`): open incidents grouped by definition, process step, type and message, largest group first. `next` is present when there are more.
+
+    {"items": [{"definition-id", "definition-key", "version", "name", "process-step-id", "type", "message",
+                "count", "first-seen", "last-seen"}], "next": "100"}
+
+**`trends`** (`unit=hour|day` required; `from`, `to`): runs completed and incidents created in each period, empty periods included. `to` defaults to now, `from` to 24 hours (`hour`) or 30 days (`day`) before `to`. Periods are UTC; the first and last count only what lies inside `from` and `to`. More than 1000 periods is 400.
+
+    {"unit": "hour", "items": [{"time": "2027-01-10T09:00:00Z", "completed": 12, "incidents": 1}]}
+
+**`migration-plan`** (`source-definition-id` and `target-definition-id` required; `update-event-triggers`; `instruction=source:target[:update]`, repeatable; `run-ids`, at most 100, comma separated): a preview, nothing is changed. `instructions` are the suggested ones; `instruction-findings` and each run's `failures` judge the given instructions, or the suggested ones when none are given. A run with no failures would migrate. It needs read access to both definitions, not the permission to migrate.
+
+    {"source-definition-id", "target-definition-id",
+     "instructions": [{"source", "target", "update-event-trigger?"}],
+     "instruction-findings": [{"instruction", "failures": [...]}],
+     "runs": [{"run-id", "failures": [...]}]}
 
 `GET /api/status/{live,ready,seals,import,cleanup}` are described in OPERATIONS.md. Metrics are not served over HTTP; they are exported as OTLP (OPERATIONS.md, Metrics).
 
@@ -103,9 +142,11 @@ A failed call returns `{"error": "<namespace/name>", "message": "...", "explain"
 | 403 | `authorization/denied` |
 | 404 | `run/not-found`, `task/not-found`, `job/not-found`, `file/not-found`, `definition/not-found`, `history/not-found`, `incident/not-found`, `identity/not-found` |
 | 406 | `request/not-acceptable` |
-| 409 | `message/mismatch`, `run/suspended`, `job/locked`, `job/not-executable`, `deployment/has-instances`, `incident/not-resolvable`, `identity/exists`, `external-task/refused` |
+| 409 | `message/mismatch`, `run/suspended`, `job/locked`, `job/not-executable`, `job/failed`, `deployment/has-instances`, `incident/not-resolvable`, `identity/exists`, `external-task/refused` |
 | 413 | `request/too-large`, `variable/too-large` |
 | 500 | `server/error` (`Internal error`; details are in the log only) |
+
+`job/failed`: `job/execute` ran the job and it failed; the failure and any incident are recorded, and `message` is the job's error.
 
 Examples:
 
@@ -117,4 +158,4 @@ Examples:
 
 ## Differences from the compatible API
 
-The native API has no tenants, forms, saved filters or login helpers (listed with reasons in `wf.http.native-coverage-test`), and no separate history API (use `open=false` and the run's events). Migration dry runs are a compatible-API feature only.
+The native API has no tenants, forms, saved filters or login helpers (listed with reasons in `wf.http.native-coverage-test`), and no separate history API (use `open=false` and the run's events). Batch migration dry runs are a compatible-API feature only; `reports/migration-plan` previews up to 100 runs.

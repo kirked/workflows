@@ -1,0 +1,23 @@
+;; Themes and branding. WF_UI_THEME names a file whose keys are merged over these.
+;; Colours are #rgb or #rrggbb; :logo is an SVG or PNG file relative to that file.
+{:name  "Workflow"
+ :light {:bg        "#f7f3ee"
+         :surface   "#fffdfa"
+         :line      "#e3d9cc"
+         :text      "#241d17"
+         :muted     "#6a5d50"
+         :accent    "#92450f"
+         :on-accent "#ffffff"
+         :bad       "#a8123a"
+         :warn      "#7a5600"
+         :good      "#2d6a3e"}
+ :dark  {:bg        "#111113"
+         :surface   "#1a1a1d"
+         :line      "#303035"
+         :text      "#ededee"
+         :muted     "#a6a6ad"
+         :accent    "#e07a45"
+         :on-accent "#1c0b02"
+         :bad       "#ff7a93"
+         :warn      "#e8c15a"
+         :good      "#72d39a"}}

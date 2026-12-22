@@ -1,5 +1,5 @@
 ;; Approved licence ids (DESIGN.md 3.3). A library passes if any licence it declares is approved.
-{:approved #{"Apache-2.0" "BSD-2-Clause" "BSD-3-Clause" "EPL-1.0" "EPL-2.0" "ISC" "MIT" "MPL-2.0" "Unlicense"}
+{:approved #{"0BSD" "Apache-2.0" "BSD-2-Clause" "BSD-3-Clause" "EPL-1.0" "EPL-2.0" "ISC" "MIT" "MPL-2.0" "Unlicense"}
 
  ;; Matched against the licence name or url from the POM, first hit wins.
  :patterns [["(?i)apache" "Apache-2.0"]
@@ -14,6 +14,13 @@
             ["(?i)\\bisc\\b" "ISC"]
             ["(?i)lgpl|lesser general" "LGPL"]
             ["(?i)gpl|general public" "GPL"]]
+
+ ;; Files copied into the repository; check verifies their hashes.
+ :vendored
+ [{:name "htmx" :version "4.0.2" :licence "0BSD"
+   :url "https://github.com/bigskysoftware/htmx/releases/tag/v4.0.2"
+   :file "ui/resources/wf/ui/public/htmx.min.js"
+   :sha256 "fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd"}]
 
  ;; Libraries whose POM lacks a usable licence; each entry needs a reason.
  :overrides

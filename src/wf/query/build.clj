@@ -122,13 +122,31 @@
               (err/fail! :bad-variable "Unsupported variable value" {:variable c})))]
       [name-sv value-sv])))
 
+(defn- var-cond*
+  "var-cond; a :lenient? eq on text also matches the number or boolean it spells."
+  [snips a c opts]
+  (let [[n v] (var-cond snips a c opts)
+        s (kget c :value)
+        other (when (and (kget c :lenient?) (= "eq" (kget c :operator)))
+                (cond (#{"true" "false"} s) (= "true" s)
+                      (re-matches #"-?\d{1,18}" s) (parse-long s)
+                      (re-matches #"-?\d+\.\d+" s) (bigdec s)))]
+    (if (nil? other)
+      [n v]
+      (let [[_ w] (var-cond snips a (assoc c :value other) opts)
+            w (if (boolean? other)
+                (sv-join " AND " [[(str a ".type = 'boolean'")] w])
+                w)
+            [sql & ps] (sv-join ") OR (" [v w])]
+        [n (into [(str "((" sql "))")] ps)]))))
+
 (defn- variables-filter
   [snips fname* {:keys [mode scope alias]} value opts]
   (let [conds (cond (string? value) (parse-variables-param value)
                     (sequential? value) (vec value)
                     :else (err/fail! :bad-value (str "Expected a list for " fname*) {:name fname*}))]
     (for [c conds
-          :let [[n v] (var-cond snips (if (= mode :self) alias "xv") c opts)]]
+          :let [[n v] (var-cond* snips (if (= mode :self) alias "xv") c opts)]]
       (case mode
         :self (sv-join " AND " [n v])
         :exists (let [[sql & ps] (sv-join " AND " [n v])]

@@ -34,6 +34,7 @@
              :sql "EXISTS (SELECT 1 FROM wf.memberships m WHERE m.user_id = u.identity_id AND m.group_id = ?)"}
             "memberOfTenant" {:kind :never}
             "potentialStarter" {:kind :never}}
+  :native-extra {"member-of-group" {:same "memberOfGroup"}}
   :sorts {"userId" :user-id "firstName" :first-name "lastName" :last-name "email" :email}
   :order [[:user-id :asc]]}
 
@@ -53,6 +54,7 @@
             {:kind :raw :type :text
              :sql "EXISTS (SELECT 1 FROM wf.memberships m WHERE m.group_id = g.identity_id AND m.user_id = ?)"}
             "memberOfTenant" {:kind :never}}
+  :native-extra {"member" {:same "member"}}
   :sorts {"id" :group-id "name" :name "type" :type}
   :order [[:group-id :asc]]}
 
@@ -120,7 +122,7 @@
             "nameLike" {:column :name :op :like}
             "deploymentId" {:column :deployment-id :op :eq}
             "key" {:column :model-key :op :eq}
-            "keyLike" {:column :model-key :op :like}
+            "keyLike" {:column :model-key :op :ilike}
             "keysIn" {:column :model-key :op :in}
             "category" {:column :category :op :eq}
             "categoryLike" {:column :category :op :like}
@@ -248,6 +250,10 @@
             :definition-key {:expr "d.model_key" :type :text :join "d" :hidden true}
             :deployment-id {:expr "d.deployment_id" :type :uuid :join "d" :hidden true}}
   :joins [{:alias "d" :sql "JOIN wf.definitions d ON d.definition_id = r.definition_id"}]
+  :native-extra {"run-id-in" {:same "processInstanceIds"}
+                 "business-key-like" {:same "businessKeyLike"}
+                 "definition-key" {:same "processDefinitionKey"}
+                 "variable" {:same "variables"}}
   :filters {"processInstanceIds" {:column :run-id :op :in}
             "businessKey" {:column :business-key :op :eq}
             "businessKeyLike" {:column :business-key :op :like}
@@ -426,6 +432,9 @@
             :suspended {:expr "d.suspended" :type :bool}
             :startable {:expr "d.startable" :type :bool}
             :time-to-live {:expr "d.time_to_live" :type :text}}
+  :native-extra {"model-key-like" {:column :model-key :op :ilike}
+                 "latest" {:kind :raw
+                           :sql "d.version = (SELECT MAX(l.version) FROM wf.definitions l WHERE l.kind = d.kind AND l.model_key = d.model_key AND l.tenant_id IS NOT DISTINCT FROM d.tenant_id AND NOT l.hidden)"}}
   :order [[:definition-id :desc]]}
 
  :task
@@ -633,6 +642,9 @@
             :ended-at {:expr "i.ended_at" :type :instant}}
   :joins [{:alias "d" :sql "LEFT JOIN wf.definitions d ON d.definition_id = i.definition_id"}
           {:alias "j" :sql "LEFT JOIN wf.jobs j ON j.job_id = i.job_id"}]
+  :native-extra {"no-definition" {:kind :raw :sql "i.definition_id IS NULL"}
+                 "no-process-step" {:kind :raw :sql "i.process_step_id IS NULL"}
+                 "no-message" {:kind :raw :sql "i.message IS NULL"}}
   :filters {"incidentId" {:column :incident-id :op :eq}
             "incidentType" {:column :type :op :eq}
             "incidentMessage" {:column :message :op :eq}

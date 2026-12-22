@@ -1,0 +1,43 @@
+;; UI settings; WF_UI_CONFIG names a file merged over this one. Never part of the server's
+;; configuration. Themes and branding are in ui.edn.
+{;; standalone only: the core's address, https in the prod profile
+ :core-url   #profile {:local   #or [#env WF_UI_CORE_URL "http://127.0.0.1:8080"]
+                       :test    "http://127.0.0.1:8080"
+                       :default #env WF_UI_CORE_URL}
+ ;; the address browsers use, like https://wf.example.com; required in prod
+ :public-url #env WF_UI_PUBLIC_URL
+
+ ;; :mode :oidc (the UI signs in) or :gateway (a proxy adds a token to each request)
+ :auth {:mode    #keyword #or [#env WF_UI_AUTH_MODE "oidc"]
+        :oidc    {:issuer        #env WF_UI_OIDC_ISSUER
+                  :client-id     #env WF_UI_OIDC_CLIENT_ID
+                  :client-secret #ui-secret "WF_UI_OIDC_CLIENT_SECRET"
+                  :scopes        ["openid" "profile" "offline_access"]
+                  ;; extra parameters of the sign-in request, e.g. {"audience" "..."}
+                  :authorize-params {}}
+        :gateway {:header     #or [#env WF_UI_GATEWAY_HEADER "x-amzn-oidc-accesstoken"]
+                  :logout-url #env WF_UI_GATEWAY_LOGOUT_URL}}
+
+ ;; :key seals the cookie (32 bytes, base64); :old-keys are still accepted during rotation
+ :session {:key          #ui-secret "WF_UI_SESSION_KEY"
+           :old-keys     #ui-secrets "WF_UI_SESSION_OLD_KEYS"
+           :idle-minutes #long #or [#env WF_UI_SESSION_IDLE_MINUTES 30]
+           :max-hours    #long #or [#env WF_UI_SESSION_MAX_HOURS 12]}
+
+ ;; standalone only: prefix of every link, "" or like "/ui" (embedded is always /ui)
+ :base-path  #or [#env WF_UI_BASE_PATH ""]
+ ;; limit on each call to the core
+ :timeout-ms #long #or [#env WF_UI_TIMEOUT_MS 30000]
+
+ ;; how often a screen showing something unfinished asks again; home asks 6 times less often
+ :poll-seconds #long #or [#env WF_UI_POLL_SECONDS 5]
+
+ ;; standalone only
+ :http {:adapter wf.http.jetty/start
+        :host    #profile {:local   "127.0.0.1"
+                           :test    "127.0.0.1"
+                           :default #or [#env WF_UI_HTTP_HOST "0.0.0.0"]}
+        :port    #profile {:test    0
+                           :default #long #or [#env WF_UI_HTTP_PORT 8090]}
+        ;; room for a session cookie split in parts
+        :options {:request-header-size 32768 :response-header-size 32768}}}

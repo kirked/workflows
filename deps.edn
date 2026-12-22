@@ -1,4 +1,4 @@
-{:paths ["src" "resources"]
+{:paths ["src" "resources" "ui/src" "ui/resources"]
  :deps
  {aero/aero                                      {:mvn/version "1.1.6"}
   buddy/buddy-hashers                            {:mvn/version "2.0.167"}
@@ -15,6 +15,7 @@
   dev.weavejester/ragtime.next-jdbc              {:mvn/version "0.12.1"}
   diehard/diehard                                {:mvn/version "0.12.1"}
   hato/hato                                      {:mvn/version "1.0.0"}
+  hiccup/hiccup                                  {:mvn/version "2.0.0"}
   metosin/malli                                  {:mvn/version "0.20.4"}
   metosin/reitit-malli                           {:mvn/version "0.11.0"}
   metosin/reitit-ring                            {:mvn/version "0.11.0"}
@@ -35,7 +36,7 @@
           :ns-default  build}
   :dev   {:extra-paths ["dev"]}
   :local {:extra-deps {com.h2database/h2 {:mvn/version "2.5.252"}}}
-  :test  {:extra-paths ["dev" "test" "test/integration" "test/unit"]
+  :test  {:extra-paths ["dev" "test" "test/integration" "test/ui" "test/unit"]
           :extra-deps
           {http-kit/http-kit                            {:mvn/version "2.9.0"}
            lambdaisland/kaocha                          {:mvn/version "1.91.1392"}

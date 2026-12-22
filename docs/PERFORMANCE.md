@@ -7,7 +7,7 @@ Measurements against the targets of [IMPL.md](IMPL.md) section 6 (Phase 12), on 
 - **Hardware.** An Apple M1 Pro laptop (8 cores, 32 GB) running other work. PostgreSQL ran in a colima VM of **2 vCPUs, 4 GiB RAM** and 40 GB disk (container `postgres:16`, `shared_buffers` 1 GB, fsync on). The engine ran on the host and reached PostgreSQL through colima's port forward: 0.5 ms round trip for `SELECT 1`, 1.3 ms with 40 threads busy. During load the VM's two vCPUs were saturated, so most numbers are limited by the rig, not by the engine. A target can be judged only where the text says so.
 - **Two engine nodes** are two service instances in one JVM, each with its own connection pool (20), job executor, external task service and `LISTEN` connection, against one database. Load goes through the service functions (`wf.service.command`, `wf.service.external`), not HTTP and not authorization. The sealer runs in the same JVM.
 - **The load** is a run of five steps: start, an external task, a background (async) step, a gateway, the end. Six starter and six worker threads per node, started runs limited to 300 queued tasks. A **step completion** is a `step/completed` event, about 4.8 per run; there are about 22 events per run.
-- **Programs** (`dev/wf/bench/`, not part of any test run; need Docker or `url=` of a PostgreSQL 16): `load` (`throughput`, `wake`, `recovery`), `queues` (claim and fetch cost against backlog), `soak` (soak and failover), `size` (history size), `tasks` (task list, existing). Example: `clojure -M:dev:local:test -m wf.bench.load throughput secs=60 [partitions=60]`.
+- **Programs** (`dev/wf/bench/`, not part of any test run; need Docker or `url=` of a PostgreSQL 16): `load` (`throughput`, `wake`, `recovery`), `queues` (claim and fetch cost against backlog), `soak` (soak and failover), `size` (history size), `tasks` (task list, existing), `ui` (UI queries). Example: `clojure -M:dev:local:test -m wf.bench.load throughput secs=60 [partitions=60]`.
 
 ## Results
 
@@ -75,6 +75,63 @@ Not fixed: a run's events by stream id without its period (`select-stream-events
 | 300,000 | 270 | 1.0 | 13 |
 
 The claim query sorted all due jobs and scanned all open runs for suspended ones on every poll. A partial index in the claim order and a partial index on suspended runs fix both. `fetchAndLock` still sorts a topic's tasks when it does not order by priority, so it grows with the tasks of one topic. Deleting the jobs of a closed step scanned the table (25 ms at 600,000 jobs); it is now indexed (0.5 ms).
+
+## UI queries
+
+The run search and report requests the UI makes ([UI-IMPL.md](UI-IMPL.md) Phase 1b; target: run search and incident groups p95 1 s). `wf.bench.ui` loads 100,000 open runs (10 definitions, 5 variables each), 200,000 runs completed within the last 30 days, 5,000 open and 20,000 resolved incidents, and sends each request 100 times, one at a time, through the Ring handler (authentication and authorization included for the restricted user, who may read 3 of the 10 definitions; no HTTP server or network in front). Same VM as above, on a laptop that was busy with other work (load average 1.3 to 2.4 for the figures below, measured again in Phase 8). **The target is met: the slowest request is 107 ms p95.** The last column is an earlier run of 20 rounds without migration 019.
+
+| Request | p50 ms | p95 ms | p95 ms restricted | p95 ms before 019, all / restricted |
+| --- | --- | --- | --- | --- |
+| run search: variable eq, 10 matches | 1 | 2 | 3 | 3 / 4 |
+| run search: variable eq, 25% match | 65 | 67 | 72 | 86 / 85 |
+| run search: numeric eq, 10 matches | 1 | 2 | 3 | 2 / 4 |
+| run search: variable like, prefix | 12 | 25 | 27 | 31 / 35 |
+| run search: two variables | 71 | 79 | 74 | 88 / 91 |
+| run search: variable, no match | 1 | 1 | 2 | 8 / 5 |
+| run search: like, leading %, no match | 24 | 26 | 28 | 30 / 33 |
+| run search: business key prefix | 2 | 2 | 10 | 46 / 51 |
+| run search: business key leading % | 28 | 30 | 30 | 15 / 51 |
+| run search: business key, no match | 41 | 41 | 44 | 47 / 50 |
+| incident groups | 2 | 3 | 4 | 3 / 3 |
+| incident groups, one definition | 3 | 5 | 6 | 3 / 3 |
+| trends by hour, 24 h | 5 | 6 | 5 | 30 / 27 |
+| trends by day, 30 d | 105 | 107 | 67 | 69 / 47 |
+| definition statistics | 21 | 25 | 32 | 28 / 44 |
+
+- Migration 019 (`019-ui-queries`): `runs (ended_at)` for closed runs, `incidents (created_at)`, and on PostgreSQL `runs (business_key text_pattern_ops)`, which serves prefix searches (42 to 1 ms p50).
+- Trends over 30 days got slower with `runs_ended_at_idx` (p95 69 to about 110 ms): here the window holds the whole history, and in SQL tests on the loaded data a generic prepared plan read it all through the index (about 96 ms) instead of by parallel sequential scan (50 ms). The index is for the normal case, a window that is a small part of a long history, where a scan would grow with that history.
+- Variable and leading-`%` searches have no index that fits: the cost grows with the matches (25 percent of runs: about 70 ms) or with the runs searched. Not measured beyond 100,000 open runs.
+- Other differences between the two runs are within what a loaded machine produces, or are not explained (business key with a leading `%`, unrestricted: 15 to 30 ms).
+
+## UI screens and polling
+
+Phase 8, same data and machine. The standalone UI handler (gateway mode, poll interval 5 s) on Jetty over loopback HTTP, calling the API in memory as one administrator, on PostgreSQL with a pool of 10. Each screen was rendered 50 times, one at a time.
+
+| Screen | KiB | p50 ms | p95 ms | max ms |
+| --- | --- | --- | --- | --- |
+| Home | 24 | 60 | 72 | 73 |
+| Runs | 38 | 26 | 32 | 33 |
+| Runs, variable filter | 4 | 5 | 8 | 8 |
+| Runs, business key | 12 | 76 | 87 | 88 |
+| Definitions | 9 | 5 | 6 | 8 |
+| Definition | 5 | 8 | 11 | 11 |
+| Run | 6 | 15 | 23 | 25 |
+| Incidents, grouped | 55 | 120 | 130 | 132 |
+| Incidents, all | 41 | 120 | 123 | 125 |
+| Jobs | 4 | 5 | 6 | 6 |
+| Batches | 4 | 4 | 5 | 6 |
+
+Then 50 simulated screens polled as their pages ask, spread over the seven of these that poll (Home every 30 s, the others every 5 s). Nothing changed during the run, so every poll answered 204, which costs the same API calls and rendering as a change.
+
+| Load | Polls/s | p50 ms | p95 ms | p99 ms | max ms | CPU |
+| --- | --- | --- | --- | --- | --- | --- |
+| 50 screens at their intervals, 120 s | 8.7 | 25 | 192 | 244 | 262 | 16.5 s (about 0.14 cores) |
+| 50 screens without pause, 30 s | 113 | 318 | 1113 | 2139 | 2866 | 18.6 s |
+
+- The expected load of 50 open screens is small: all 1039 polls succeeded and the slowest screen (all incidents) was 245 ms p95.
+- Without pause is 13 times that rate, to show headroom: still no errors, but latency rises above 1 s at p95.
+- CPU is the whole JVM, load generator included, and not the database.
+- Not measured: the browser's own rendering, a network, OIDC or token verification, a standalone UI calling a remote server, many users with restricted rules, data changing during the polls.
 
 ## Changes made
 

@@ -21,6 +21,9 @@
         :max-body-bytes #long #or [#env WF_MAX_BODY_BYTES 52428800]
         :options {}}
 
+ ;; mount the web UI at /ui; its other settings are its own files (wf/ui/config.edn, ui.edn)
+ :ui {:enabled? #boolean #or [#env WF_UI_ENABLED "false"]}
+
  :auth/mode  #keyword #or [#env WF_AUTH_MODE "direct"]
  :auth/basic {:enabled? true}
 

@@ -63,6 +63,13 @@
   [(query-param "limit" {:type "integer" :minimum 1 :maximum 1000})
    (query-param "after" {:type "string"})])
 
+(defn- filter-schema
+  [e {:keys [kind column type sql]}]
+  (case kind
+    :variables {:type "array" :items {:type "string"}}
+    :raw (column-schema (or type (if (str/includes? sql "?") :text :bool)))
+    (column-schema (get-in e [:columns column :type]))))
+
 (defn- resource-paths
   [engine [segment {:keys [entity]}]]
   (let [e (get-in engine [:registry :entities entity])
@@ -70,9 +77,8 @@
               :properties (into (sorted-map)
                                 (for [[k c] (:columns e) :when (not (:hidden c))]
                                   [k (column-schema (:type c))]))}
-        filters (for [n (q/filter-names engine entity :native)
-                      :let [c (get-in e [:native-filters n :column])]]
-                  (query-param n (column-schema (get-in e [:columns c :type]))))]
+        filters (for [n (q/filter-names engine entity :native)]
+                  (query-param n (filter-schema e (get-in e [:native-filters n]))))]
     [[(str "/api/" segment)
       {:get (operation (str "List " segment)
                        {:type "object" :properties {:items {:type "array" :items item}
@@ -126,7 +132,17 @@
                 {:post (operation "Lock external tasks of topics for a worker" {:type "object"}
                                   :requestBody {:required true
                                                 :content (content {:type "object"})})}
-                "/api/schema" {:get (operation "This document" {:type "object"})})
+                "/api/schema" {:get (operation "This document" {:type "object"})}
+                "/api/me" {:get (operation "The caller and the rules that apply to them" {:type "object"})}
+                "/api/definitions/{id}/diagram"
+                {:get (operation "Elements drawn by the diagram interchange of a definition" {:type "object"}
+                                 :parameters id-param)}
+                "/api/definitions/{id}/elements"
+                {:get (operation "Flow nodes of a process definition" {:type "object"}
+                                 :parameters id-param)}
+                "/api/definitions/{id}/xml"
+                {:get {:summary "Download the deployed resource" :parameters id-param
+                       :responses {"200" {:description "Content"}}}})
          (assoc-in ["/api/deployments" :post]
                    (operation "Deploy files" {:type "object"}
                               :requestBody {:required true

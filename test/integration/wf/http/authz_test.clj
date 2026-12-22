@@ -1009,6 +1009,29 @@
      (fn [e _] {:method :get :uri "/api/reports/history-step-statistics"
                 :query (str "definition-id=" (last (str/split (:definition (definition! e)) #":")))})
      :status-only]
+    [[:get "/api/reports/incident-groups"] all
+     (fn [_ _] {:method :get :uri "/api/reports/incident-groups"}) :status-only]
+    [[:get "/api/reports/trends"] all
+     (fn [_ _] {:method :get :uri "/api/reports/trends" :query "unit=day"}) :status-only]
+    [[:get "/api/reports/migration-plan"] def-read
+     (fn [e _]
+       (let [u (last (str/split (:definition (definition! e)) #":"))]
+         {:method :get :uri "/api/reports/migration-plan"
+          :query (str "source-definition-id=" u "&target-definition-id=" u)}))
+     :status-only]
+    [[:get "/api/me"] all (fn [_ _] {:method :get :uri "/api/me"}) :status-only]
+    [[:get "/api/definitions/{id}/diagram"] def-read
+     (fn [e _] {:method :get
+                :uri (str "/api/definitions/" (last (str/split (:definition (definition! e)) #":")) "/diagram")})
+     :status-only]
+    [[:get "/api/definitions/{id}/elements"] def-read
+     (fn [e _] {:method :get
+                :uri (str "/api/definitions/" (last (str/split (:definition (definition! e)) #":")) "/elements")})
+     :status-only]
+    [[:get "/api/definitions/{id}/xml"] def-read
+     (fn [e _] {:method :get
+                :uri (str "/api/definitions/" (last (str/split (:definition (definition! e)) #":")) "/xml")})
+     :status-only]
     [[:get "/api/reports/cleanable"] all
      (fn [_ _] {:method :get :uri "/api/reports/cleanable" :query "kind=run"}) :status-only]
     [[:get "/api/reports/metrics/{name}/sum"] "AO"

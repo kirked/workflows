@@ -23,8 +23,9 @@
             [wf.query.coerce :as coerce]
             [wf.service.cleanup :as cleanup]
             [wf.service.definition :as definition]
-            [wf.service.instance :as instance])
-  (:import (java.time Instant)))
+            [wf.service.instance :as instance]
+            [wf.service.report :as report])
+  (:import (java.time Duration Instant)))
 
 (defn- invalid
   [message]
@@ -160,7 +161,8 @@
     (items (map (fn [d]
                   (let [c (get counts (:definition-id d))]
                     {:definition-id (:definition-id d) :key (:model-key d) :version (:version d)
-                     :name (:name d) :instances (:instances c) :failed-jobs (:failed-jobs c)
+                     :name (:name d) :instances (:instances c) :suspended (:suspended c)
+                     :failed-jobs (:failed-jobs c)
                      :incidents (:incidents c)}))
                 rows))))
 
@@ -174,8 +176,12 @@
   (let [u (uuid req "definition-id")
         k (:model_key (definition-row svc u))]
     (authz/check! :run/read {:run-id "*" :definition-key (or k "*")})
-    (items (map (fn [s] {:process-step-id (:id s) :instances (:instances s)})
-                (when k (definition/activity-statistics definitions [u]))))))
+    (items
+     (when k
+       (let [open (into {} (map (juxt :id :instances)) (definition/activity-statistics definitions [u]))
+             incidents (definition/step-incident-counts definitions [u])]
+         (for [id (sort (distinct (remove nil? (concat (keys open) (keys incidents)))))]
+           {:process-step-id id :instances (get open id 0) :incidents (get incidents id 0)}))))))
 
 (def ^:private history-step-keys
   {:id :process-step-id :completeScope :complete-scope :openIncidents :open-incidents
@@ -189,6 +195,75 @@
     (authz/check! :history/read {:definition-key (or k "*")})
     (items (map #(update-keys % (fn [x] (history-step-keys x x)))
                 (metrics/statistics svc u #(on (str/replace % "completeScope" "complete-scope")))))))
+
+;;; Aggregates and previews
+
+(defn- bounded
+  "Integer param k in [low, high], `default` when absent."
+  [req k default low high]
+  (if-let [v (param req k)]
+    (let [n (parse-long v)]
+      (if (and n (<= low n high))
+        n
+        (invalid (str k " must be between " low " and " high))))
+    default))
+
+(defn- incident-groups
+  [reports req]
+  (report/incident-groups reports {:authz authz/*authz*
+                                   :limit (bounded req "limit" 100 1 1000)
+                                   :offset (bounded req "after" 0 0 Long/MAX_VALUE)}))
+
+(defn- trends
+  [reports req]
+  (let [u (case (param req "unit")
+            "hour" :hour
+            "day" :day
+            (invalid "unit must be hour or day"))
+        to (or (some-> (instant req "to") Instant/parse) (Instant/now))
+        from (or (some-> (instant req "from") Instant/parse)
+                 (.minus ^Instant to (if (= :hour u) (Duration/ofDays 1) (Duration/ofDays 30))))]
+    (when-not (report/buckets u from to)
+      (invalid (str "from and to span more than " report/max-buckets " periods")))
+    (report/trends reports {:authz authz/*authz* :unit u :from from :to to})))
+
+(defn- readable-definition
+  [svc req k]
+  (let [u (uuid req k)]
+    (or (first (dto/fetch svc (authz/scoped {:entity :definition :style :native :limit 1
+                                             :filter {"definition-id" u "kind" "process"}})))
+        (fmt/fail 404 :definition/not-found (str "Not found: " u)))))
+
+(defn- instruction
+  [s]
+  (if-let [[_ source target update?] (re-matches #"([^:]+):([^:]+)(:update)?" s)]
+    (cond-> {:source source :target target}
+      update? (assoc :update-event-trigger? true))
+    (invalid "instruction must be source:target or source:target:update")))
+
+(def ^:private max-preview-runs 100)
+
+(defn- migration-plan
+  [svc req]
+  (let [source (readable-definition svc req "source-definition-id")
+        target (readable-definition svc req "target-definition-id")
+        ids (vec (distinct (uuids req "run-ids")))
+        _ (when (< max-preview-runs (count ids))
+            (invalid (str "run-ids takes at most " max-preview-runs " ids")))
+        open (when (seq ids)
+               (into #{}
+                     (map :run-id)
+                     (dto/fetch svc (authz/scoped
+                                     {:entity :process-instance :style :native :open true
+                                      :filter {"definition-id" (:definition-id source)
+                                               "run-id-in" ids}}))))
+        given (get (:query-params req) "instruction")]
+    (report/migration-preview
+     svc {:source source
+          :target target
+          :update-triggers? (flag req "update-event-triggers")
+          :instructions (mapv instruction (if (string? given) [given] given))
+          :runs (mapv (fn [u] {:run-id u :open? (contains? open u)}) ids)})))
 
 ;;; Cleanup
 
@@ -274,10 +349,17 @@
     {"definition-id*" :uuid "decision-instance-id" :uuid}]
    ["/api/reports/definition-statistics" "Open runs, failed jobs and incidents of each process definition"
     {"failed-jobs" :bool "incidents" :text "incident-type" :text}]
-   ["/api/reports/step-statistics" "Open runs at each step of a process definition"
+   ["/api/reports/step-statistics" "Open runs and incidents at each step of a process definition"
     {"definition-id*" :uuid}]
    ["/api/reports/history-step-statistics" "Historic counts of each step of a process definition"
     {"definition-id*" :uuid "incidents" :bool "canceled" :bool "finished" :bool "complete-scope" :bool}]
+   ["/api/reports/incident-groups" "Open incidents by definition, process step, type and message"
+    {"limit" :int "after" :text}]
+   ["/api/reports/trends" "Completed runs and new incidents per hour or day"
+    {"unit*" :text "from" :instant "to" :instant}]
+   ["/api/reports/migration-plan" "Suggested instructions between two definitions and why runs would not migrate"
+    {"source-definition-id*" :uuid "target-definition-id*" :uuid "update-event-triggers" :bool
+     "instruction" :text "run-ids" :text}]
    ["/api/reports/cleanable" "Finished items and those whose time to live has passed"
     {"kind*" :text "definition-ids" :text "definition-keys" :text "batch-types" :text "compact" :bool}]
    ["/api/reports/metrics" "Counts of engine activity per interval"
@@ -288,7 +370,9 @@
 (defn routes
   "Route data below /api; `ok` is (fn [req body]) answering 200."
   [svc ok]
-  (let [get* (fn [f] {:get {:handler (fn [req] (ok req (f svc req)))}})]
+  (let [get* (fn [f] {:get {:handler (fn [req] (ok req (f svc req)))}})
+        reports (report/service svc)
+        aggregate (fn [f] {:get {:handler (fn [req] (ok req (f reports req)))}})]
     [["/status/cleanup" {:get {:handler (fn [req] (ok req (status svc)))}}]
      ["/reports"
       ["/run-durations" (get* run-durations)]
@@ -299,6 +383,9 @@
       ["/definition-statistics" (get* definition-statistics)]
       ["/step-statistics" (get* step-statistics)]
       ["/history-step-statistics" (get* history-step-statistics)]
+      ["/incident-groups" (aggregate incident-groups)]
+      ["/trends" (aggregate trends)]
+      ["/migration-plan" (get* migration-plan)]
       ["/cleanable" (get* cleanable)]
       ["/metrics" (get* metric-rows)]
       ["/metrics/{name}/sum" (get* metric-sum)]]]))

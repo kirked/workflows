@@ -49,7 +49,7 @@
 (def ^:private resource-names (into {} (map (fn [[k v]] [v (name k)])) resource-types))
 
 (def permissions
-  "Camunda 7 permission names."
+  "Camunda 7 permission names, and ours."
   #{:none :all :read :update :create :delete :access :read-task :update-task :create-instance
     :read-instance :update-instance :delete-instance :read-history :delete-history :task-work
     :task-assign :migrate-instance :retry-job :suspend :suspend-instance :update-instance-variable
@@ -60,7 +60,8 @@
     :create-batch-delete-finished-process-instances :create-batch-delete-decision-instances
     :create-batch-set-job-retries :create-batch-set-external-task-retries
     :create-batch-update-process-instances-suspend :create-batch-set-removal-time
-    :create-batch-set-variables :work-external-task})
+    :create-batch-set-variables :work-external-task :read-task-variable
+    :create-batch-correlate-message :edit :share})
 
 (def ^:private admin-group "wf-admin")
 

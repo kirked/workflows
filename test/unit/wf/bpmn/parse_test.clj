@@ -184,3 +184,24 @@
     (is (true? (get-in m [:elements "blank" :impl :noop?])))
     (is (nil? (get-in m [:elements "real" :impl :noop?])))
     (is (= #{"real"} flagged))))
+
+(deftest diagram-interchange
+  (let [xml (str "<definitions xmlns='http://www.omg.org/spec/BPMN/20100524/MODEL'"
+                 " xmlns:di='http://www.omg.org/spec/DD/20100524/DI'"
+                 " xmlns:dc='http://www.omg.org/spec/DD/20100524/DC'"
+                 " xmlns:bpmndi='http://www.omg.org/spec/BPMN/20100524/DI' targetNamespace='t'>"
+                 "<process id='p' isExecutable='true'><startEvent id='s'/><endEvent id='e'/>"
+                 "<sequenceFlow id='f' sourceRef='s' targetRef='e'/></process>"
+                 "<bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement='p'>"
+                 "<bpmndi:BPMNShape bpmnElement='s'><dc:Bounds x='1' y='2' width='3' height='4'/>"
+                 "</bpmndi:BPMNShape>"
+                 "<bpmndi:BPMNEdge bpmnElement='f'><di:waypoint x='4' y='4'/><di:waypoint x='9' y='4'/>"
+                 "</bpmndi:BPMNEdge></bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>")
+        m (first (p/parse (.getBytes xml "UTF-8")))
+        layout (:model/layout m)]
+    (is (nil? (model/explain m)))
+    (is (= ["s"] (keys (:shapes layout))))
+    (is (= [1.0 2.0 3.0 4.0]
+           (map #(double (get-in layout [:shapes "s" :bounds %])) [:x :y :width :height])))
+    (is (= 2 (count (get-in layout [:edges "f" :waypoints]))))
+    (is (not (contains? (m1 "simple.bpmn") :model/layout)))))

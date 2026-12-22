@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="t">
+  <process id="external" name="External work" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="start"/>
+    <serviceTask id="ship" name="Ship" camunda:type="external" camunda:topic="shipping"/>
+    <endEvent id="end"/>
+    <sequenceFlow id="b1" sourceRef="start" targetRef="ship"/>
+    <sequenceFlow id="b2" sourceRef="ship" targetRef="end"/>
+  </process>
+</definitions>

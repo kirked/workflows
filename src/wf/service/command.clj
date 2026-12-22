@@ -205,6 +205,28 @@
           (= :run/imported (:type e)) true
           :else (recur more))))
 
+(defn migration-failures
+  "Why the engine would refuse to migrate the run by `instructions`, [] when it would not, nil
+   when there is no such run. Nothing is appended."
+  [{:keys [ds clock ids languages beans load-model] :as svc} run-id target-definition-id instructions]
+  (jdbc/with-transaction [tx ds]
+    (when-let [{:keys [state vs prior]} (load-run svc tx run-id)]
+      (cond
+        (held? prior) ["run is imported and not yet activated"]
+        (ended? (:run/status state)) ["run has ended"]
+        :else
+        (try
+          (decide/decide (load-model tx (:definition/id state)) state
+                         {:type :run/migrate :target-definition-id target-definition-id
+                          :instructions (vec instructions)
+                          :skip-custom-listeners? true :skip-io-mappings? true}
+                         {:target-model (load-model tx target-definition-id)
+                          :now (micros (clock)) :new-id ids :scoped-vars vs
+                          :next-seq (inc (:seq (peek prior))) :languages languages
+                          :beans (update-vals beans #(zipmap (keys %) (keys %)))})
+          []
+          (catch clojure.lang.ExceptionInfo e [(ex-message e)]))))))
+
 (defn- step!
   "One command on one run, its root already locked. run: {:target :prior :state :vs}."
   [{:keys [kind ids load-model project! identity] :as svc} tx now

@@ -24,9 +24,10 @@
                       {:symbol sym}))))
 
 (defstate cfg
-  :start (let [{:keys [profile http]} (mount/args)]
+  :start (let [{:keys [profile http ui]} (mount/args)]
            (cond-> (config/load-config (or profile (config/profile-from-env)))
-             http (update :http merge http))))
+             http (update :http merge http)
+             ui (update :ui merge ui))))
 
 (defstate log-publisher
   :start (let [stop (log/start! {:app "wf"})]
@@ -208,15 +209,24 @@
                          :sealer sealer
                          :compat? (boolean (get-in cfg [:http :compat?]))
                          :max-body-bytes (get-in cfg [:http :max-body-bytes])
-                         :authorize? (:authorization/enabled cfg true)})]
-           ((resolve-fn 'wf.http.adapter/start "HTTP adapter") handler (:http cfg)))
+                         :authorize? (:authorization/enabled cfg true)})
+               handler (cond-> handler
+                         (get-in cfg [:ui :enabled?]) ((resolve-fn 'wf.ui.handler/embed "web UI")))]
+           ((resolve-fn 'wf.http.adapter/start "HTTP adapter")
+            handler
+            ;; room for the UI's session cookie
+            (cond-> (:http cfg)
+              (get-in cfg [:ui :enabled?])
+              (update :options #(merge {:request-header-size 32768
+                                        :response-header-size 32768}
+                                       %)))))
   :stop (do (reset! accepting? false)
             ;; answers waiting fetches so that the server can stop
             ((resolve-fn 'wf.service.external/close! "external task poller") external-poller)
             (http-server)))
 
 (defn start
-  "Starts every state. opts: {:profile kw :http {...}}. Returns the bound port."
+  "Starts every state. opts: {:profile kw :http {...} :ui {...}}. Returns the bound port."
   [opts]
   (mount/start-with-args opts)
   (reset! accepting? true)

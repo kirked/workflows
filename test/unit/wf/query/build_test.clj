@@ -280,3 +280,14 @@
     (is (not (str/includes? s "case")))
     (is (= ["Foo" "a%" "n" 5M "n"] (take 5 ps)))
     (is (code #(q/select-sqlvec pg {:entity :task :sort [{:by "taskVariable" :order "asc"}]})))))
+
+(deftest native-run-search-filters
+  (let [sql (fn [filters] (q/select-sqlvec pg {:entity :process-instance :style :native :filter filters}))
+        eq (fn [v] (first (sql {"variable" [{:name "a" :operator "eq" :value v :lenient? true}]})))]
+    (testing "a lenient eq on text also matches the number or boolean it spells"
+      (is (str/includes? (eq "5") "xv.num_value = ?"))
+      (is (str/includes? (eq "true") "xv.type = 'boolean'"))
+      (is (not (str/includes? (eq "five") "num_value"))))
+    (is (str/includes? (first (sql {"business-key-like" "a%"})) "business_key LIKE ?"))
+    (is (= :unknown-filter
+           (code #(q/select-sqlvec pg {:entity :process-instance :filter {"run-id-in" ["x"]}}))))))

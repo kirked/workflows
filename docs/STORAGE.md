@@ -263,7 +263,7 @@ One execution of a process, such as the handling of one invoice, from start to e
 | `seq` | integer | | Last event of the run's stream |
 | `state` | jsonb | yes | Scopes, tokens, joins and compensation records (D5.1). Null once ended |
 
-Primary key `(run_id, open, period)`. Indexes: `(root_id)`; `(definition_id, started_at)`; `(business_key)`; `(removal_at)`.
+Primary key `(run_id, open, period)`. Indexes: `(root_id)`; `(definition_id, started_at)`; `(business_key)`; `(removal_at)`; `(ended_at)`, in the closed partitions on PostgreSQL (migration 019, trend reports); on PostgreSQL also `(business_key text_pattern_ops)` for prefix searches.
 
 The open row of the root run is the lock that serializes all work on a tree (D5.3).
 
@@ -407,7 +407,7 @@ Problems that stopped a run and need someone to act, such as a job with no retri
 | `created_at` | timestamptz | | |
 | `ended_at` | timestamptz | yes | |
 
-Primary key `(incident_id, open, period)`. Indexes: `(run_id)`; `(definition_id)`.
+Primary key `(incident_id, open, period)`. Indexes: `(run_id)`; `(definition_id)`; `(created_at)` (migration 019).
 
 #### `wf.notes`
 

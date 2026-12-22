@@ -16,6 +16,8 @@
             [clojure.tools.deps :as deps]
             [clojure.xml :as xml])
   (:import (java.io File)
+           (java.security MessageDigest)
+           (java.util HexFormat)
            (javax.xml.parsers SAXParserFactory)))
 
 (def config (edn/read-string (slurp "dev/licences.edn")))
@@ -84,9 +86,23 @@
                  :ok? (boolean (some (:approved config) ids))})))
        (sort-by (comp str :lib))))
 
+(defn- sha256
+  [file]
+  (with-open [in (io/input-stream file)]
+    (.formatHex (HexFormat/of) (.digest (MessageDigest/getInstance "SHA-256") (.readAllBytes in)))))
+
+(defn- vendored
+  "The files copied into the repository, :ok? when approved and unchanged."
+  []
+  (for [{:keys [licence file] :as v} (:vendored config)]
+    (assoc v
+           :lib (:name v)
+           :licences [licence]
+           :ok? (boolean (and (some (:approved config) [licence]) (= (:sha256 v) (sha256 file)))))))
+
 (defn check
   [_]
-  (let [rows (report)
+  (let [rows (concat (report) (vendored))
         bad (remove :ok? rows)]
     (doseq [{:keys [lib version licences]} bad]
       (println "UNAPPROVED" lib version (pr-str licences)))
@@ -101,7 +117,7 @@
                  "Each library keeps its own licence. EPL and MPL libraries are used unmodified; "
                  "their source is available from the project URLs below.\n\n"
                  "| Library | Version | Licence | Project |\n| --- | --- | --- | --- |\n"
-                 (str/join "\n" (for [{:keys [lib version licences url]} (report)]
+                 (str/join "\n" (for [{:keys [lib version licences url]} (concat (report) (vendored))]
                                   (str "| " lib " | " version " | " (str/join " or " licences) " | " url " |")))
                  "\n"))
     (println "wrote" (str f))))

@@ -49,3 +49,35 @@ Phase 12 review of the code in this repository, done by reading the code and pro
 `src/wf/http/limits.clj` (new), `routes.clj`, `errors.clj`, `native.clj`, `definitions.clj`, `decisions.clj`, `deployments.clj`, `src/wf/connectors.clj`, `src/wf/config.clj`, `src/wf/schema/config.clj`, `src/wf/system.clj`, `resources/config.edn`.
 
 Follow-up fixes (findings 6, 7, 14, 15, 16): `src/wf/http/outbound.clj` (new), `src/wf/connectors.clj`, `src/wf/auth/jwks.clj`, `src/wf/auth/core.clj`, `src/wf/log.clj`, `src/wf/lang.clj`, `src/wf/el/eval.clj`, `src/wf/projection.clj`, `src/wf/http/seals.clj`, `src/wf/system.clj`, `src/wf/schema/config.clj`, `resources/config.edn`, `resources/sql/*/projection.sql`.
+
+## Web UI
+
+Review of `ui/` (UI-IMPL Phase 8), by reading the code and the `ui` tests, with browser checks in one Chromium-based browser. Severity and status as above. No high finding.
+
+| # | Area | Finding | Severity | Status |
+| --- | --- | --- | --- | --- |
+| U1 | Headers | The UI sent no `Strict-Transport-Security` | Medium | fixed: sent when `:public-url` is https (required in `prod`). Test: `auth_test/https-only-gets-hsts` |
+| U2 | Errors | A read refused or failed inside a posting route answered 500 and logged the core's answer | Low | fixed: the matching error page. Test: `handler_test/a-read-that-fails-in-an-action` |
+| U3 | Authorization | Unlock was offered to users who are not administrators, and group retry answered 200 "no open incidents" to users without retry permission. The core refused the action either way | Low | fixed: the button needs `wf-admin`; group retry answers 403. Test: `admin_test` |
+| U4 | Sessions | Sessions are sealed cookies with no server state, so sign-out cannot revoke a copied cookie; it works until the idle or absolute limit (30 minutes, 12 hours) | Medium | accepted by the project owner, 2026-12-22; not fixed: deliberate (UI-DESIGN.md, sessions). Cookies are `HttpOnly`, `Secure` and `__Host-` over https; changing `WF_UI_SESSION_KEY` without `WF_UI_SESSION_OLD_KEYS` ends every session |
+| U5 | OIDC | No `id_token_hint` at sign-out (the ID token is not kept); a provider may ask the user to confirm, or not return them | Low | accepted |
+| U6 | OIDC | Refresh is single-flight per instance. With several instances and a provider that rotates refresh tokens, two instances can use one token and the user is signed out | Low | accepted: use sticky sessions or a rotation grace period at the provider |
+| U7 | Cookies | Cookies are scoped to a host, not a port: two UIs (or other applications) on one host name can overwrite each other's session, seen as "The form has expired". A sealed cookie from another key is refused | Low | accepted: one host name per UI (OPERATIONS.md, Troubleshooting) |
+| U8 | Cookies | The theme cookie (`wf_theme`, light or dark) is not `Secure` | Info | accepted: a preference only |
+| U9 | Logging | The standalone UI logs exceptions with their `ex-data` (finding 15 covers the server only). No secret was found in any | Low | accepted |
+| U10 | Rate limiting | No limit on sign-in attempts or polling; while the provider is down each `/auth/login` retries discovery | Low | accepted: as finding 8 |
+
+### Checked, no issue found
+
+- **CSRF.** Every unsafe request needs the UI's own `Origin` and the session's token, compared in constant time, before any route. No `GET` changes state.
+- **CSP.** `default-src 'self'`, no inline script or style, `form-action 'self'`, `frame-ancestors 'none'`, `base-uri 'none'`; htmx evaluation features are unused.
+- **Gateway.** The UI forwards the token and the core verifies it; a client that sends the header itself gains nothing without a valid token. Changes re-check who the token names, and another user starts a new session.
+- **OIDC.** Code flow with PKCE S256, `state` bound to a login cookie, `nonce`, issuer and audience checked; provider calls go through `wf.http.outbound` with size and time limits and no redirects; `https` cannot be downgraded.
+- **Open redirect.** Return targets must be paths inside the UI (`local-target`).
+- **XSS.** Hiccup escapes every value, variable values and BPMN names included. The only raw markup is the diagram SVG, built with the same escaping. Theme logos are served with a `sandbox` policy.
+- **`ui.edn`.** Closed maps and anchored colour patterns, so nothing reaches the stylesheet but hex colours; the name is escaped. The logo path is operator input.
+- **Body limits.** Forms are read up to 64 KiB (450 KB for paths ending `/bulk`), else 413.
+- **Caching.** Pages are `private, no-store`. The diagram cache is keyed by definition id and used only after the core has shown that caller the definition.
+- **Downloads.** File variables pass the core's attachment, `nosniff` and sandbox headers through.
+- **Embedded mode.** The UI forwards only `accept`, `content-type` and `authorization` to the server's handler, so no identity header can be injected.
+- **Dependencies.** No vulnerability scan was run here either; vendored htmx 4.0.2 needs adding to whatever scan is used.

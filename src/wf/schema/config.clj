@@ -60,6 +60,8 @@
      [:group-map {:optional true} [:map-of :string :string]]
      [:link-accounts? {:optional true} :boolean]]]
    [:authorization/enabled {:optional true} :boolean]
+   ;; whether to mount the web UI; its settings are its own (wf.ui.config, wf.ui.theme)
+   [:ui {:optional true} [:map {:closed true} [:enabled? :boolean]]]
    [:variables {:optional true}
     [:map {:closed true}
      [:max-binary-bytes {:optional true} [:int {:min 0}]]]]

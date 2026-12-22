@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+  <process id="order" name="Order fulfilment" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="received" name="Order received"/>
+    <userTask id="review" name="Review the order" camunda:candidateGroups="ops"/>
+    <exclusiveGateway id="approved" name="Approved?" default="no"/>
+    <parallelGateway id="split"/>
+    <serviceTask id="charge" name="Charge the card" camunda:type="external" camunda:topic="charge"/>
+    <subProcess id="shipping" name="Shipping">
+      <startEvent id="packStart"/>
+      <userTask id="pack" name="Pack the parcel">
+        <multiInstanceLoopCharacteristics><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+      </userTask>
+      <endEvent id="packEnd"/>
+      <sequenceFlow id="s1" sourceRef="packStart" targetRef="pack"/>
+      <sequenceFlow id="s2" sourceRef="pack" targetRef="packEnd"/>
+    </subProcess>
+    <boundaryEvent id="late" name="3 days" attachedToRef="shipping" cancelActivity="false">
+      <timerEventDefinition><timeDuration xsi:type="tFormalExpression">P3D</timeDuration></timerEventDefinition>
+    </boundaryEvent>
+    <manualTask id="chase" name="Chase the warehouse"/>
+    <endEvent id="chased"/>
+    <parallelGateway id="join"/>
+    <endEvent id="shipped" name="Shipped"/>
+    <endEvent id="rejected" name="Rejected"/>
+    <sequenceFlow id="f1" sourceRef="received" targetRef="review"/>
+    <sequenceFlow id="f2" sourceRef="review" targetRef="approved"/>
+    <sequenceFlow id="yes" sourceRef="approved" targetRef="split"><conditionExpression xsi:type="tFormalExpression">${approve}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="no" sourceRef="approved" targetRef="rejected"/>
+    <sequenceFlow id="f3" sourceRef="split" targetRef="charge"/>
+    <sequenceFlow id="f4" sourceRef="split" targetRef="shipping"/>
+    <sequenceFlow id="f5" sourceRef="charge" targetRef="join"/>
+    <sequenceFlow id="f6" sourceRef="shipping" targetRef="join"/>
+    <sequenceFlow id="f7" sourceRef="join" targetRef="shipped"/>
+    <sequenceFlow id="f8" sourceRef="late" targetRef="chase"/>
+    <sequenceFlow id="f9" sourceRef="chase" targetRef="chased"/>
+  </process>
+  <bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement="order">
+    <bpmndi:BPMNShape bpmnElement="received"><dc:Bounds x="60" y="162" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="review"><dc:Bounds x="150" y="140" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="approved"><dc:Bounds x="310" y="155" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="split"><dc:Bounds x="420" y="155" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="charge"><dc:Bounds x="600" y="60" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="shipping"><dc:Bounds x="520" y="200" width="300" height="140"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="packStart"><dc:Bounds x="545" y="252" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="pack"><dc:Bounds x="620" y="230" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="packEnd"><dc:Bounds x="755" y="252" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="late"><dc:Bounds x="690" y="322" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="chase"><dc:Bounds x="760" y="390" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="chased"><dc:Bounds x="920" y="412" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="join"><dc:Bounds x="880" y="155" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="shipped"><dc:Bounds x="990" y="162" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="rejected"><dc:Bounds x="317" y="280" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge bpmnElement="f1"><di:waypoint x="96" y="180"/><di:waypoint x="150" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f2"><di:waypoint x="250" y="180"/><di:waypoint x="310" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="yes"><di:waypoint x="360" y="180"/><di:waypoint x="420" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="no"><di:waypoint x="335" y="205"/><di:waypoint x="335" y="280"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f3"><di:waypoint x="445" y="155"/><di:waypoint x="445" y="100"/><di:waypoint x="600" y="100"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f4"><di:waypoint x="445" y="205"/><di:waypoint x="445" y="270"/><di:waypoint x="520" y="270"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f5"><di:waypoint x="700" y="100"/><di:waypoint x="905" y="100"/><di:waypoint x="905" y="155"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f6"><di:waypoint x="820" y="270"/><di:waypoint x="905" y="270"/><di:waypoint x="905" y="205"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f7"><di:waypoint x="930" y="180"/><di:waypoint x="990" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f8"><di:waypoint x="708" y="358"/><di:waypoint x="708" y="430"/><di:waypoint x="760" y="430"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="f9"><di:waypoint x="860" y="430"/><di:waypoint x="920" y="430"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="s1"><di:waypoint x="581" y="270"/><di:waypoint x="620" y="270"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge bpmnElement="s2"><di:waypoint x="720" y="270"/><di:waypoint x="755" y="270"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

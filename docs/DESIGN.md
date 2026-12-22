@@ -43,7 +43,7 @@ A run that a call activity starts is a *called run*; the run at the top is the *
 
 ### 1.2 Out of scope
 
-- Camunda Cockpit, Tasklist and Admin web apps, and the internal APIs they use.
+- Camunda Cockpit, Tasklist and Admin web apps, and the internal APIs they use. The service's own Web UI (UI-DESIGN.md) covers operating and administering runs, not working tasks.
 - The Camunda Java API. Existing delegate jars do not run; their logic is ported.
 - Java-serialized variables. They are refused by the API and never imported as values (section 11.6).
 - CMMN (Case Management Model and Notation), the OMG standard for case work, in which people decide the order of activities as they go. `GET /case-definition/count` on the current system shows whether it is used.
@@ -58,7 +58,7 @@ A run that a call activity starts is a *called run*; the run at the top is the *
 | Scripts in languages other than FEEL (Groovy, JavaScript and so on) | Languages are pluggable and only JUEL and FEEL are enabled (section 4.5). Models that use a disabled language are rejected at deployment, naming the element and the language |
 | Generated forms, embedded HTML forms, Camunda Forms | Models that reference forms deploy, and a task's `formKey` is returned; the 20 form operations return 404 |
 | TLS at the service itself, including mutual TLS | Plain HTTP only; the load balancer terminates TLS |
-| Web UI for operators | Failed runs are managed through the REST API (section 8.3) |
+| Task list and forms in the Web UI | Users complete tasks through their own applications and the APIs |
 
 ### 1.4 Open questions
 
@@ -170,10 +170,11 @@ The product is licensed under the Eclipse Public License 2.0. Dependencies are u
 
 | Licence | Dependencies |
 | --- | --- |
-| EPL 1.0 or 2.0 | Clojure, Malli, reitit, next.jdbc, ragtime, mount, diehard, camel-snake-kebab |
+| EPL 1.0 or 2.0 | Clojure, Malli, reitit, next.jdbc, ragtime, mount, diehard, camel-snake-kebab, hiccup |
 | Apache 2.0 | FEEL engine, HugSQL, HikariCP, mu-log, buddy, cron-utils |
 | MIT | ring (including its Jetty adapter), aero, charred, hato, tick |
 | BSD 2-clause | PostgreSQL driver |
+| 0BSD | htmx (vendored in `ui/`) |
 | Dual | Jetty (EPL 2.0 or Apache 2.0; we take Apache), Logback (EPL 2.0 or LGPL 2.1; we take EPL), H2 (MPL 2.0 or EPL 1.0) |
 
 - None of these requires our own code to change licence. Distributions must include each library's licence and any NOTICE file, and say where the source of EPL and MPL libraries is available.
@@ -774,7 +775,9 @@ What operators do in Cockpit today maps to these operations, all in the MVP:
 | Change a timer | `PUT /job/{id}/duedate` |
 | Stop or cancel | `PUT /process-instance/{id}/suspended`, `DELETE /process-instance/{id}` |
 
-Cockpit itself cannot run against this engine, because it depends on internal APIs. A small operations UI over these endpoints is a candidate for after the MVP.
+Cockpit itself cannot run against this engine, because it depends on internal APIs. The service's Web UI does this work over the native API (UI-DESIGN.md): incident groups with group retry, run pages with variables, modification, migration and restart, batches and administration. It needs no compatible API.
+
+The UI is a separate module (`ui/`, `wf.ui.*`), run embedded at `/ui` or standalone (`wf-ui.jar`). It renders on the server, calls only `/api` with the signed-in user's token, so authorization is the server's, and keeps its session in an encrypted cookie. Sign-in is OIDC or a gateway-supplied JWT (OPERATIONS.md, Web UI).
 
 ### 8.4 Native API
 

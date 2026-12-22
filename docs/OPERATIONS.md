@@ -4,7 +4,7 @@ How to configure, run and look after the service. Design reasons are in [DESIGN.
 
 ## Build and run
 
-    clojure -T:build all            # target/wf.jar (production, no H2) and target/wf-local.jar (with H2)
+    clojure -T:build all            # target/wf.jar (production, no H2), wf-local.jar (with H2), wf-ui.jar (Web UI)
     WF_PROFILE=prod java -jar target/wf.jar serve
 
 Below, `wf <command>` stands for `java -jar target/wf.jar <command>`. The jar's subcommands are `serve` (the default), `migrate-db`, `create-admin`, `verify`, `clean`, `redact`, `archive`, `import` and `rebuild`. Exit codes: 0 done, 1 an error, a refusal or `verify` findings, 64 bad usage.
@@ -30,6 +30,114 @@ For development: `clojure -M:local -m wf.main serve` runs H2 in memory on `127.0
 Logins come from `WF_SERVICE_DB_USER`, `WF_OWNER_DB_USER` and `WF_MAINTENANCE_DB_USER`, each with `..._DB_PASSWORD` or `..._DB_PASSWORD_FILE`. The service login falls back to `WF_DB_USER`; the others are required and a script refuses to run without them, so the service never holds the maintenance or owner login. Arguments and exit codes pass through; `wf-serve` and `wf-create-admin` keep stdin.
 
 `wf-serve` execs Java, so a supervisor's SIGTERM starts the drain (readiness fails, then the service stops). The JVM exits with 143 after SIGTERM; tell systemd `SuccessExitStatus=143`, and keep its stop timeout longer than the drain wait.
+
+## Web UI
+
+The UI is a client of `/api` and runs in either of two ways:
+
+- Embedded: `WF_UI_ENABLED=true` on the server; the UI is at `/ui` and calls the API in memory.
+- Standalone: `java -jar target/wf-ui.jar serve` (from source, `clojure -M -m wf.ui.main`), on port 8090, with `WF_UI_CORE_URL` naming the server (`http://127.0.0.1:8080` by default in the `local` profile; required, and `https`, in `prod`). `clojure -T:build ui` builds the jar, which contains no database driver.
+
+The theme switch keeps its choice in a cookie; the UTC time switch is kept in the browser.
+
+A run's page offers what the caller may do to it: edit variables, suspend, activate, cancel, modify, migrate, and restart once it has ended. The run list offers the same for every run matching the filter, started as a batch on exactly the ids previewed; modify, migrate and restart need the runs of one definition, and the migration findings shown cover the first 100 of them. File and object variables cannot be edited.
+
+Administration manages users, groups, memberships and access rules; the server decides what each user may see and change. A local user whose id matches an identity-provider user is refused at sign-in unless `:link-accounts?` is true in `:auth/oidc` (or `:auth/upstream`), which also merges the user's local group memberships with the token's groups.
+
+### UI settings
+
+The server's configuration has one UI key, `:ui {:enabled?}` (`WF_UI_ENABLED`, default false), which only says whether the server mounts the UI. Everything else is read by the UI itself, embedded or standalone, from two files with their own schemas. Both are validated at startup; an unknown key or bad value stops it, naming the path. `WF_PROFILE` applies as above.
+
+`wf/ui/config.edn` (aero). `WF_UI_CONFIG` names a file whose keys are merged over the built-in ones.
+
+| Variable | Key | Default | Applies to |
+| --- | --- | --- | --- |
+| `WF_UI_PUBLIC_URL` | `:public-url`, the origin browsers use (no path); required in `prod` | the request's address | both |
+| `WF_UI_POLL_SECONDS` | `:poll-seconds`, how often a screen showing running work asks for changes, 1 to 3600 (Home uses six times this) | 5 | both |
+| `WF_UI_TIMEOUT_MS` | `:timeout-ms`, limit on each call to the server | 30000 | standalone |
+| `WF_UI_CORE_URL` | `:core-url` | see above | standalone |
+| `WF_UI_BASE_PATH` | `:base-path`, prefix of every link, such as `/ui` | empty | standalone |
+| `WF_UI_HTTP_HOST` | `:http :host` | `0.0.0.0` (`127.0.0.1` for local and test) | standalone |
+| `WF_UI_HTTP_PORT` | `:http :port` | 8090 | standalone |
+| none | `:http :adapter`, `:http :options` | `wf.http.jetty/start`, 32 KiB request and response headers | standalone |
+
+The sign-in variables are listed under [Sign-in](#sign-in).
+
+`ui.edn`: themes and branding. `WF_UI_THEME` names a file whose keys are merged over the built-in `wf/ui/ui.edn` (copper light, graphite dark). All keys are optional:
+
+```clojure
+{:name  "Acme Workflow"                        ; top menu and page titles
+ :light {:accent "#92450f" :logo "logo.svg"}
+ :dark  {:accent "#e07a45" :logo "logo-dark.svg"}}
+```
+
+The colour keys of `:light` and `:dark` are `:bg :surface :line :text :muted :accent :on-accent :bad :warn :good`, each `#rgb` or `#rrggbb`; whoever changes them is responsible for contrast. `:logo` is an SVG or PNG file, relative to `ui.edn`; without one a mark in the accent colour is shown. The files are read at startup, so restart to apply changes.
+
+### Sign-in
+
+Every page needs a sign-in; there is no local-account login, so a user made by `create-admin` cannot use the UI. The UI sends the signed-in user's token to `/api`, so the server must accept it: set `:auth/oidc` there (issuer, audience, `:user-claim`, `:groups-claim`) and `:group-map`, without which the token's groups are ignored. The first UI administrator comes from `:group-map`.
+
+| Variable | Key | Default |
+| --- | --- | --- |
+| `WF_UI_AUTH_MODE` | `:auth :mode`, `oidc` or `gateway` | `oidc` |
+| `WF_UI_OIDC_ISSUER` | `:auth :oidc :issuer` | required for `oidc`; `https` in `prod` |
+| `WF_UI_OIDC_CLIENT_ID` | `:auth :oidc :client-id` | required for `oidc` |
+| `WF_UI_OIDC_CLIENT_SECRET` (or `_FILE`) | `:auth :oidc :client-secret` | none (public client) |
+| none | `:auth :oidc :scopes` | `openid profile offline_access` |
+| none | `:auth :oidc :authorize-params`, extra sign-in parameters such as `audience` | `{}` |
+| none | `:auth :oidc :algorithms`, `:clock-skew`, `:allow-private` (CIDRs) | as the server's `:auth/oidc` |
+| `WF_UI_GATEWAY_HEADER` | `:auth :gateway :header` | `x-amzn-oidc-accesstoken` |
+| `WF_UI_GATEWAY_LOGOUT_URL` | `:auth :gateway :logout-url` | none; `https` in `prod` |
+| `WF_UI_SESSION_KEY` (or `_FILE`) | `:session :key`, 32 random bytes in base64 | required in `prod`; else a throwaway key |
+| `WF_UI_SESSION_OLD_KEYS` (or `_FILE`) | `:session :old-keys`, separated by commas or spaces | none |
+| `WF_UI_SESSION_IDLE_MINUTES` | `:session :idle-minutes` | 30 |
+| `WF_UI_SESSION_MAX_HOURS` | `:session :max-hours` | 12 |
+
+The embedded UI needs these too, and the server refuses to start with `:ui {:enabled? true}` when they are missing or invalid. In `prod`, `:public-url`, the issuer and the gateway logout URL must be `https` and the session key must be set.
+
+`oidc`: the authorization code flow with PKCE. Register a client with redirect URI `<public-url><base>/auth/callback` and post-logout redirect URI `<public-url><base>/auth/signed-out`, where `<base>` is `/ui` embedded and `:base-path` standalone. The access token must be a JWT the server accepts. Without a refresh token (some providers need `offline_access` allowed for the client) the user signs in again when the access token expires.
+
+`gateway`: a proxy such as an AWS ALB signs users in and adds a JWT to each request in the configured header. Forward `x-amzn-oidc-accesstoken`, not `x-amzn-oidc-data`, which the ALB signs with its own keys. The UI must be reachable only through the proxy. Signing out clears the UI's cookie and links to the logout URL.
+
+Sessions are encrypted cookies (`HttpOnly`, `Secure`, `SameSite=Lax`, named `__Host-wf_session` behind `https`); the server keeps no session state, so a copied cookie works until it expires. Generate a key with `openssl rand -base64 32` and give every instance the same one. To rotate, move it to the old keys, set a new one, restart, and drop the old one after `:max-hours`. Large tokens split the cookie (up to 6 parts), so proxies in front must allow about 32 KiB of request and response headers. Over plain `http` some browsers (Safari) refuse `Secure` cookies, even on `localhost`.
+
+Signing out clears the cookies and, in `oidc` mode, ends the provider session if it has an end-session endpoint (no `id_token_hint` is sent, so it may ask for confirmation). Refreshes are shared within one instance only. With several instances and a provider that rotates refresh tokens, use sticky sessions or a reuse grace period.
+
+Unsafe requests need a CSRF token and an `Origin` equal to `:public-url`, so a proxy must not remove `Origin`. Every response carries a `Content-Security-Policy` (`default-src 'self'`), `nosniff`, `Referrer-Policy: same-origin` and, except for assets, `Cache-Control: private, no-store`. With an `https` `:public-url` they also carry `Strict-Transport-Security: max-age=31536000`.
+
+### Server settings for the UI
+
+Both modes need the server to accept the token the UI forwards, so it runs with `:auth/mode :direct` and `:auth/oidc`, in a `config.edn` of your own (see Configuration). `:upstream` mode cannot be used: the UI sends a token, not identity headers. The token's `iss` must equal `:issuer` and its `aud` must contain `:audience`; some providers add `aud` only when asked (`:authorize-params`) or configured, and AWS Cognito access tokens have none by default.
+
+```clojure
+:auth/oidc {:issuer       "https://id.example.com"
+            :audience     "workflow"
+            :user-claim   ["preferred_username"]
+            :groups-claim ["groups"]
+            :group-map    {"workflow-admins" "wf-admin", "workflow-ops" "wf-operator"}}
+```
+
+Standalone, `oidc`:
+
+    WF_PROFILE=prod
+    WF_UI_CORE_URL=https://wf-api.internal.example.com
+    WF_UI_PUBLIC_URL=https://wf.example.com
+    WF_UI_OIDC_ISSUER=https://id.example.com
+    WF_UI_OIDC_CLIENT_ID=workflow-ui
+    WF_UI_OIDC_CLIENT_SECRET_FILE=/run/secrets/ui_client_secret
+    WF_UI_SESSION_KEY_FILE=/run/secrets/ui_session_key
+
+Embedded, set `WF_UI_ENABLED=true` on the server and the same variables without `WF_UI_CORE_URL`.
+
+### Gateway setup
+
+1. Configure the proxy to authenticate every request to the UI against your provider and to add the access token, a JWT, in `WF_UI_GATEWAY_HEADER`. It should remove or overwrite that header on incoming requests.
+2. Allow only the proxy to reach the UI port (security group or firewall), and keep the `Origin` header.
+3. Allow request and response headers of about 32 KiB.
+4. Set `WF_UI_AUTH_MODE=gateway`, `WF_UI_PUBLIC_URL`, `WF_UI_SESSION_KEY` and, to offer a full sign-out, `WF_UI_GATEWAY_LOGOUT_URL`. No OIDC variables are needed on the UI.
+5. Give the server the `:auth/oidc` settings above, matching the token the proxy adds.
+
+With an AWS ALB, use an HTTPS listener with an `authenticate-oidc` (or `authenticate-cognito`) action before forwarding to the UI's target group, and health-check `<base>/auth/signed-out`, which needs no token.
 
 ## Profiles
 
@@ -59,6 +167,7 @@ Configuration is `resources/config.edn` (aero), read from the classpath. Environ
 | `WF_HTTP_HOST` | `:http :host` | `0.0.0.0` (`127.0.0.1` for local and test) |
 | `WF_HTTP_PORT` | `:http :port` | 8080 |
 | `WF_COMPAT_API` | `:http :compat?` | false |
+| `WF_UI_ENABLED` | `:ui :enabled?`, mount the web UI (see Web UI) | false |
 | `WF_MAX_BODY_BYTES` | `:http :max-body-bytes` | 52428800 |
 | `WF_AUTH_MODE` | `:auth/mode` (`direct` or `upstream`) | `direct` |
 | `WF_AUTHORIZATION_ENABLED` | `:authorization/enabled` | `true` |
@@ -328,5 +437,8 @@ History is kept forever by default. Deletion calls hide data (`:hide`); `:erase`
 | Seals late (`wf_seal_oldest_unsealed_age_seconds` high) | A long-open database transaction, a stopped sealer node or an unreachable anchor path |
 | `verify` reports `:error` findings | Treat as tamper evidence or a backup restore problem; compare with the anchor and rebuild a copy of the database from backup |
 | `archive` refuses | See the list under Subcommands; the message names the cause |
+| UI: "The form has expired" | The session changed under the page: signed in again elsewhere, or two UIs on one host name (cookies ignore the port). Give each UI its own host name and reload |
+| UI: sign-in loops or "not accepted" by the API | The server's `:audience`, `:issuer` or `:user-claim` does not match the token, or the UI's cookie headers are cut by a proxy (32 KiB) |
+| UI: pages stop updating | A hidden tab does not poll; only screens showing unfinished work do |
 | Jobs stuck | Check `:jobs :enabled?`, and that no lock outlives `:jobs :lock-ms`; a dead node's jobs become claimable when their lock expires |
 | Slow history queries across many months | See PERFORMANCE.md; archive old months |
