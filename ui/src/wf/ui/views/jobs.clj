@@ -8,7 +8,8 @@
 
 (ns wf.ui.views.jobs
   "Jobs and external tasks: lists, one of either, and changing retries and due dates."
-  (:require [wf.ui.access :as access]
+  (:require [clojure.string :as str]
+            [wf.ui.access :as access]
             [wf.ui.api :as api]
             [wf.ui.render.layout :as layout]
             [wf.ui.render.page :as page]
@@ -64,17 +65,21 @@
 
 ;;; Lists
 
+(def ^:private passed
+  "Set by links, not by the form. Sent as given, so that a bad value fails rather than widens."
+  ["definition-id" "process-step-id" "kind" "created-at-from" "created-at-to"])
+
 (defn- filters-of
   "The core's parameters for the screen's."
-  [{:strs [state definition-key batch-id topic]}]
-  (cond-> {}
+  [{:strs [state definition-key batch-id topic] :as query}]
+  (cond-> (into {} (remove (comp str/blank? val)) (select-keys query passed))
     (= "no-retries" state) (assoc "retries" "0")
     (seq definition-key) (assoc "definition-key" definition-key)
     (parse-uuid (str batch-id)) (assoc "batch-id" batch-id)
     (seq topic) (assoc "topic" topic)))
 
 (defn- filters
-  [ctx k {:strs [state definition-key batch-id topic]}]
+  [ctx k {:strs [state definition-key batch-id topic] :as query}]
   (let [{:keys [base]} (kinds k)]
     [:form.filters {:method "get" :action (c/href ctx base) :role "search"}
      [:label "State "
@@ -85,8 +90,24 @@
      (when (= :external k)
        [:label "Topic " [:input {:name "topic" :value topic}]])
      (when batch-id [:input {:type "hidden" :name "batch-id" :value batch-id}])
+     (for [[n v] (select-keys query passed)
+           :when (not (str/blank? v))]
+       [:input {:type "hidden" :name n :value v}])
      [:button {:type "submit"} "Filter"]
      [:a {:href (c/href ctx base)} "Clear"]]))
+
+(defn- narrowed
+  "Says what a link narrowed the list to."
+  [{:strs [definition-id process-step-id kind] :as query}]
+  (list
+   (when (some seq [definition-id process-step-id kind])
+     [:p.muted "Only "
+      (str/join ", " (cond-> []
+                       (seq kind) (conj (str "kind " kind))
+                       (seq definition-id) (conj (str "definition " (c/short-id definition-id)))
+                       (seq process-step-id) (conj (str "step " process-step-id))))
+      "."])
+   (c/instants "Created" query "created-at-from" "created-at-to")))
 
 (defn- table
   [ctx k items]
@@ -131,6 +152,7 @@
      :content (list [:h1 title]
                     (nav ctx (if (= :job k) "jobs" "external"))
                     (filters ctx k query)
+                    (narrowed query)
                     (when (and (= "no-retries" (get query "state"))
                                (access/permitted? ctx bulk {}))
                       [:p.actions

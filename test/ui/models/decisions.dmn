@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:camunda="http://camunda.org/schema/1.0/dmn"
+             id="defs" name="Grades" namespace="t">
+  <decision id="grade" name="Grade &lt;img src=x&gt;" camunda:historyTimeToLive="P30D">
+    <decisionTable id="t1" hitPolicy="COLLECT">
+      <input id="i1" label="x"><inputExpression id="ie1" typeRef="integer"><text>x</text></inputExpression></input>
+      <output id="band" name="band" label="Band &lt;b&gt;" typeRef="string"/>
+      <rule id="low">
+        <inputEntry id="a"><text>&lt; 100</text></inputEntry>
+        <outputEntry id="b"><text>"&lt;img src=x&gt;"</text></outputEntry>
+      </rule>
+      <rule id="high">
+        <inputEntry id="c"><text>&gt; 10</text></inputEntry>
+        <outputEntry id="d"><text>"high"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="echo" name="Echo" camunda:historyTimeToLive="P30D">
+    <variable id="v" name="echoed"/>
+    <literalExpression id="le"><text>x</text></literalExpression>
+  </decision>
+</definitions>

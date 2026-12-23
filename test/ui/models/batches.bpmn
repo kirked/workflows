@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="t">
+  <process id="batches" name="Batches" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="begin" name="Begin"/>
+    <subProcess id="each" name="Each batch">
+      <multiInstanceLoopCharacteristics><loopCardinality xsi:type="tFormalExpression">2</loopCardinality></multiInstanceLoopCharacteristics>
+      <startEvent id="inStart"/>
+      <userTask id="count" name="Count items"/>
+      <intermediateCatchEvent id="wait" name="Cool down">
+        <timerEventDefinition><timeDuration xsi:type="tFormalExpression">P1D</timeDuration></timerEventDefinition>
+      </intermediateCatchEvent>
+      <endEvent id="inEnd"/>
+      <sequenceFlow id="i1" sourceRef="inStart" targetRef="count"/>
+      <sequenceFlow id="i2" sourceRef="count" targetRef="wait"/>
+      <sequenceFlow id="i3" sourceRef="wait" targetRef="inEnd"/>
+    </subProcess>
+    <endEvent id="finish" name="Finish"/>
+    <sequenceFlow id="f1" sourceRef="begin" targetRef="each"/>
+    <sequenceFlow id="f2" name="done" sourceRef="each" targetRef="finish"/>
+  </process>
+  <bpmndi:BPMNDiagram id="d">
+    <bpmndi:BPMNPlane id="p" bpmnElement="batches">
+      <bpmndi:BPMNShape id="begin_di" bpmnElement="begin"><dc:Bounds x="100" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="each_di" bpmnElement="each" isExpanded="true"><dc:Bounds x="190" y="80" width="420" height="160"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="inStart_di" bpmnElement="inStart"><dc:Bounds x="220" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="count_di" bpmnElement="count"><dc:Bounds x="290" y="120" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="wait_di" bpmnElement="wait"><dc:Bounds x="440" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="inEnd_di" bpmnElement="inEnd"><dc:Bounds x="540" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="finish_di" bpmnElement="finish"><dc:Bounds x="660" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="i1_di" bpmnElement="i1"><di:waypoint x="256" y="160"/><di:waypoint x="290" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="i2_di" bpmnElement="i2"><di:waypoint x="390" y="160"/><di:waypoint x="440" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="i3_di" bpmnElement="i3"><di:waypoint x="476" y="160"/><di:waypoint x="540" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="136" y="160"/><di:waypoint x="190" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="610" y="160"/><di:waypoint x="660" y="160"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

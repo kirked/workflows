@@ -47,6 +47,7 @@
             [wf.ui.views.jobs :as jobs]
             [wf.ui.views.placeholder :as placeholder]
             [wf.ui.views.repair :as repair]
+            [wf.ui.views.reports :as reports]
             [wf.ui.views.runs :as runs])
   (:import (java.time Clock)))
 
@@ -117,6 +118,7 @@
    "/incidents" incidents/index
    "/jobs" jobs/index
    "/batches" batches/index
+   "/reports" reports/durations
    "/runs" runs/index})
 
 (defn- routes
@@ -133,6 +135,7 @@
        ["/runs/:id" (screen ctx runs/detail)]
        ["/runs/:id/variables" {:get (:get (screen ctx repair/variable))
                                :post (action ctx repair/set-variable)}]
+       ["/runs/:id/variables/upload" {:post (action ctx repair/upload-variable)}]
        ["/runs/:id/suspend" {:post (action ctx #(repair/suspension %1 %2 true))}]
        ["/runs/:id/activate" {:post (action ctx #(repair/suspension %1 %2 false))}]
        ["/runs/:id/cancel" {:get (:get (screen ctx repair/confirm-cancel))
@@ -154,6 +157,10 @@
        ["/external-tasks/retry" (screen ctx jobs/retry-external-tasks)]
        ["/external-tasks/:id" (screen ctx jobs/external-detail)]
        ["/external-tasks/:id/retries" {:post (action ctx #(jobs/set-retries %1 %2 :external))}]
+       ["/reports/backlog" (screen ctx reports/backlog)]
+       ["/reports/heatmap" (screen ctx reports/heatmap)]
+       ["/reports/decisions" (screen ctx reports/decisions)]
+       ["/reports/engine" (screen ctx reports/engine)]
        ["/batches/bulk" {:post (action ctx batches/create)}]
        ["/batches/:id" (screen ctx batches/detail)]
        ["/batches/:id/suspend" {:post (action ctx #(batches/suspension %1 %2 true))}]
@@ -194,6 +201,7 @@
              :assets (assets/load-assets ui-theme)
              :signin (auth/settings config clock)
              :poll-seconds (:poll-seconds config 5)
+             :max-upload-bytes (:max-upload-bytes config security/max-upload-bytes)
              :diagrams (diagram/cache)}
         failure (fn [status] (fn [req] (page/response (auth/request-ctx ctx req) req (error/page status))))]
     (-> (ring/ring-handler
@@ -213,7 +221,7 @@
   (let [profile (config/profile-from-env)
         cfg (config/check-auth profile (config/load-config profile))
         ui (handler {:api (api/in-memory core-handler)
-                     :config (assoc (select-keys cfg [:public-url :auth :session :poll-seconds])
+                     :config (assoc (select-keys cfg [:public-url :auth :session :poll-seconds :max-upload-bytes])
                                     :base-path embedded-path)
                      :clock (Clock/systemUTC)
                      :theme (theme/load-theme)})]

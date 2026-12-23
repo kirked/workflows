@@ -14,6 +14,7 @@ How we build [UI-DESIGN.md](UI-DESIGN.md); "U5" below means its section 5.
 | U-M2: Read only | 4 | Find a run and see where it is |
 | U-M3: Operate | 6 | Triage and repair |
 | U-M4: Release | 8 | Administration, hardening, documentation |
+| U-M5: Reports | 12 | Section 11 of the design, after the release |
 
 | Phase | Needs |
 | --- | --- |
@@ -24,6 +25,10 @@ How we build [UI-DESIGN.md](UI-DESIGN.md); "U5" below means its section 5.
 | 6 | 5, and the migration plan (1b) |
 | 7 | 3 |
 | 8 | 6, 7 |
+| 9 | 8 |
+| 10 | 9 (shared API files and migrations) |
+| 11 | 9 |
+| 12 | 10, 11 |
 
 ## 2. Layout
 
@@ -129,12 +134,12 @@ Exit: a failed group is retried end to end; items appearing after the preview ar
 
 ### Phase 6: Repair
 
-1. Edit variables, with type-aware input and validation errors from the core.
+1. Edit variables, with type-aware input and validation errors from the core; objects as serialized text, files and bytes by upload.
 2. Suspend, activate, cancel.
-3. Modify: pick instructions from the diagram or a step list (start before, start after, cancel).
+3. Modify: pick instructions from the diagram or a step list (start before, start after, start along a flow, cancel one instance), choosing the enclosing instance where there are several.
 4. Migrate: choose a target, review the suggested mapping and findings, confirm.
 5. Restart finished runs.
-6. Bulk forms of the above from the run list, using the preview component.
+6. Bulk forms of the above from the run list, using the preview component; one batch per definition version.
 
 Exit: each operation tested end to end, including refusal and conflict (409) messages; all of it usable by keyboard.
 
@@ -154,6 +159,40 @@ Exit: a custom group can be created, granted and verified from the UI; a route-b
 
 Exit: no open high or medium findings; documentation complete.
 
+### Phase 9: Run reports in the core
+
+1. `dev/wf/bench`: extend the seed with 30 days of completed runs, steps, finished jobs and 100k decision evaluations.
+2. Prototype every section 11 query on PostgreSQL and measure before building routes, including the decision and engine queries of phase 10.
+3. `/api/reports`: run durations (percentiles and daily trend), step durations, step heat figures, backlog by age. Ranges `24h`, `7d`, `30d`; existing report routes are unchanged.
+4. Age filters on the run, task, job and external task lists where missing, so backlog figures can link to them.
+5. Indexes in a new migration, both dialects, from measured plans.
+
+Exit: authorization tests per route, including past data without history read; both dialects give the same figures; each query within 1.5 s at the 95th percentile (leaving time to render), recorded in PERFORMANCE.md. A query that misses is reported for a decision before phase 11 uses it.
+
+### Phase 10: Decision and engine reports in the core
+
+1. Decision statistics: evaluations per day, hits per rule, output values; at most 50,000 evaluations read, with a `truncated` flag.
+2. Job throughput and latency from `job/*` events, per `hour` or `day`.
+3. Indexes as needed.
+
+Exit: as phase 9; tests for truncation, and for jobs of runs whose history is hidden.
+
+### Phase 11: Run report pages
+
+1. `Reports` menu, shared filter bar with state in the URL.
+2. SVG charts extended for percentiles and trends, each with a table or text equivalent.
+3. Durations; Backlog (30 s polling, links to lists); Flow heatmap (shading over the cached diagram, step list fallback).
+
+Exit: phone layouts, both themes, escaping and authorization tests; figures match the API.
+
+### Phase 12: Decision and engine pages, hardening
+
+1. Decisions; Engine (30 s polling, batch progress).
+2. Accessibility and browser pass over all report pages; page response times at the seeded volume with polling.
+3. Documentation: NATIVE-API.md, OPERATIONS.md, PERFORMANCE.md, STORAGE.md for new indexes.
+
+Exit: every report page within 2 s at the 95th percentile; documentation complete.
+
 ## 4. Risks
 
 | Risk | Response |
@@ -163,3 +202,5 @@ Exit: no open high or medium findings; documentation complete.
 | Variable search too slow | Require a definition filter with a variable filter; measure in 1b |
 | Models with unusual or missing layout | Step list fallback; test with the real models early |
 | Diagram work larger than expected | Phase 4 ships shapes and overlays first; labels and markers refine later |
+| Report queries too slow | Measured in phase 9 before pages exist; rollups or shorter ranges are a design change to agree first |
+| Report indexes slow command writes | Run the load benchmark before and after each migration |

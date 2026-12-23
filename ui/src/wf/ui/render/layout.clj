@@ -23,6 +23,7 @@
      ["/incidents" "Incidents" runs]
      ["/jobs" "Jobs" runs]
      ["/batches" "Batches" [[:batch :read]]]
+     ["/reports" "Reports" (conj runs [:decision-definition :read])]
      ["/admin" "Admin" [[:user :read] [:group :read] [:authorization :read]]]]))
 
 (def themes [["system" "System"] ["light" "Light"] ["dark" "Dark"]])

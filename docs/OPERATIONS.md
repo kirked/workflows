@@ -40,9 +40,11 @@ The UI is a client of `/api` and runs in either of two ways:
 
 The theme switch keeps its choice in a cookie; the UTC time switch is kept in the browser.
 
-A run's page offers what the caller may do to it: edit variables, suspend, activate, cancel, modify, migrate, and restart once it has ended. The run list offers the same for every run matching the filter, started as a batch on exactly the ids previewed; modify, migrate and restart need the runs of one definition, and the migration findings shown cover the first 100 of them. File and object variables cannot be edited.
+A run's page offers what the caller may do to it: edit variables, suspend, activate, cancel, modify, migrate, and restart once it has ended. The run list offers the same for every run matching the filter, started as a batch on exactly the ids previewed. A modify, migrate or restart batch takes the runs of one definition version, so a mixed selection is previewed and started version by version. The migration preview checks every run previewed, 100 to a request and four requests at once. Object variables are edited as their serialized text, which is never deserialized; file and byte variables are replaced by upload.
 
 Administration manages users, groups, memberships and access rules; the server decides what each user may see and change. A local user whose id matches an identity-provider user is refused at sign-in unless `:link-accounts?` is true in `:auth/oidc` (or `:auth/upstream`), which also merges the user's local group memberships with the token's groups.
+
+The Reports pages (durations, backlog, flow heatmap, decisions, engine) show only what the caller may read, and figures about the past also need history read. Backlog and Engine refresh every 30 s while their tab is visible, whatever `WF_UI_POLL_SECONDS` says; the others reload on demand. Response times are in [PERFORMANCE.md](PERFORMANCE.md), Report pages.
 
 ### UI settings
 
@@ -54,6 +56,7 @@ The server's configuration has one UI key, `:ui {:enabled?}` (`WF_UI_ENABLED`, d
 | --- | --- | --- | --- |
 | `WF_UI_PUBLIC_URL` | `:public-url`, the origin browsers use (no path); required in `prod` | the request's address | both |
 | `WF_UI_POLL_SECONDS` | `:poll-seconds`, how often a screen showing running work asks for changes, 1 to 3600 (Home uses six times this) | 5 | both |
+| `WF_UI_MAX_UPLOAD_BYTES` | `:max-upload-bytes`, largest file the UI accepts for a variable, up to 104857600; the server's `WF_MAX_BINARY_BYTES` also applies | 10485760 | both |
 | `WF_UI_TIMEOUT_MS` | `:timeout-ms`, limit on each call to the server | 30000 | standalone |
 | `WF_UI_CORE_URL` | `:core-url` | see above | standalone |
 | `WF_UI_BASE_PATH` | `:base-path`, prefix of every link, such as `/ui` | empty | standalone |

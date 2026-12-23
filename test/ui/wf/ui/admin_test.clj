@@ -140,7 +140,8 @@
 
 (defn- submit
   [{:keys [csrf] :as b} path form]
-  (send! b :post path :form (cond-> form csrf (assoc "csrf" csrf))))
+  (send! b :post path (if (some map? (vals form)) :multipart :form)
+         (cond-> form csrf (assoc "csrf" csrf))))
 
 (defn- done
   "The redirect of an accepted form."
@@ -357,6 +358,9 @@
      [:get "/runs/:id/variables" (repairs 200) (str "/runs/" run "/variables")]
      [:post "/runs/:id/variables" (only ops 303 403)
       (str "/runs/" run "/variables") {"name" "m" "type" "string" "value" "x"}]
+     [:post "/runs/:id/variables/upload" (only ops 303 403)
+      (str "/runs/" run "/variables/upload")
+      {"name" "u" "file" {:filename "u.txt" :type "text/plain" :content (.getBytes "u" "UTF-8")}}]
      [:post "/runs/:id/suspend" (only ops 303 403) (str "/runs/" spare "/suspend") {}]
      [:post "/runs/:id/activate" (only ops 303 403) (str "/runs/" spare "/activate") {}]
      [:get "/runs/:id/modify" (repairs 200) (str "/runs/" run "/modify")]
@@ -396,6 +400,11 @@
      [:get "/batches/:id/delete" (only ops 200 403) (own "/delete")]
      [:post "/batches/:id/delete" (only ops 303 403) (own "/delete") {}]
 
+     [:get "/reports" (signed-in 200) "/reports"]
+     [:get "/reports/backlog" (signed-in 200) "/reports/backlog"]
+     [:get "/reports/heatmap" (signed-in 200) "/reports/heatmap"]
+     [:get "/reports/decisions" (signed-in 200) "/reports/decisions"]
+     [:get "/reports/engine" (signed-in 200) "/reports/engine"]
      [:get "/admin" (signed-in 200) "/admin"]
      [:get "/admin/users" (signed-in 200) "/admin/users"]
      [:get "/admin/user" (only admins 200 404) "/admin/user?id=target"]

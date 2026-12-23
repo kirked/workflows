@@ -354,7 +354,7 @@
 (defn- definition-elements
   [svc req]
   (let [d (definition-row svc req)]
-    {:elements (definition/elements (:definitions svc) d)}))
+    (definition/elements (:definitions svc) d)))
 
 (defn- definition-xml
   [svc req]

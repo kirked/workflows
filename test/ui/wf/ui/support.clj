@@ -15,7 +15,7 @@
             [unit.wf.auth.support :as issuer]
             [wf.http.jetty :as jetty]
             [wf.ui.session :as session])
-  (:import (java.io ByteArrayInputStream)
+  (:import (java.io ByteArrayInputStream ByteArrayOutputStream)
            (java.net URI)
            (java.net.http HttpClient HttpRequest HttpResponse$BodyHandlers)
            (java.time Clock Instant ZoneOffset)
@@ -154,9 +154,25 @@
       (swap! jar dissoc k)
       (swap! jar assoc k v))))
 
+(defn- multipart-body
+  "A part value is text, or {:filename :type :content} for a file."
+  ^bytes [boundary parts]
+  (let [out (ByteArrayOutputStream.)
+        add! (fn [x] (.write out (if (string? x) (.getBytes ^String x "UTF-8") ^bytes x)))]
+    (doseq [[k v] parts]
+      (add! (str "--" boundary "\r\nContent-Disposition: form-data; name=\"" k "\""))
+      (if (map? v)
+        (do (add! (str "; filename=\"" (:filename v) "\"\r\nContent-Type: " (:type v) "\r\n\r\n"))
+            (add! (:content v)))
+        (add! (str "\r\n\r\n" v)))
+      (add! "\r\n"))
+    (add! (str "--" boundary "--\r\n"))
+    (.toByteArray out)))
+
 (defn send!
-  "uri may carry a query. :form is sent urlencoded, with this origin unless headers say."
-  [{:keys [handler jar headers]} method uri & {:keys [form] extra :headers}]
+  "uri may carry a query. :form is sent urlencoded and :multipart as multipart/form-data, with
+   this origin unless headers say."
+  [{:keys [handler jar headers]} method uri & {:keys [form multipart] extra :headers}]
   (let [[path query] (str/split uri #"\?" 2)
         cookie (str/join "; " (for [[k v] @jar] (str k "=" v)))
         response (handler
@@ -165,10 +181,13 @@
                                           (merge {"host" host}
                                                  (when-not (= :get method) {"origin" origin})
                                                  (when (seq cookie) {"cookie" cookie})
+                                                 (when multipart
+                                                   {"content-type" "multipart/form-data; boundary=b0"})
                                                  headers
                                                  extra))}
                     query (assoc :query-string query)
-                    form (assoc :body (ByteArrayInputStream. (.getBytes (codec/form-encode form) "UTF-8")))))]
+                    form (assoc :body (ByteArrayInputStream. (.getBytes (codec/form-encode form) "UTF-8")))
+                    multipart (assoc :body (ByteArrayInputStream. (multipart-body "b0" multipart)))))]
     (store jar response)
     response))
 

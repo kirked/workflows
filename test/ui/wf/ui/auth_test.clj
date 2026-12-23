@@ -356,7 +356,8 @@
         rule (fn [type rtype & permissions]
                {:type type :user-id "*" :resource-type rtype :resource-id "*" :permissions (vec permissions)})
         links #(set (map second (re-seq #"href=\"(/[a-z]+)\">" %)))]
-    (is (= #{"/definitions" "/runs" "/incidents" "/jobs" "/batches" "/admin"} (links (body everything))))
+    (is (= #{"/definitions" "/runs" "/incidents" "/jobs" "/batches" "/reports" "/admin"}
+           (links (body everything))))
     (is (= #{} (links (body {:authorization? true :rules []}))))
     (is (= #{"/batches"}
            (links (body {:authorization? true

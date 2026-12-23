@@ -291,7 +291,7 @@ The steps of each run: one row each time it enters a task, event, gateway or sub
 | `ended_at` | timestamptz | yes | |
 | `seq` | integer | | `seq` of the event that started it; orders steps within a run |
 
-Primary key `(step_id, open, period)`. Indexes: `(run_id)`; `(definition_id, process_step_id)`.
+Primary key `(step_id, open, period)`. Indexes: `(run_id)`; `(definition_id, process_step_id)`; `(definition_id, ended_at)`, in the closed partitions on PostgreSQL (migration 020, step reports: their time window bounds the read, whatever the age of the history).
 
 #### `wf.variables`
 

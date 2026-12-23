@@ -128,6 +128,62 @@
          (conflict (send! (:b env) :get path) "The run has ended."))
        (is (= 404 (:status (send! (:b env) :get (str "/runs/" (random-uuid) "/variables")))))))))
 
+(deftest objects-and-files-are-edited
+  (each-kind
+   (fn [env]
+     (deploy! env "order")
+     (let [run (start! env "order")
+           path (str "/runs/" run "/variables")
+           upload! (fn [fields]
+                     (send! (:b env) :post (str path "/upload")
+                            :multipart (merge {"csrf" (s/csrf {:body (body env "/")})} fields)))
+           file (fn [filename text]
+                  {:filename filename :type "text/plain" :content (.getBytes ^String text "UTF-8")})
+           row (fn [n] (some #(when (= n (get % "name")) %)
+                             (rows env "/api/variables" (str "run-id=" run))))
+           content (fn [n] (:body (send! (:b env) :get (str "/files/" (get (row n) "file-id")))))
+           edit (fn [n] (body env (str path "?name=" n "&scope=" run)))]
+       (testing "an object keeps its format and class"
+         (is (= 303 (:status (post env path {"name" "o" "type" "object" "value" "<a/>"
+                                             "format" "application/xml" "class" "Order"}))))
+         (is (= ["object" "<a/>" "application/xml" "Order"]
+                (map #(get (row "o") %) ["type" "value" "format" "class"])))
+         (let [html (edit "o")]
+           (is (str/includes? html "value=\"application/xml\""))
+           (is (str/includes? html "value=\"Order\""))))
+       (testing "what is refused"
+         (doseq [[fmt text] [["application/json" "{"]
+                             ["" "x"]
+                             ["application/x-java-serialized-object" "rO0ABXQ="]]]
+           (is (= 400 (:status (post env path {"name" "p" "type" "object" "value" text
+                                               "format" fmt})))
+               fmt))
+         (is (nil? (row "p"))))
+       (testing "uploading and replacing a file"
+         (is (str/includes? (body env path) "type=\"file\""))
+         (let [r (upload! {"name" "f" "as" "file" "file" (file "../a.txt" "one")})]
+           (is (= (str "/runs/" run "?tab=variables") (location r)) (:body r)))
+         (is (= ["a.txt" "text/plain"] (map #(get (row "f") %) ["filename" "mime"])))
+         (is (= "one" (slurp (content "f"))))
+         (is (str/includes? (edit "f") "Replace the content"))
+         (is (= 303 (:status (upload! {"name" "f" "scope" run "as" "file"
+                                       "file" (file "b.txt" "two")}))))
+         (is (= "two" (slurp (content "f")))))
+       (testing "bytes"
+         (is (= 303 (:status (upload! {"name" "b" "as" "bytes" "file" (file "x" "abc")}))))
+         (is (= "bytes" (get (row "b") "type")))
+         (is (not (str/includes? (edit "b") "id=\"value\""))))
+       (testing "nothing chosen, too large, forged and signed out"
+         (is (= 400 (:status (upload! {"name" "g" "as" "file"}))))
+         (is (= 413 (:status (upload! {"name" "g" "as" "file"
+                                       "file" (file "big" (apply str (repeat 10485761 \a)))}))))
+         (is (= 403 (:status (send! (:b env) :post (str path "/upload")
+                                    :multipart {"name" "g" "file" (file "a" "a")}))))
+         (reset! (:jar (:b env)) {})
+         (is (not= 303 (:status (send! (:b env) :post (str path "/upload")
+                                       :multipart {"name" "g" "file" (file "a" "a")}))))
+         (is (nil? (row "g"))))))))
+
 (deftest suspend-activate-cancel
   (each-kind
    (fn [env]
@@ -233,6 +289,53 @@
          (is (= ["review"] (keys (steps env new-run))))
          (is (= "o-1" (get (run-of env new-run) "business-key"))))))))
 
+(defn- choices
+  "Values of a select's options, without the empty one."
+  [html id]
+  (let [select (re-find (re-pattern (str "(?s)<select[^>]*id=\"" id "\".*?</select>")) html)]
+    (mapv second (re-seq #"value=\"([^\"]+)\"" (str select)))))
+
+(deftest instances-and-flows-are-chosen
+  (each-kind
+   (fn [env]
+     (deploy! env "batches")
+     (let [run (start! env "batches")
+           path (str "/runs/" run "/modify")
+           [one two] (get (steps env run) "count")
+           counted #(set (get (steps env run) "count"))]
+       (testing "steps are named by what they are"
+         (let [html (body env (str "/runs/" run "?tab=steps"))]
+           (is (str/includes? html "multi instance body"))
+           (is (str/includes? html "sub process"))
+           (is (not (str/includes? html ">activity<")))))
+       (testing "the drawing, each instance, a parent for a start and the flows are offered"
+         (let [html (body env path)]
+           (is (str/includes? html "class=\"d-pick\""))
+           (is (str/includes? html "name=\"pick\""))
+           (is (str/includes? html (str "id=\"cancel." one "\"")))
+           (is (str/includes? html (str "id=\"cancel." two "\"")))
+           (is (str/includes? html "id=\"flow.i2\""))
+           (is (< 2 (count (choices html "ancestor.count"))))))
+       (testing "a start under the chosen instance, and one instance cancelled"
+         (let [[_ under] (choices (body env path) "ancestor.count")
+               form {"start.count" "before" "ancestor.count" under (str "cancel." one) "true"}
+               shown (post env path form)]
+           (is (str/includes? (:body shown) "Start before Count items"))
+           (is (str/includes? (:body shown) " under "))
+           (is (not (str/includes? (:body shown) "Confirm changes to -")))
+           (let [r (post env path (assoc form "confirmed" "true"))]
+             (is (= 303 (:status r)) (:body r)))
+           (is (= 2 (count (counted))))
+           (is (contains? (counted) two))
+           (is (not (contains? (counted) one)))))
+       (testing "a start along a flow"
+         (let [[under] (choices (body env path) "ancestor.i2")
+               r (post env path {"flow.i2" "true" "ancestor.i2" under "confirmed" "true"})]
+           (is (= 303 (:status r)) (:body r))
+           (is (= 1 (count (get (steps env run) "wait")))))
+         (is (str/includes? (body env (str "/runs/" run "?tab=steps"))
+                            "intermediate catch event")))))))
+
 (deftest bulk-operations
   (each-kind
    (fn [env]
@@ -260,11 +363,11 @@
                                                        "type" "long" "value" "{"}))))
            (start "variables" ids {"name" "n" "type" "long" "value" "7"})
            (is (= [7 7] (map #(get (variables env %) "n") runs)))))
-       (testing "modify and restart need one definition"
+       (testing "one version needs no choosing"
          (let [html (body env "/runs/bulk?op=modify")]
-           (is (str/includes? html "id=\"definition-key\"")))
-         (is (str/includes? (body env "/runs/bulk?op=modify&definition-key=order")
-                            (str "id=\"source-" id "\""))))
+           (is (str/includes? html "<strong>2 runs</strong>"))
+           (is (str/includes? html "id=\"cancelall.review\""))
+           (is (str/includes? html "name=\"flow."))))
        (testing "modify"
          (let [[ids html] (preview "modify" (str "&definition-id=" id))]
            (is (str/includes? html "id=\"cancelall.review\""))
@@ -305,10 +408,16 @@
                html (body env (str base "&target=" v2))
                ids (hidden html "ids")]
            (is (str/includes? html "<strong>2 runs</strong>"))
-           (is (not (str/includes? html "Only the first")))
-           (with-redefs-fn {#'bulk/checked-runs 1}
-             #(is (str/includes? (body env (str base "&target=" v2))
-                                 "Only the first 1 of the 2 matching runs are checked")))
+           (testing "each version has a preview of its own"
+             (let [later (start! env "order")
+                   mixed (body env "/runs/bulk?op=migrate&definition-key=order")]
+               (is (str/includes? mixed (str "id=\"source-" source "\"")))
+               (is (str/includes? mixed (str "id=\"source-" v2 "\"")))
+               (is (not (str/includes? mixed "name=\"ids\"")))
+               (is (= [later]
+                      (str/split (hidden (body env (str "/runs/bulk?op=suspend&definition-id=" v2))
+                                         "ids")
+                                 #" ")))))
            (finish-batch! env (post env "/runs/bulk" {"op" "migrate" "ids" ids
                                                       "definition-id" source "target" v2
                                                       "map.review" "review"}))
@@ -316,6 +425,21 @@
        (testing "forged and incomplete starts are refused"
          (is (= 400 (:status (post env "/runs/bulk" {"op" "migrate" "ids" run
                                                      "definition-id" source})))))))))
+
+(deftest the-migration-preview-checks-every-run
+  (let [ids (vec (repeatedly 950 random-uuid))
+        calls (atom 0)
+        api (fn [refuse]
+              (fn [{:keys [query]}]
+                (swap! calls inc)
+                (let [asked (str/split (get query "run-ids") #",")]
+                  (if (some #{refuse} asked)
+                    {:error :invalid :message "no"}
+                    {:body {:runs (mapv (fn [id] {:run-id id}) asked)}}))))
+        plan (fn [refuse] (#'bulk/plan-of {:api (api refuse)} "a" "b" nil ids))]
+    (is (= (map str ids) (map :run-id (:runs (:body (plan nil))))))
+    (is (= 10 @calls))
+    (is (= :invalid (:error (plan (str (peek ids))))))))
 
 (deftest bulk-counts-are-typed
   (each-kind

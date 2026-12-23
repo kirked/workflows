@@ -138,7 +138,7 @@
                 {:get (operation "Elements drawn by the diagram interchange of a definition" {:type "object"}
                                  :parameters id-param)}
                 "/api/definitions/{id}/elements"
-                {:get (operation "Flow nodes of a process definition" {:type "object"}
+                {:get (operation "Flow nodes and sequence flows of a process definition" {:type "object"}
                                  :parameters id-param)}
                 "/api/definitions/{id}/xml"
                 {:get {:summary "Download the deployed resource" :parameters id-param

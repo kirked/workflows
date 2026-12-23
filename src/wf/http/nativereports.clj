@@ -214,18 +214,66 @@
                                    :limit (bounded req "limit" 100 1 1000)
                                    :offset (bounded req "after" 0 0 Long/MAX_VALUE)}))
 
+(defn- time-unit
+  [v]
+  (case v
+    "hour" :hour
+    "day" :day
+    (invalid "unit must be hour or day")))
+
 (defn- trends
   [reports req]
-  (let [u (case (param req "unit")
-            "hour" :hour
-            "day" :day
-            (invalid "unit must be hour or day"))
+  (let [u (time-unit (param req "unit"))
         to (or (some-> (instant req "to") Instant/parse) (Instant/now))
         from (or (some-> (instant req "from") Instant/parse)
                  (.minus ^Instant to (if (= :hour u) (Duration/ofDays 1) (Duration/ofDays 30))))]
     (when-not (report/buckets u from to)
       (invalid (str "from and to span more than " report/max-buckets " periods")))
     (report/trends reports {:authz authz/*authz* :unit u :from from :to to})))
+
+(defn- range-of
+  [req]
+  (let [v (or (param req "range") "7d")]
+    (if (report/ranges v)
+      v
+      (invalid "range must be 24h, 7d or 30d"))))
+
+(defn- definition-params
+  [req]
+  {:definition-id (when (param req "definition-id") (uuid req "definition-id"))
+   :definition-key (param req "definition-key")})
+
+(defn- run-percentiles
+  [reports req]
+  (report/run-percentiles reports (assoc (definition-params req)
+                                         :authz authz/*authz* :range (range-of req))))
+
+(defn- step-percentiles
+  [reports req]
+  (report/step-percentiles reports {:authz authz/*authz* :range (range-of req)
+                                    :definition-id (uuid req "definition-id")}))
+
+(defn- step-heat
+  [reports req]
+  (report/step-heat reports {:authz authz/*authz* :range (range-of req)
+                             :definition-id (uuid req "definition-id")}))
+
+(defn- backlog
+  [reports req]
+  (report/backlog reports (assoc (definition-params req) :authz authz/*authz*)))
+
+(defn- decision-outcomes
+  [reports req]
+  (report/decision-outcomes reports {:authz authz/*authz* :range (range-of req)
+                                     :definition-id (uuid req "definition-id")}))
+
+(defn- job-throughput
+  [reports req]
+  (let [r (range-of req)]
+    (report/job-throughput reports (assoc (definition-params req)
+                                          :authz authz/*authz* :range r
+                                          :unit (time-unit (or (param req "unit")
+                                                               (if (= "24h" r) "hour" "day")))))))
 
 (defn- readable-definition
   [svc req k]
@@ -357,6 +405,21 @@
     {"limit" :int "after" :text}]
    ["/api/reports/trends" "Completed runs and new incidents per hour or day"
     {"unit*" :text "from" :instant "to" :instant}]
+   ["/api/reports/run-percentiles"
+    "p50, p90 and p95 in ms of completed runs by definition, with a daily trend"
+    {"range" :text "definition-id" :uuid "definition-key" :text}]
+   ["/api/reports/step-percentiles" "p50, p90 and p95 in ms of the completed steps of a definition"
+    {"definition-id*" :uuid "range" :text}]
+   ["/api/reports/step-heat" "Visits, open steps, incidents and median ms of each step of a definition"
+    {"definition-id*" :uuid "range" :text}]
+   ["/api/reports/backlog" "Open runs, tasks, jobs and external tasks by age"
+    {"definition-id" :uuid "definition-key" :text}]
+   ["/api/reports/decision-outcomes"
+    "Evaluations per day, hits per rule and output values of one decision"
+    {"definition-id*" :uuid "range" :text}]
+   ["/api/reports/job-throughput"
+    "Jobs completed and failed per hour or day, with p50 and p95 ms from due to completion"
+    {"range" :text "unit" :text "definition-id" :uuid "definition-key" :text}]
    ["/api/reports/migration-plan" "Suggested instructions between two definitions and why runs would not migrate"
     {"source-definition-id*" :uuid "target-definition-id*" :uuid "update-event-triggers" :bool
      "instruction" :text "run-ids" :text}]
@@ -385,6 +448,12 @@
       ["/history-step-statistics" (get* history-step-statistics)]
       ["/incident-groups" (aggregate incident-groups)]
       ["/trends" (aggregate trends)]
+      ["/run-percentiles" (aggregate run-percentiles)]
+      ["/step-percentiles" (aggregate step-percentiles)]
+      ["/step-heat" (aggregate step-heat)]
+      ["/backlog" (aggregate backlog)]
+      ["/decision-outcomes" (aggregate decision-outcomes)]
+      ["/job-throughput" (aggregate job-throughput)]
       ["/migration-plan" (get* migration-plan)]
       ["/cleanable" (get* cleanable)]
       ["/metrics" (get* metric-rows)]

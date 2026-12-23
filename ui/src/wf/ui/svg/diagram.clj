@@ -16,9 +16,10 @@
    (drawing cache definition-id load) returns {:box :svg :names}, or nil when the definition has
    no layout; load fetches the elements on a miss.
    (view drawing opts) puts overlays on it: opts {:id :open {step-id n} :incidents {step-id n}
-   :label}. Pan and zoom are in app.js, which keys the view box on data-diagram."
+   :heat {step-id {:share 0..1 :figure :title}} :label}. Pan and zoom are in app.js, which keys the view box on data-diagram."
   (:require [clojure.string :as str]
-            [hiccup2.core :as h]))
+            [hiccup2.core :as h])
+  (:import (java.util Locale)))
 
 (def ^:private max-cached 200)
 
@@ -208,11 +209,50 @@
                                   (- x 15) "," (+ cy 11))}]
           [:text {:x x :y (+ cy 7) :text-anchor "middle"} bad]]))]))
 
+(defn- heat-overlay
+  "One hue, darker for a larger share; the figure says the same in text. Opacity is kept low enough
+   to read the step's name through it."
+  [{:keys [bounds]} heat]
+  (for [[id {:keys [share figure] said :title}] (sort-by key heat)
+        :let [{:keys [x y width height] :as b} (get bounds id)]
+        :when b
+        :let [w (+ 10 (* 7 (count figure)))
+              right (+ x width)]]
+    [:g.d-heat
+     [:title said]
+     [:rect.d-shade {:x x :y y :width width :height height :rx 8
+                     :fill-opacity (String/format Locale/ROOT "%.2f"
+                                                  (object-array [(double (+ 0.08 (* 0.32 share)))]))}]
+     [:g.d-figure
+      [:rect {:x (- right (quot w 2)) :y (- y 10) :width w :height 18 :rx 9}]
+      [:text {:x right :y (+ y 3) :text-anchor "middle"} figure]]]))
+
+(defn- picks
+  "Targets over the pickable shapes, inert until app.js runs; containers first, so that what is in
+   them stays reachable."
+  [{:keys [bounds names]} ids]
+  [:g.d-picks
+   (for [id (->> ids
+                 (filter bounds)
+                 (sort-by (fn [id] [(- (* (:width (bounds id)) (:height (bounds id)))) id])))
+         :let [{:keys [x y width height]} (bounds id)]]
+     [:rect.d-pick {:data-element id :data-name (get names id id)
+                    :x (- x 2) :y (- y 2) :width (+ width 4) :height (+ height 4) :rx 9}
+      [:title (get names id id)]])])
+
 (defn view
-  [{:keys [box svg] :as drawing} {:keys [id open incidents label]}]
+  "pick is {:ids :modes}: the elements that can be chosen in the drawing, and what choosing does."
+  [{:keys [box svg] :as drawing} {:keys [id open incidents heat label pick]}]
   (let [[_ _ width height] box
         view-box (str/join " " box)]
     [:figure.diagram
+     (when pick
+       [:fieldset.pick-modes {:hidden true}
+        [:legend "Picking a step in the diagram"]
+        (map-indexed (fn [i [v l]]
+                       [:label [:input {:type "radio" :name "pick" :value v :checked (zero? i)}]
+                        " " l])
+                     (:modes pick))])
      [:div.tools
       (for [[act sign named] [["out" "\u2212" "Zoom out"] ["in" "+" "Zoom in"] ["fit" "Fit" "Fit to screen"]]]
         [:button {:type "button" :id (str "diagram-" act) :data-zoom act :aria-label named} sign])]
@@ -221,4 +261,7 @@
             :aria-label (str label ". Arrow keys move, plus and minus zoom, zero fits.")}
       ;; drawn and escaped by base
       (h/raw svg)
-      (overlay drawing open incidents)]]))
+      ;; under the badges, so that they stay readable
+      (when pick (picks drawing (:ids pick)))
+      (overlay drawing open incidents)
+      (when heat (heat-overlay drawing heat))]]))

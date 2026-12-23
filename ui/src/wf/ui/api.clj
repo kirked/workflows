@@ -29,7 +29,7 @@
            (java.util.concurrent ExecutionException TimeUnit TimeoutException)))
 
 (def ^:private errors
-  {400 :invalid 401 :unauthenticated 403 :forbidden 404 :not-found 409 :conflict 422 :invalid
+  {400 :invalid 401 :unauthenticated 403 :forbidden 404 :not-found 409 :conflict 413 :invalid 422 :invalid
    503 :unavailable})
 
 (defn- encode

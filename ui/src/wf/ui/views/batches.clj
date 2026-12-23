@@ -24,14 +24,14 @@
   [{:keys [api]} body]
   (api {:method :post :path "/api/commands" :body body}))
 
-(defn- progress
+(defn progress
   [{:keys [total-jobs remaining-jobs]}]
   (when (and total-jobs remaining-jobs (pos? total-jobs))
     (let [done (max 0 (- total-jobs remaining-jobs))]
       (list [:progress {:max total-jobs :value done :aria-label "Progress"}]
             " " done " of " total-jobs))))
 
-(defn- state
+(defn state
   [{:keys [suspended]}]
   (c/status-badge (if suspended "suspended" "active")))
 

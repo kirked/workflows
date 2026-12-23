@@ -43,9 +43,10 @@
     (str/join "&" (concat kept [(str "h=" hash)]))))
 
 (defn region
-  "opts: {:id :seconds :live? :announce}; :announce is read out after a change."
-  [ctx req {:keys [id seconds live? announce]} content]
-  (let [hash (digest [:div (str (boolean live?)) content])
+  "opts: {:id :seconds :live? :announce :version}; :announce is read out after a change. :version,
+   when given, is what counts as a change instead of the content."
+  [ctx req {:keys [id seconds live? announce version]} content]
+  (let [hash (digest [:div (str (boolean live?)) (if (some? version) (pr-str version) content)])
         attrs (cond-> {:id id :class "region"}
                 live? (assoc :hx-get (str (layout/url ctx (:uri req)) "?" (query-of req hash))
                              :hx-trigger (str "every " seconds "s")

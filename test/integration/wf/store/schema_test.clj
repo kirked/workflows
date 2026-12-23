@@ -212,7 +212,7 @@
     (testing (name kind)
       (with-migrated [ds kind]
         (let [ids (migrate/migration-ids kind)]
-          (is (= 19 (count ids)))
+          (is (= 20 (count ids)))
           (rollback-all! kind ds)
           (is (empty? (spec/live-schema ds)))
           (is (= ids (migrate/migrate! kind ds)))

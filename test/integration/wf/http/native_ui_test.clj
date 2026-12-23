@@ -176,9 +176,11 @@
        (testing "xml"
          (is (str/includes? (ok (fetch env (str "/definitions/" a "/xml"))) "id=\"diaA\"")))
        (testing "elements"
-         (let [els (get (ok (fetch env (str "/definitions/" a "/elements"))) "elements")]
+         (let [{els "elements" flows "flows"} (ok (fetch env (str "/definitions/" a "/elements")))]
            (is (= [["e" "end-event"] ["s" "start-event"] ["work" "user-task"]]
-                  (mapv (juxt #(get % "id") #(get % "type")) els)))))
+                  (mapv (juxt #(get % "id") #(get % "type")) els)))
+           (is (= [["f1" "s" "work"] ["f2" "work" "e"]]
+                  (mapv (juxt #(get % "id") #(get % "source") #(get % "target")) flows)))))
        (testing "restricted"
          (doseq [path ["/diagram" "/xml" "/elements"]]
            (is (= 200 (first (fetch lim (str "/definitions/" a path)))))

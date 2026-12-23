@@ -86,6 +86,7 @@
                 #"\A(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*\z"]]
    [:timeout-ms [:int {:min 1}]]
    [:poll-seconds {:optional true} [:int {:min 1 :max 3600}]]
+   [:max-upload-bytes {:optional true} [:int {:min 0 :max 104857600}]]
    [:http [:map {:closed true}
            [:adapter qualified-symbol?]
            [:host :string]

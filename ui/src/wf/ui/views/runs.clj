@@ -10,7 +10,8 @@
   "Runs: the filtered list and one run with its diagram and tabs.
 
    The list takes q (business key, or a run id), status, definition-id, definition-key,
-   variable and value, from and to (dates, UTC, of the start), since=24h (of the end) and after."
+   variable and value, from and to (dates, UTC, of the start), started-at-from and started-at-to
+   (instants, when no date is given), since=24h (of the end) and after."
   (:require [clojure.string :as str]
             [wf.ui.api :as api]
             [wf.ui.render.page :as page]
@@ -70,7 +71,7 @@
 (defn query-of
   "The core's parameters for the screen's."
   [{:keys [^Clock clock]} {:strs [q status definition-id definition-key variable value from to
-                                  since after]}]
+                                  started-at-from started-at-to since after]}]
   (cond-> {}
     (seq q) (assoc "business-key-like" (str "%" q "%"))
     (= "open" status) (assoc "open" "true")
@@ -78,13 +79,16 @@
     (seq definition-id) (assoc "definition-id" definition-id)
     (seq definition-key) (assoc "definition-key" definition-key)
     (seq variable) (assoc "variable" (str variable ":eq:" value))
+    (seq started-at-from) (assoc "started-at-from" started-at-from)
+    (seq started-at-to) (assoc "started-at-to" started-at-to)
     (day from 0) (assoc "started-at-from" (day from 0))
     (day to 1) (assoc "started-at-to" (day to 1))
     (= "24h" since) (assoc "ended-at-from" (str (.minus (.instant clock) (Duration/ofHours 24))))
     (seq after) (assoc "after" after)))
 
 (defn- filters
-  [ctx {:strs [q status definition-id definition-key variable value from to since]}]
+  [ctx {:strs [q status definition-id definition-key variable value from to since
+               started-at-from started-at-to]}]
   [:form.filters {:method "get" :action (c/href ctx "/runs") :role "search"}
    [:label "Business key or run id " [:input {:name "q" :type "search" :value q}]]
    [:label "Status "
@@ -98,6 +102,9 @@
    [:label "to " [:input {:name "to" :type "date" :value to}]]
    (when definition-id [:input {:type "hidden" :name "definition-id" :value definition-id}])
    (when since [:input {:type "hidden" :name "since" :value since}])
+   (when (seq started-at-from)
+     [:input {:type "hidden" :name "started-at-from" :value started-at-from}])
+   (when (seq started-at-to) [:input {:type "hidden" :name "started-at-to" :value started-at-to}])
    [:button {:type "submit"} "Filter"]
    [:a {:href (c/href ctx "/runs")} "Clear"]])
 
@@ -115,6 +122,7 @@
          :active "/runs"
          :content (list [:h1 "Runs"]
                         (filters ctx query)
+                        (c/instants "Started" query "started-at-from" "started-at-to")
                         (if error
                           [:p.problem {:role "alert"} message]
                           (list (bulk/links ctx query)
@@ -166,11 +174,14 @@
 
 (defmethod tab-content "steps"
   [ctx {:keys [run query drawing]} _]
-  (let [{:keys [items] more :next} (page-of ctx "steps" (:run-id run) query)]
+  (let [{:keys [items] more :next} (page-of ctx "steps" (:run-id run) query)
+        types (when (some #(= "activity" (:step-type %)) items)
+                (into {} (map (juxt :id :type))
+                      (repair/elements-of ctx (:definition-id run))))]
     [(c/table {:caption "Steps" :empty "No steps."}
               ["Step" "Type" "Status" "Started" "Ended"]
-              (for [{:keys [step-type status started-at ended-at] :as s} items]
-                [(step-name drawing s) (some-> step-type c/type-label) (some-> status name)
+              (for [{:keys [status started-at ended-at] :as s} items]
+                [(step-name drawing s) (c/step-type-label types s) (some-> status name)
                  (page/time-el started-at) (page/time-el ended-at)]))
      more]))
 
@@ -185,8 +196,8 @@
                   editable? (conj [:a {:id (str "edit-" variable-id)
                                        :href (c/href ctx (str path "/variables")
                                                      {"name" n "scope" (str scope-id)})
-                                       :aria-label (str (if (= :file type) "Remove " "Edit ") n)}
-                                   (if (= :file type) "Remove" "Edit")]))))
+                                       :aria-label (str "Edit " n)}
+                                   "Edit"]))))
      more]))
 
 (defmethod tab-content "tasks"
@@ -231,7 +242,7 @@
     [(c/table {:caption "Incidents" :empty "No incidents."}
               ["Step" "Type" "Message" "Status" "Created" "Ended"]
               (for [{:keys [type message status created-at ended-at] :as i} items]
-                [(step-name drawing i) type (shown message) status
+                [(step-name drawing i) (some-> type c/type-label) (shown message) status
                  (page/time-el created-at) (page/time-el ended-at)]))
      more]))
 

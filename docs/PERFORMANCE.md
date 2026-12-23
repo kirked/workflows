@@ -7,7 +7,7 @@ Measurements against the targets of [IMPL.md](IMPL.md) section 6 (Phase 12), on 
 - **Hardware.** An Apple M1 Pro laptop (8 cores, 32 GB) running other work. PostgreSQL ran in a colima VM of **2 vCPUs, 4 GiB RAM** and 40 GB disk (container `postgres:16`, `shared_buffers` 1 GB, fsync on). The engine ran on the host and reached PostgreSQL through colima's port forward: 0.5 ms round trip for `SELECT 1`, 1.3 ms with 40 threads busy. During load the VM's two vCPUs were saturated, so most numbers are limited by the rig, not by the engine. A target can be judged only where the text says so.
 - **Two engine nodes** are two service instances in one JVM, each with its own connection pool (20), job executor, external task service and `LISTEN` connection, against one database. Load goes through the service functions (`wf.service.command`, `wf.service.external`), not HTTP and not authorization. The sealer runs in the same JVM.
 - **The load** is a run of five steps: start, an external task, a background (async) step, a gateway, the end. Six starter and six worker threads per node, started runs limited to 300 queued tasks. A **step completion** is a `step/completed` event, about 4.8 per run; there are about 22 events per run.
-- **Programs** (`dev/wf/bench/`, not part of any test run; need Docker or `url=` of a PostgreSQL 16): `load` (`throughput`, `wake`, `recovery`), `queues` (claim and fetch cost against backlog), `soak` (soak and failover), `size` (history size), `tasks` (task list, existing), `ui` (UI queries). Example: `clojure -M:dev:local:test -m wf.bench.load throughput secs=60 [partitions=60]`.
+- **Programs** (`dev/wf/bench/`, not part of any test run; need Docker or `url=` of a PostgreSQL 16): `load` (`throughput`, `wake`, `recovery`), `queues` (claim and fetch cost against backlog), `soak` (soak and failover), `size` (history size), `tasks` (task list, existing), `ui` (UI queries), `reports` (run, decision and engine reports, batch progress), `pages` (report page response times). Example: `clojure -M:dev:local:test -m wf.bench.load throughput secs=60 [partitions=60]`.
 
 ## Results
 
@@ -78,7 +78,7 @@ The claim query sorted all due jobs and scanned all open runs for suspended ones
 
 ## UI queries
 
-The run search and report requests the UI makes ([UI-IMPL.md](UI-IMPL.md) Phase 1b; target: run search and incident groups p95 1 s). `wf.bench.ui` loads 100,000 open runs (10 definitions, 5 variables each), 200,000 runs completed within the last 30 days, 5,000 open and 20,000 resolved incidents, and sends each request 100 times, one at a time, through the Ring handler (authentication and authorization included for the restricted user, who may read 3 of the 10 definitions; no HTTP server or network in front). Same VM as above, on a laptop that was busy with other work (load average 1.3 to 2.4 for the figures below, measured again in Phase 8). **The target is met: the slowest request is 107 ms p95.** The last column is an earlier run of 20 rounds without migration 019.
+The run search and report requests the UI makes ([UI-IMPL.md](UI-IMPL.md) Phase 1b; target: run search and incident groups p95 1 s). `wf.bench.ui` loads 100,000 open runs (10 definitions, 5 variables each), 200,000 runs completed within the last 30 days, 5,000 open and 20,000 resolved incidents, and sends each request 100 times, one at a time, through the Ring handler (authentication and authorization included for the restricted user, who may read 3 of the 10 definitions; no HTTP server or network in front). Same VM as above, on a laptop that was busy with other work (load average 1.3 to 2.4 for the figures below, measured again in Phase 8). **The target is met: the slowest request is 107 ms p95** (run again in Phase 12: 108 ms). The last column is an earlier run of 20 rounds without migration 019.
 
 | Request | p50 ms | p95 ms | p95 ms restricted | p95 ms before 019, all / restricted |
 | --- | --- | --- | --- | --- |
@@ -102,6 +102,34 @@ The run search and report requests the UI makes ([UI-IMPL.md](UI-IMPL.md) Phase 
 - Trends over 30 days got slower with `runs_ended_at_idx` (p95 69 to about 110 ms): here the window holds the whole history, and in SQL tests on the loaded data a generic prepared plan read it all through the index (about 96 ms) instead of by parallel sequential scan (50 ms). The index is for the normal case, a window that is a small part of a long history, where a scan would grow with that history.
 - Variable and leading-`%` searches have no index that fits: the cost grows with the matches (25 percent of runs: about 70 ms) or with the runs searched. Not measured beyond 100,000 open runs.
 - Other differences between the two runs are within what a loaded machine produces, or are not explained (business key with a leading `%`, unrestricted: 15 to 30 ms).
+
+## Run reports
+
+The reports of [UI-DESIGN.md](UI-DESIGN.md) section 11 (target: p95 1.5 s). `wf.bench.reports` loads the data of the UI bench (100,000 open runs; 200,000 runs completed within the last 30 days, 10 definitions) without its incidents, and adds 5 steps per completed run and 3 per open one, 100,000 open tasks, 20,000 open jobs, about 1.2 million job and run events and 100,000 decision evaluations of one decision. Each request is sent 50 times through the Ring handler, as in the UI bench, by an administrator and by a user who may read 3 of the definitions. **The target is met for every query.**
+
+| Report, p95 ms (all / restricted) | 24 h | 7 d | 30 d |
+| --- | --- | --- | --- |
+| run percentiles | 14 / 10 | 82 / 55 | 353 / 188 |
+| run percentiles, one definition | 7 / 9 | 29 / 30 | 112 / 113 |
+| step percentiles | 34 / 40 | 50 / 51 | 113 / 118 |
+| step heat | 46 / 50 | 60 / 61 | 122 / 125 |
+
+The backlog (no range) takes 45 ms, 31 ms restricted.
+
+The decision and engine reports, from a later run of the same bench, which also loads 220 batches (20 running, each with 1,000 open execution jobs):
+
+| Report, p95 ms (all / restricted) | 24 h | 7 d | 30 d |
+| --- | --- | --- | --- |
+| decision outcomes | 47 / 48 | 345 / 340 | 728 / 720 |
+| job throughput by hour | 113 / 43 | 262 / 210 | 1030 / 817 |
+| job throughput by day | 44 / 35 | 256 / 207 | 1037 / 820 |
+| job throughput, one definition | 35 / 34 | 217 / 215 | 929 / 930 |
+
+- Decision outcomes over 30 days match 100,000 evaluations, read 50,000 and report `truncated`. The restricted user has history read on the decision.
+- Job throughput over 30 days is the closest to the target (1.0 s). Its cost grows with the job events in the range, not with older history; no rollup or new index is used.
+- Batch progress for the Engine page is `GET /api/batches`: 10 ms p95 with 20 running batches (an administrator; the restricted user may read no batch).
+- Migration 020 (`020-report-queries`) indexes closed steps by `(definition_id, ended_at)`. With 5 more months of closed steps (7.3 million step rows; `history=5`) one definition's step percentiles over 24 h took 0.5 to 1.2 s before it and 5 ms after (7 d 30 ms, 30 d 140 ms); step heat was 300 to 460 ms before. The index is 279 MB at that size. Those figures are `EXPLAIN ANALYZE` of the statements; the whole bench with `history=5` and the index gave p95 6, 36 and 130 ms for step percentiles (24 h, 7 d, 30 d) and 11, 56 and 155 ms for step heat, and met the target everywhere (slowest 920 ms, the job latency prototype restricted over 30 d). Run again in Phase 12, through the routes: step percentiles 7, 30 and 129 ms, step heat 12, 53 and 152 ms, slowest 1047 ms (job throughput by day, 30 d). The other reports use existing indexes.
+- Write cost, `load throughput secs=60 partitions=4`, two runs each, before and after 020: 415 and 408 against 424 and 410 step completions/s, PostgreSQL CPU per step 2.65 and 2.69 against 2.59 and 2.65 ms. No measurable difference.
 
 ## UI screens and polling
 
@@ -133,6 +161,24 @@ Then 50 simulated screens polled as their pages ask, spread over the seven of th
 - CPU is the whole JVM, load generator included, and not the database.
 - Not measured: the browser's own rendering, a network, OIDC or token verification, a standalone UI calling a remote server, many users with restricted rules, data changing during the polls.
 
+## Report pages
+
+[UI-IMPL.md](UI-IMPL.md) Phase 12 (target: every report page within 2 s at p95). `wf.bench.pages` loads the data of `wf.bench.reports`, serves the standalone UI (gateway mode) on Jetty over loopback HTTP with the API called in memory, on PostgreSQL with a pool of 10, and requests each page 50 times, one at a time. A page without figures fails the run. Same machine, load average 2 to 3.4. **The target is met: the slowest page is 1.46 s p95** (Engine, 30 days, while polled).
+
+| Page, p95 ms | alone | restricted user | while 50 screens poll |
+| --- | --- | --- | --- |
+| Durations, 24 h / 7 d / 30 d | 32 / 108 / 375 | 18 / 58 / 199 | 63 / 96 / 435 |
+| Durations, one definition, 7 d / 30 d | 84 / 268 | 80 / 259 | 85 / 297 |
+| Backlog | 125 | 44 | 130 |
+| Backlog, one definition | 41 | 27 | 42 |
+| Flow heatmap, 24 h / 7 d / 30 d | 34 / 73 / 148 | 35 / 69 / 143 | 52 / 77 / 152 |
+| Decisions, 24 h / 7 d / 30 d | 58 / 360 / 756 | 63 / 360 / 749 | 65 / 524 / 873 |
+| Engine, 24 h / 7 d / 30 d | 149 / 307 / 1104 | 63 / 237 / 861 | 115 / 439 / 1460 |
+| Engine, one definition, 30 d | 1042 | 981 | 1166 |
+
+- The polling screens are Backlog and Engine (24 h, 7 d, 30 d ranges), each every 30 s. 439 polls in 270 s: p50 101 ms, p95 617 ms, max 900 ms, no failures. The data did not change, so every poll answered 204, which costs the same API calls and rendering as a change.
+- Not measured: the browser's rendering, a network, token verification, a UI calling a remote server, data changing during the run.
+
 ## Changes made
 
 - Migration 018 (`018-tuning`, both dialects): indexes `jobs_claim_order_idx`, `runs_suspended_idx` (PostgreSQL only), `jobs_step_id_idx`, `tasks_step_id_idx`, `runs_started_at_idx`.
@@ -143,4 +189,5 @@ Then 50 simulated screens polled as their pages ask, spread over the seven of th
 
 - Not run: 100 million closed rows, a sized database host, HTTP and authorization in the path, three or more nodes, a soak longer than 30 minutes, a failover with a replica promoted (only a restart of the same server).
 - The two nodes share one JVM and one CPU budget with the database VM; a real second node would add latency but remove JVM contention.
+- Run reports were seeded with 10 definitions (the design expects hundreds) and one decision. Step incident counts read all incidents of the definition, whatever the range.
 - Numbers on a noisy laptop vary by 5 to 10 percent between runs.

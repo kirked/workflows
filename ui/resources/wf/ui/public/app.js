@@ -117,6 +117,69 @@
     else zoom(svg, b.dataset.zoom === 'in' ? 0.8 : 1.25, 0.5, 0.5);
   });
 
+  // picking in a diagram sets the controls of the list that stands for it
+  function announce(text) { document.getElementById('announce').textContent = text; }
+
+  function controls(id, kind) {
+    return Array.prototype.filter.call(document.querySelectorAll('[data-pick="' + kind + '"]'),
+      function (c) { return c.dataset.element === id; });
+  }
+
+  function paint() {
+    document.querySelectorAll('.d-pick').forEach(function (r) {
+      var id = r.dataset.element, said = [];
+      var start = controls(id, 'start').map(function (c) { return c.value; }).join('');
+      var cancel = controls(id, 'cancel').filter(function (c) { return c.checked; }).length;
+      r.classList.toggle('is-start', !!start);
+      r.classList.toggle('is-cancel', !!cancel);
+      if (start) said.push('start ' + start + ' it');
+      if (cancel) said.push('cancel ' + cancel);
+      r.setAttribute('tabindex', '0');
+      r.setAttribute('role', 'button');
+      r.setAttribute('aria-pressed', String(said.length > 0));
+      r.setAttribute('aria-label', [r.dataset.name].concat(said).join(', '));
+    });
+    document.querySelectorAll('.pick-modes').forEach(function (f) { f.hidden = false; });
+  }
+
+  function pick(rect) {
+    var mode = rect.closest('figure').querySelector('.pick-modes input:checked').value;
+    var id = rect.dataset.element, name = rect.dataset.name;
+    if (mode === 'cancel') {
+      var boxes = controls(id, 'cancel');
+      var on = boxes.some(function (c) { return !c.checked; });
+      boxes.forEach(function (c) { c.checked = on; });
+      announce(!boxes.length ? 'No open step at ' + name
+        : (on ? 'Cancel ' : 'Keep ') + name + (boxes.length > 1 ? ', ' + boxes.length + ' instances' : ''));
+    } else {
+      var select = controls(id, 'start')[0];
+      if (!select) return;
+      select.value = select.value === mode ? '' : mode;
+      announce(select.value ? 'Start ' + mode + ' ' + name : 'Do not start at ' + name);
+    }
+    paint();
+  }
+
+  var pressed = null;
+  document.addEventListener('pointerdown', function (e) {
+    pressed = { x: e.clientX, y: e.clientY };
+  });
+  document.addEventListener('click', function (e) {
+    var rect = e.target.closest('.d-pick');
+    // a drag pans the diagram and picks nothing
+    if (!rect || (pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 5)) return;
+    pick(rect);
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.dataset.pick) paint();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!e.target.classList.contains('d-pick') || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    pressed = null;
+    pick(e.target);
+  });
+
   document.addEventListener('keydown', function (e) {
     var svg = diagramOf(e.target);
     if (!svg || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -175,6 +238,7 @@
   document.addEventListener('htmx:after:settle', function (e) {
     times();
     restore();
+    paint();
     // a link the swap removed (last page) must not leave the focus on nothing
     if (followed && document.activeElement === document.body) {
       document.getElementById('main').focus({ preventScroll: true });
@@ -186,4 +250,5 @@
 
   toggles();
   times();
+  paint();
 }());

@@ -1,6 +1,6 @@
 # Web UI: Design
 
-Status: design closed. The implementation plan goes in [UI-IMPL.md](UI-IMPL.md).
+Status: design closed for v1 and for reports (section 11). The implementation plan is in [UI-IMPL.md](UI-IMPL.md).
 
 ## 1. Scope
 
@@ -8,7 +8,8 @@ Status: design closed. The implementation plan goes in [UI-IMPL.md](UI-IMPL.md).
 | --- | --- |
 | Operations | Definitions, runs, steps, variables, incidents, jobs, external tasks, run events; retry, suspend, activate, cancel, modify, migrate, restart, batches |
 | Administration | Users, groups, memberships, access rules |
-| Later | Tasklist (human tasks and forms), deployment upload, reports and dashboards |
+| Reports (after v1) | Section 11 |
+| Later | Tasklist (human tasks and forms), deployment upload |
 
 The UI is optional: a core without it behaves as today.
 
@@ -136,6 +137,8 @@ Each has its own schema. The UI loads and validates both itself, standalone or e
 
 The core parses the diagram interchange (BPMNDI) of a definition and returns shapes, edges and labels as data; the UI draws SVG. Overlays show open steps, incidents and counts per process step. A model without layout is shown as a step list. Diagrams zoom and pan by button, keyboard (arrows, `+`, `-`, `0`), drag, pinch and Ctrl or Cmd with the wheel.
 
+On a run's modify and restart screens steps can also be picked in the drawing (click, or Tab and Enter or Space), after choosing what a pick does. A pick sets the matching control in the list below, which is the accessible alternative and what is submitted; without script only the list is offered. Picking a step to cancel takes every open instance of it; a single instance is chosen in the list. Bulk forms use the list only.
+
 ## 8. Screens
 
 | Screen | Content |
@@ -172,6 +175,15 @@ Visual direction:
 
 Cancel, modify, migrate, delete and bulk retry first show what will be affected and how many. Above 10 items the user also types the count. One action covers at most 10,000 items. The action runs on the items previewed, not on a filter re-evaluated later.
 
+### 8.3 Repair
+
+- Modify starts before or after a step or along a sequence flow. Where a step's enclosing scope has several instances, the user chooses which one to start under, or new ones.
+- A single run's modify cancels the chosen instance. A bulk modify cancels every instance of a chosen step: instance ids differ from run to run.
+- Restart offers the start instructions only; the core takes no cancellation there.
+- Bulk modify, migrate and restart work on one definition version, as their batches do. A mixed selection lists the versions, each with its own preview and batch.
+- The bulk migration preview checks every previewed run against the mapping, 100 per request, and lists the first 200 that fail.
+- Object variables are edited as serialized text and never deserialized. File and byte variables are replaced by upload (`WF_UI_MAX_UPLOAD_BYTES`, then the core's limit) and files downloaded through the UI.
+
 ### 8.2 Layout and locale
 
 - Phone layouts cover every screen: tables reflow to cards, navigation collapses, diagrams pan and zoom.
@@ -185,7 +197,7 @@ Cancel, modify, migrate, delete and bulk retry first show what will be affected 
 | `GET /api/me`: user, groups, applicable rules | Identity display and hiding refused actions; no endpoint exists |
 | Definition diagram and source XML | Section 7; the native API has no way to read either |
 | BPMNDI parsing | Section 7 |
-| `GET /api/definitions/{id}/elements` | Choosing steps to modify, restart or migrate, with or without DI |
+| `GET /api/definitions/{id}/elements` | Choosing steps and sequence flows to modify, restart or migrate, with or without DI |
 | `/ui` mounting and `WF_UI_ENABLED` | Embedded mode |
 | `latest` and `model-key-like` on `GET /api/definitions` | Definition list and search |
 | Open incidents per step in `step-statistics` | Diagram overlays on a definition |
@@ -210,3 +222,34 @@ DESIGN.md sections 1.2, 1.3 and 8.3 will need to say that the UI now exists.
 ## 10. Testing
 
 Handler tests with a stub `api` function; end-to-end tests against the embedded core with a test OIDC issuer; escaping, CSRF, session and CSP tests; a route-by-role matrix.
+
+## 11. Reports and dashboards
+
+For operators, process owners and platform engineers. A `Reports` top-menu entry with fixed pages; no user-built or saved views, stored SLA targets or export. Filters (definition, version, range) are in the URL, so a page can be shared.
+
+| Page | Shows |
+| --- | --- |
+| Durations | p50, p90 and p95 of completed runs by definition and version, with a daily trend; for one definition, its steps, slowest first |
+| Flow heatmap | One definition version's diagram shaded by visits, open now, incidents or median time, with the figure on each step and a table below |
+| Backlog | Open runs, human tasks, jobs and external tasks by age (under 1 h, 1 to 24 h, 1 to 7 days, older), by definition and step, linking to the lists |
+| Decisions | Evaluations per day, hits per rule and output values of one decision |
+| Engine | Jobs completed and failed per hour or day, time from due to completion (p50, p95), and batch progress |
+
+- **Range:** 24 hours, 7 days or 30 days (default 7). Computed on demand; no rollup tables.
+- **Coverage:** figures cover the history still present; deleted or archived runs drop out. The Engine page reads the event log, so it still counts jobs of runs whose history was only hidden.
+- **Access:** existing read rules, applied in SQL. A caller sees figures only for definitions they may read; past data also needs history read.
+- **Freshness:** Backlog and Engine poll every 30 s; the others reload on demand.
+- **Charts:** server-rendered SVG in theme colours. Heatmap shading is one hue, and every chart has its figures as text or a table.
+
+### 11.1 Core changes
+
+New reports under `/api/reports`: run and step durations, step heat figures, backlog by age, decision statistics, job throughput and latency. Both dialects.
+
+| Source | Note |
+| --- | --- |
+| `wf.runs`, `wf.steps` | Durations, heatmap, backlog; need indexes by definition and end time |
+| `wf.tasks`, `wf.jobs` | Backlog |
+| `wf.decisions` and `decision/evaluated` events | Rule ids and outputs are only in the event; at most 50,000 evaluations are read, and the page says when it truncates |
+| `job/created`, `job/failed`, `job/completed` events | Finished jobs are deleted from `wf.jobs`; latency includes execution, since claiming is not an event |
+
+Target: each page within 2 s (p95) at the volume of 9.1 and 30 days of history. These are the heaviest queries the UI makes, so they are measured first; any that miss come back for a decision on rollups or a shorter range.

@@ -45,7 +45,8 @@
                  start-server (or (requiring-resolve adapter)
                                   (throw (ex-info (str "HTTP adapter " adapter " not found") {})))
                  ui (handler/handler {:api (api/http {:url (:core-url cfg) :timeout-ms (:timeout-ms cfg)})
-                                      :config (select-keys cfg [:base-path :public-url :auth :session :poll-seconds])
+                                      :config (select-keys cfg [:base-path :public-url :auth :session :poll-seconds
+                                                                :max-upload-bytes])
                                       :clock (Clock/systemUTC)
                                       :theme (theme/load-theme)})]
              (start-server ui (select-keys http [:host :port :options]))))

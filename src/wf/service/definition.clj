@@ -149,16 +149,23 @@
          vec)))
 
 (defn elements
-  "Every flow node of a process definition, with or without layout: {:id :type :name :scope
-   :attached-to}, sorted by id."
+  "{:elements :flows} of a process definition, with or without layout, each sorted by id.
+   Elements are every flow node {:id :type :name :scope :attached-to}, flows are the sequence
+   flows {:id :name :source :target}."
   [svc {:keys [model-key] :as row}]
   (let [m (some #(when (= model-key (:model/key %)) %) (bpmn/parse (xml svc row)))]
-    (->> (:elements m)
-         (map (fn [[id e]]
-                (cond-> (assoc (select-keys e [:type :name :attached-to]) :id id)
-                  (and (:scope e) (not= model-key (:scope e))) (assoc :scope (:scope e)))))
-         (sort-by :id)
-         vec)))
+    {:elements (->> (:elements m)
+                    (map (fn [[id e]]
+                           (cond-> (assoc (select-keys e [:type :name :attached-to]) :id id)
+                             (and (:scope e) (not= model-key (:scope e))) (assoc :scope (:scope e)))))
+                    (sort-by :id)
+                    vec)
+     :flows (->> (vals (:flows m))
+                 (map (fn [{:keys [id from to] n :name}]
+                        (cond-> {:id id :source from :target to}
+                          n (assoc :name n))))
+                 (sort-by :id)
+                 vec)}))
 
 (def ^:private diagram-suffixes ["png" "jpg" "gif" "svg"])
 

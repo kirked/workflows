@@ -28,20 +28,30 @@
            (java.net URLEncoder)
            (java.time Instant)))
 
-(def ^:private definitions 10)
+(def definitions 10)
+
+(defn- shape
+  [id x y w h]
+  (str "<bpmndi:BPMNShape id=\"" id "_di\" bpmnElement=\"" id "\"><dc:Bounds x=\"" x "\" y=\"" y
+       "\" width=\"" w "\" height=\"" h "\"/></bpmndi:BPMNShape>"))
 
 (defn- model
   [key]
   (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-       "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" targetNamespace=\"bench\">"
+       "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" targetNamespace=\"bench\""
+       " xmlns:bpmndi=\"http://www.omg.org/spec/BPMN/20100524/DI\""
+       " xmlns:dc=\"http://www.omg.org/spec/DD/20100524/DC\">"
        "<process id=\"" key "\" isExecutable=\"true\"><startEvent id=\"s\"/>"
        "<sequenceFlow id=\"f1\" sourceRef=\"s\" targetRef=\"work\"/><userTask id=\"work\"/>"
        "<sequenceFlow id=\"f2\" sourceRef=\"work\" targetRef=\"e\"/><endEvent id=\"e\"/>"
-       "</process></definitions>"))
+       "</process>"
+       "<bpmndi:BPMNDiagram id=\"d\"><bpmndi:BPMNPlane id=\"pl\" bpmnElement=\"" key "\">"
+       (shape "s" 100 100 36 36) (shape "work" 200 78 100 80) (shape "e" 360 100 36 36)
+       "</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>"))
 
 ;;; Requests
 
-(defn- call
+(defn call
   [handler user method uri {:keys [query body content-type]}]
   (let [text (cond (string? body) body body (json/write-json-str body))
         resp (handler (cond-> {:request-method method :uri uri
@@ -61,11 +71,11 @@
                       x (if (vector? v) v [v])]
                   (str k "=" (URLEncoder/encode (str x) "UTF-8")))))
 
-(defn- fetch
+(defn fetch
   [handler user path params]
   (call handler user :get (str "/api" path) {:query (not-empty (query-string params))}))
 
-(defn- deploy!
+(defn deploy!
   [handler key]
   (let [b "xxBOUNDARYxx"
         body (str "--" b "\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n" key "\r\n"
@@ -74,7 +84,7 @@
     (call handler nil :post "/api/deployments"
           {:body body :content-type (str "multipart/form-data; boundary=" b)})))
 
-(defn- template!
+(defn template!
   "One real run per definition, whose rows the data set copies."
   [handler key]
   (let [v (fn [t x] {"type" t "value" x})]
@@ -91,7 +101,7 @@
   [ds & sqls]
   (doseq [s sqls] (jdbc/execute! ds [s])))
 
-(defn- load-data!
+(defn load-data!
   [ds templates n n-incidents n-closed]
   (exec! ds
          "CREATE TABLE bench_templates (k int PRIMARY KEY, run_id uuid NOT NULL)"
@@ -165,7 +175,7 @@
      ["trends by day, 30 d" "/reports/trends" {"unit" "day" "from" day-from}]
      ["definition statistics" "/reports/definition-statistics" {}]]))
 
-(defn- measure
+(defn measure
   [handler user [_ path params] rounds]
   (dotimes [_ 5] (fetch handler user path params))
   (let [times (vec (sort (repeatedly rounds #(let [t (System/nanoTime)]
@@ -174,6 +184,31 @@
         result (fetch handler user path params)]
     {:p50 (env/pct times 0.5) :p95 (env/pct times 0.95) :max (peek times)
      :items (count (get result "items"))}))
+
+(defn secured-handler
+  "The handler of `deps` behind upstream authentication."
+  [deps idn]
+  (let [accounts (into {} (for [[k g] {:verify-password identity/verify-password
+                                       :user-groups identity/user-groups
+                                       :user-exists? identity/user-exists?
+                                       :user-revision identity/user-revision}]
+                            [k (partial g idn)]))]
+    (routes/handler
+     (assoc deps :auth (auth/authenticator
+                        {:auth/mode :upstream
+                         :auth/upstream {:user-header "X-User" :groups-header "X-Groups"
+                                         :shared-secret-header "X-Proof"
+                                         :shared-secret "s3cret"
+                                         :group-map {"wf-admin" "wf-admin"}}}
+                        accounts)))))
+
+(defn grant!
+  "Lets user lim read definitions p3, p4 and p5."
+  [idn]
+  (doseq [k ["p3" "p4" "p5"]]
+    (identity/create-rule! idn {:type :grant :user-id "lim" :resource-id k
+                                :resource-type (identity/resource-types :process-definition)
+                                :permissions #{:read :read-instance :read-history}})))
 
 (defn- bench
   [cfg {:strs [rounds] :as opts}]
@@ -193,27 +228,12 @@
                   :identity idn}
             _ (identity/seed! idn)
             plain (routes/handler deps)
-            accounts (into {} (for [[k g] {:verify-password identity/verify-password
-                                           :user-groups identity/user-groups
-                                           :user-exists? identity/user-exists?
-                                           :user-revision identity/user-revision}]
-                                [k (partial g idn)]))
-            secured (routes/handler
-                     (assoc deps :auth (auth/authenticator
-                                        {:auth/mode :upstream
-                                         :auth/upstream {:user-header "X-User" :groups-header "X-Groups"
-                                                         :shared-secret-header "X-Proof"
-                                                         :shared-secret "s3cret"
-                                                         :group-map {}}}
-                                        accounts)))
+            secured (secured-handler deps idn)
             keys (mapv #(str "p" %) (range definitions))
             _ (run! #(deploy! plain %) keys)
             templates (mapv #(template! plain %) keys)
             t (System/nanoTime)]
-        (doseq [k ["p3" "p4" "p5"]]
-          (identity/create-rule! idn {:type :grant :user-id "lim" :resource-id k
-                                      :resource-type (identity/resource-types :process-definition)
-                                      :permissions #{:read :read-instance :read-history}}))
+        (grant! idn)
         (load-data! admin templates n n-incidents n-closed)
         (println (format "%d open runs, %d open incidents, %d closed runs; loaded in %.0f s; %d rounds"
                          n n-incidents n-closed (/ (env/since-ms t) 1000.0) rounds))

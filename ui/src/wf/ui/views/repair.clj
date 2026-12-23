@@ -19,7 +19,8 @@
             [wf.ui.views.components :as c]
             [wf.ui.views.definitions :as definitions]
             [wf.ui.views.error :as error]
-            [wf.ui.views.preview :as preview]))
+            [wf.ui.views.preview :as preview])
+  (:import (java.util Base64)))
 
 ;;; Shared with wf.ui.views.bulk
 
@@ -27,34 +28,91 @@
   [{:keys [api]} body]
   (api {:method :post :path "/api/commands" :body body}))
 
-(defn elements-of
-  "The flow nodes of a definition, or nil when the caller may not read it."
+;; an outline is {:elements :flows} of a definition
+
+(defn outline-of
+  "Nil when the caller may not read the definition."
   [{:keys [api]} definition-id]
-  (:elements (api/fetch-optional api (str "/api/definitions/" definition-id "/elements") nil)))
+  (api/fetch-optional api (str "/api/definitions/" definition-id "/elements") nil))
+
+(defn elements-of
+  [ctx definition-id]
+  (:elements (outline-of ctx definition-id)))
 
 (defn element-label
   [{:keys [id] n :name}]
   (if n (str n " (" id ")") id))
 
+(defn- element-names
+  [elements]
+  (into {} (map (juxt :id element-label)) elements))
+
+(defn- flow-label
+  [names {:keys [id source target] n :name}]
+  (str (or n id) ": " (get names source source) " to " (get names target target)))
+
+(defn- under-select
+  [params id choices label]
+  (when choices
+    (let [field (str "ancestor." id)]
+      [:select {:name field :id field :aria-label (str label " under")}
+       (for [[v l] (cons ["" "Choose the instance"] choices)]
+         [:option {:value v :selected (= v (get params field ""))} l])])))
+
 (defn starts-table
-  "A choice of start before or after for every step; the text alternative of the diagram."
-  [elements params]
-  (c/table
-   {:caption "Where to start" :empty "The definition has no steps."}
-   ["Step" "Type" "Start"]
-   (for [{:keys [id type]
-          :as e} elements
-         :let [field (str "start." id)]]
-     [(element-label e) (c/type-label type)
-      [:select {:name field :id field :aria-label (str "Start at " (element-label e))}
-       (for [[v l] [["" "No"] ["before" "Before it"] ["after" "After it"]]]
-         [:option {:value v :selected (= v (get params field ""))} l])]])))
+  "Where to start: before or after a step, or along a flow; the text alternative of the diagram.
+   under is (f element-id), the [value label] choices of ancestor instance where there are any."
+  [{:keys [elements flows]} params & [under]]
+  (let [names (element-names elements)
+        under (or under (constantly nil))
+        under? (some (comp under :id) elements)
+        under-cell (fn [row id element-id label]
+                     (cond-> row under? (conj (under-select params id (under element-id) label))))]
+    (list
+     (c/table
+      {:caption "Where to start" :empty "The definition has no steps."}
+      (cond-> ["Step" "Type" "Start"] under? (conj "Under"))
+      (for [{:keys [id type]
+             :as e} elements
+            :let [field (str "start." id)
+                  label (str "Start at " (element-label e))]]
+        (under-cell
+         [(element-label e) (c/type-label type)
+          [:select {:name field :id field :aria-label label :data-pick "start" :data-element id}
+           (for [[v l] [["" "No"] ["before" "Before it"] ["after" "After it"]]]
+             [:option {:value v :selected (= v (get params field ""))} l])]]
+         id id label)))
+     (when (seq flows)
+       [:details {:open (boolean (some #(str/starts-with? % "flow.") (keys params)))}
+        [:summary "Start along a sequence flow"]
+        (c/table
+         {:caption "Sequence flows" :empty "The definition has no flows."}
+         (cond-> ["Start" "Flow"] under? (conj "Under"))
+         (for [{:keys [id source]
+                :as f} flows
+               :let [field (str "flow." id)
+                     label (flow-label names f)]]
+           (under-cell
+            [[:input {:type "checkbox" :name field :id field :value "true"
+                      :checked (= "true" (get params field))
+                      :aria-label (str "Start along " label)}]
+             label]
+            id source label)))]))))
 
 (defn start-instructions
   [form]
-  (vec (for [[k v] (sort form)
-             :when (and (str/starts-with? k "start.") (#{"before" "after"} v))]
-         {:kind (if (= "before" v) :start-before :start-after) :element-id (subs k 6)})))
+  (let [under (fn [instruction id]
+                (let [ancestor (some-> (get form (str "ancestor." id)) parse-uuid)]
+                  (cond-> instruction ancestor (assoc :ancestor ancestor))))]
+    (vec (concat
+          (for [[k v] (sort form)
+                :when (and (str/starts-with? k "start.") (#{"before" "after"} v))
+                :let [id (subs k 6)]]
+            (under {:kind (if (= "before" v) :start-before :start-after) :element-id id} id))
+          (for [[k v] (sort form)
+                :when (and (str/starts-with? k "flow.") (= "true" v))
+                :let [id (subs k 5)]]
+            (under {:kind :start-transition :flow-id id} id))))))
 
 (defn skip-fields
   [params]
@@ -73,7 +131,7 @@
 
 ;;; Variables
 
-(def types ["string" "boolean" "integer" "long" "short" "double" "date" "json" "xml" "null"])
+(def types ["string" "boolean" "integer" "long" "short" "double" "date" "json" "xml" "object" "null"])
 
 (defn- json-value
   [s]
@@ -82,10 +140,24 @@
     (catch Exception e
       {:problem (str "The value is not valid JSON: " (ex-message e))})))
 
+(defn- object-value
+  "An object is kept as its serialized text; nothing is deserialized here."
+  [text {fmt "format"
+         class-name "class"}]
+  (let [fmt (str/trim (str fmt))
+        {:keys [problem]} (when (str/starts-with? (str/lower-case fmt) "application/json")
+                            (json-value text))]
+    (cond
+      (str/blank? fmt) {:problem "Give the serialization format of the object."}
+      problem {:problem problem}
+      :else {:variable (cond-> {:type :object :format fmt :raw text}
+                         (not (str/blank? class-name)) (assoc :class (str/trim class-name)))})))
+
 (defn typed-value
   "{:variable {:type :value}} of the form's type and text, or {:problem text}. Text that does
-   not read as the type is sent as it is, so that the core says what is wrong with it."
-  [type-name text]
+   not read as the type is sent as it is, so that the core says what is wrong with it. An
+   object also reads the form's format and class."
+  [type-name text form]
   (let [text (str/replace (str text) "\r\n" "\n")
         t (some #{type-name} types)
         trimmed (str/trim text)
@@ -95,6 +167,7 @@
       "null" {:variable {:type :null}}
       "json" (let [{:keys [value problem]} (json-value text)]
                (if problem {:problem problem} {:variable {:type :json :value value}}))
+      "object" (object-value text form)
       {:variable {:type (keyword t)
                   :value (case t
                            "boolean" (read-as #({"true" true "false" false} %))
@@ -105,7 +178,9 @@
 
 (defn value-fields
   "Type and value inputs; params holds what was typed."
-  [{:strs [type value]}]
+  [{:strs [type value]
+    fmt "format"
+    class-name "class"}]
   (list
    [:label "Type "
     [:select {:name "type" :id "type"}
@@ -115,6 +190,10 @@
     ;; the parser drops a newline that starts a textarea
     [:textarea {:name "value" :id "value" :rows 6}
      (if (str/starts-with? (str value) "\n") (str "\n" value) value)]]
+   [:label "Format (object only) "
+    [:input {:name "format" :id "format" :value (or fmt "application/json")}]]
+   [:label "Class (object only, optional) "
+    [:input {:name "class" :id "class" :value class-name}]]
    [:p.muted "Booleans are true or false; dates are like 2026-01-31T12:00:00Z; null needs no value."]))
 
 (defn- editable-text
@@ -186,7 +265,8 @@
 
 (defn- shell
   [ctx run heading & content]
-  {:title (str heading " - " (title-of run))
+  ;; the title has no run after "to" or "in": "Add variable - X"
+  {:title (str (str/replace heading #" (to|in)$" "") " - " (title-of run))
    :active "/runs"
    :content (list [:p [:a {:href (run-path ctx (:run-id run))} "Back to the run"]]
                   [:h1 heading " " (title-of run)]
@@ -269,12 +349,31 @@
                                                    "name" variable
                                                    "scope-id" scope}))))
 
+(defn- upload-form
+  "Stores a chosen file as a file or bytes variable; current fixes the name and the kind."
+  [ctx run-id current params]
+  [:form.edit {:method "post" :enctype "multipart/form-data"
+               :action (run-path ctx run-id "/variables/upload")}
+   (layout/csrf-input ctx)
+   (if current
+     (list [:input {:type "hidden" :name "name" :value (:name current)}]
+           [:input {:type "hidden" :name "scope" :value (str (:scope-id current))}]
+           [:input {:type "hidden" :name "as" :value (name (:type current))}])
+     (list [:label "Name " [:input {:name "name" :id "upload-name" :required true
+                                    :value (get params "name")}]]
+           [:label "Keep as " [:select {:name "as" :id "as"}
+                               (for [as ["file" "bytes"]]
+                                 [:option {:value as :selected (= as (get params "as"))} as])]]))
+   [:label "File " [:input {:type "file" :name "file" :id "file" :required true}]]
+   [:button {:type "submit" :id "upload"} (if current "Replace the content" "Upload")]])
+
 (defn- variable-page
   "current is the variable edited, nil to add one."
   [ctx run current params message]
   (let [run-id (:run-id run)
         n (:name current)
         scope (:scope-id current)
+        binary? (contains? #{:file :bytes} (:type current))
         action (run-path ctx run-id "/variables")
         hidden (list
                 (layout/csrf-input ctx)
@@ -286,8 +385,16 @@
      (when (and current (not= scope run-id))
        [:p.muted "Local to a step (scope " (c/short-id scope) ")."])
      (problem message)
-     (if (= :file (:type current))
-       [:p "The variable " [:code n] " holds a file, which cannot be edited here."]
+     (if binary?
+       (list
+        [:p "The variable " [:code n] " holds "
+         (if (= :file (:type current))
+           (list "the file " [:a {:href (c/href ctx (str "/files/" (:file-id current)))
+                                  :download true}
+                              (or (not-empty (:filename current)) "file")])
+           "bytes")
+         ". A new file replaces its content."]
+        (upload-form ctx run-id current params))
        [:form.edit {:method "post" :action action}
         hidden
         (if current
@@ -295,6 +402,9 @@
           [:label "Name " [:input {:name "name" :id "name" :required true :value (get params "name")}]])
         (value-fields params)
         [:button {:type "submit" :id "save"} "Save variable"]])
+     (when-not current
+       (list [:h2 "Or upload a file"]
+             (upload-form ctx run-id nil params)))
      (when current
        [:form.actions {:method "post" :action action}
         hidden
@@ -313,7 +423,11 @@
        (if (and (seq n) (not current))
          (error/page 404 "The run has no such variable.")
          (variable-page ctx run current
-                        (when current {"type" (name (:type current)) "value" (editable-text current)})
+                        (when current
+                          {"type" (name (:type current))
+                           "value" (editable-text current)
+                           "format" (:format current)
+                           "class" (:class current)})
                         nil))))))
 
 (defn- invalid-variable
@@ -324,38 +438,66 @@
     [(str n ": " (str/join "; " errors)) nil]
     [message (:explain body)]))
 
+(defn- change-variable
+  "Sets or, without v, removes the variable the form names; on a problem the edit screen again."
+  [ctx run-id {n "name"
+               scope "scope"
+               :as form} {v :variable
+                          message :problem}]
+  (let [local (when-let [s (parse-uuid (str scope))]
+                (when (not= s run-id) {:scope s :local? true}))
+        body (merge {:command :variables/set :run-id run-id} local
+                    (if v {:variables {n v}} {:remove [n]}))
+        again (fn [status message explain]
+                (after-post
+                 ctx run-id
+                 (fn [run]
+                   (let [current (when (seq scope) (variable-of ctx run-id n scope))]
+                     {:view (-> (variable-page ctx run current form message)
+                                (assoc :status status)
+                                (update :content concat [(explanation explain)]))}))))]
+    (cond
+      (str/blank? n) (again 400 "Give the variable a name." nil)
+      message (again 400 message nil)
+      :else (let [{:keys [error]
+                   :as answer} (command ctx body)]
+              (case error
+                nil {:redirect (run-path ctx run-id "?tab=variables")}
+                :invalid (apply again 400 (invalid-variable answer n))
+                {:view (refused ctx run-id answer)})))))
+
 (defn set-variable
   [ctx {:keys [form]
         :as req}]
   (on-run-action
    req
    (fn [run-id]
-     (let [{n "name"
-            scope "scope"} form
-           local (when-let [s (parse-uuid (str scope))]
-                   (when (not= s run-id) {:scope s :local? true}))
-           {v :variable
-            message :problem} (when-not (= "true" (get form "remove"))
-                                (typed-value (get form "type") (get form "value")))
-           body (merge {:command :variables/set :run-id run-id} local
-                       (if v {:variables {n v}} {:remove [n]}))
-           again (fn [status message explain]
-                   (after-post
-                    ctx run-id
-                    (fn [run]
-                      (let [current (when (seq scope) (variable-of ctx run-id n scope))]
-                        {:view (-> (variable-page ctx run current form message)
-                                   (assoc :status status)
-                                   (update :content concat [(explanation explain)]))}))))]
-       (cond
-         (str/blank? n) (again 400 "Give the variable a name." nil)
-         message (again 400 message nil)
-         :else (let [{:keys [error]
-                      :as answer} (command ctx body)]
-                 (case error
-                   nil {:redirect (run-path ctx run-id "?tab=variables")}
-                   :invalid (apply again 400 (invalid-variable answer n))
-                   {:view (refused ctx run-id answer)})))))))
+     (change-variable ctx run-id form
+                      (when-not (= "true" (get form "remove"))
+                        (typed-value (get form "type") (get form "value") form))))))
+
+(defn- uploaded
+  "{:variable} of the posted file, or {:problem}."
+  [{:strs [file as]}]
+  (let [{:keys [filename content-type]
+         content :bytes} (when (map? file) file)]
+    (if (or (nil? content) (str/blank? filename))
+      {:problem "Choose a file."}
+      (let [data (.encodeToString (Base64/getEncoder) ^bytes content)]
+        {:variable
+         (if (= "bytes" as)
+           {:type :bytes :value data}
+           {:type :file
+            :filename (str/replace filename #"^.*[/\\]" "")
+            :mime (if (re-matches #"[\w.+-]+/[\w.+-]+" (str content-type))
+                    content-type
+                    "application/octet-stream")
+            :value data})}))))
+
+(defn upload-variable
+  [ctx {:keys [form]
+        :as req}]
+  (on-run-action req (fn [run-id] (change-variable ctx run-id form (uploaded form)))))
 
 ;; suspend, activate, cancel
 
@@ -396,46 +538,75 @@
 
 ;; modify
 
-(defn- element-names
-  [elements]
-  (into {} (map (juxt :id element-label)) elements))
-
-(defn- step-label
-  [names {:keys [process-step-id step-name step-id]}]
-  (str (or step-name (get names (diagram/step-id process-step-id)) process-step-id)
-       " [" (c/short-id step-id) "]"))
+(defn- instance-label
+  "steps is {step-id step}; the enclosing instance tells instances of a step apart."
+  [names steps {:keys [parent-id]
+                :as step}]
+  (let [one (fn [{:keys [process-step-id step-name step-id]}]
+              (str (or step-name (get names (diagram/step-id process-step-id)) process-step-id)
+                   (when (str/ends-with? (str process-step-id) "#multiInstanceBody")
+                     ", all instances")
+                   " [" (c/short-id step-id) "]"))]
+    (str (one step) (some->> (get steps parent-id) one (str " in ")))))
 
 (defn- drawing-view
-  [ctx run definition]
+  "modes are the [value label] choices of what picking a step in the drawing does."
+  [ctx run definition outline modes]
   (when-let [drawing (when definition (definitions/drawing-of ctx definition))]
     (diagram/view drawing {:id (:definition-id run)
                            :label (str "Diagram of " (title-of run))
                            :open (frequencies (keep (comp diagram/step-id :process-step-id)
-                                                    (:steps run)))})))
+                                                    (:steps run)))
+                           :pick (when (seq (:elements outline))
+                                   {:modes modes :ids (map :id (:elements outline))})})))
+
+(def ^:private start-modes [["before" "Start before it"] ["after" "Start after it"]])
+
+(defn- ancestors-of
+  "(f element-id): the instances a start there could go under, nil when the core can tell."
+  [{:keys [elements]} {:keys [run-id steps]}]
+  (let [scope-of (into {} (map (juxt :id :scope)) elements)
+        names (element-names elements)
+        by-id (into {} (map (juxt :step-id identity)) steps)
+        at (group-by (comp diagram/step-id :process-step-id) steps)
+        body? #(str/includes? (str (:process-step-id %)) "#")]
+    (fn [element-id]
+      (let [chain (take-while some? (rest (iterate scope-of element-id)))]
+        (when (some #(< 1 (count (remove body? (at %)))) chain)
+          (concat (for [s (concat (filter body? (at element-id)) (mapcat at chain))]
+                    [(str (:step-id s)) (instance-label names by-id s)])
+                  [[(str run-id) "New enclosing instances"]]))))))
 
 (defn- modify-page
   [ctx run definition params message]
-  (let [elements (elements-of ctx (:definition-id run))
-        names (element-names elements)]
+  (let [{:keys [elements]
+         :as outline} (outline-of ctx (:definition-id run))
+        names (element-names elements)
+        types (into {} (map (juxt :id :type)) elements)
+        steps (into {} (map (juxt :step-id identity)) (:steps run))]
     (shell
      ctx run "Modify"
      (problem message)
-     (drawing-view ctx run definition)
+     (drawing-view ctx run definition outline (conj start-modes ["cancel" "Cancel it"]))
      [:form.edit {:method "post" :action (run-path ctx (:run-id run) "/modify")}
       (layout/csrf-input ctx)
       [:h2 "Cancel open steps"]
       (c/table
        {:caption "Open steps" :empty "No step is open."}
        ["Cancel" "Step" "Type"]
-       (for [{:keys [step-id step-type]
+       (for [{:keys [step-id process-step-id]
               :as s} (:steps run)
              :let [field (str "cancel." step-id)]]
          [[:input {:type "checkbox" :name field :id field :value "true"
                    :checked (= "true" (get params field))
-                   :aria-label (str "Cancel " (step-label names s))}]
-          (step-label names s) (some-> step-type c/type-label)]))
+                   :data-pick "cancel"
+                   :data-element (if (str/includes? (str process-step-id) "#")
+                                   process-step-id
+                                   (diagram/step-id process-step-id))
+                   :aria-label (str "Cancel " (instance-label names steps s))}]
+          (instance-label names steps s) (c/step-type-label types s)]))
       [:h2 "Start steps"]
-      (starts-table elements params)
+      (starts-table outline params (ancestors-of outline run))
       [:label "Why " [:input {:name "annotation" :id "annotation" :value (get params "annotation")}]]
       (skip-fields params)
       [:button {:type "submit" :id "review"} "Review changes"]])))
@@ -459,18 +630,25 @@
 (defn- review-page
   "What the modification will do, with the form carried over to be confirmed."
   [ctx run form starts cancels message]
-  (let [names (element-names (elements-of ctx (:definition-id run)))
+  (let [{:keys [elements flows]} (outline-of ctx (:definition-id run))
+        names (element-names elements)
+        flows (into {} (map (juxt :id identity)) flows)
         steps (into {} (map (juxt :step-id identity)) (:steps run))
         n (+ (count starts) (count cancels))]
     (shell
      ctx run "Confirm changes to"
      (problem message)
      [:ul
-      (for [{:keys [kind element-id]} starts]
-        [:li (if (= :start-before kind) "Start before " "Start after ")
-         (get names element-id element-id)])
+      (for [{:keys [kind element-id flow-id ancestor]} starts]
+        [:li (case kind
+               :start-before (list "Start before " (get names element-id element-id))
+               :start-after (list "Start after " (get names element-id element-id))
+               (list "Start along " (flow-label names (get flows flow-id {:id flow-id}))))
+         (cond
+           (= ancestor (:run-id run)) " in new enclosing instances"
+           ancestor (list " under " (some->> (steps ancestor) (instance-label names steps))))])
       (for [{:keys [step-id]} cancels]
-        [:li "Cancel " (step-label names (steps step-id))])]
+        [:li "Cancel " (instance-label names steps (steps step-id))])]
      [:form.edit {:method "post" :action (run-path ctx (:run-id run) "/modify")}
       (layout/csrf-input ctx)
       (for [[k v] (sort form)
@@ -677,10 +855,11 @@
    ctx run "Restart"
    [:p "A new run is started on the same definition, at the steps chosen. This one stays as it is."]
    (problem message)
-   (drawing-view ctx (dissoc run :steps) definition)
+   (drawing-view ctx (dissoc run :steps) definition
+                 (outline-of ctx (:definition-id run)) start-modes)
    [:form.edit {:method "post" :action (run-path ctx (:run-id run) "/restart")}
     (layout/csrf-input ctx)
-    (starts-table (elements-of ctx (:definition-id run)) params)
+    (starts-table (outline-of ctx (:definition-id run)) params)
     (for [[field label] [["initial-variables" "Use the variables the run started with"]
                          ["without-business-key" "Leave out the business key"]]]
       [:label [:input {:type "checkbox" :name field :value "true"

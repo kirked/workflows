@@ -17,12 +17,17 @@
    (table opts columns rows)     a table that becomes cards on phones; a row is a vector of cells
    (pager ctx path params next)  cursor paging: the core's :next goes into ?after=
    (status-badge status)         symbol and text, never colour alone
-   (type-label t)                a step type in words
+   (type-label t)                a step or incident type in words
+   (step-type-label types step)  the type of an open or ended step
    (facts pairs)                 a definition list; nil values are left out
+   (instants label params from-key to-key)
+                                 says which time window the parameters narrow a list to
    (tabs ctx path params current choices)"
   (:require [clojure.string :as str]
             [ring.util.codec :as codec]
-            [wf.ui.render.layout :as layout]))
+            [wf.ui.render.layout :as layout]
+            [wf.ui.render.page :as page])
+  (:import (java.time Instant)))
 
 (defn params
   [{:keys [query-string]}]
@@ -84,6 +89,16 @@
   [t]
   (str/lower-case (str/replace (name t) #"-|(?<=[a-z])(?=[A-Z])" " ")))
 
+(defn step-type-label
+  "types is {element-id type}, to name what the core calls an activity: scopes and waiting events."
+  [types {:keys [step-type process-step-id]}]
+  (let [[element instances] (str/split (str process-step-id) #"#" 2)]
+    (some-> (cond
+              (not= "activity" step-type) step-type
+              instances "multiInstanceBody"
+              :else (get types element step-type))
+            type-label)))
+
 (defn short-id
   "The end of an id; the start of a time-ordered one is the same for its neighbours."
   [id]
@@ -96,6 +111,22 @@
    (for [[label value] pairs
          :when (some? value)]
      [:div [:dt label] [:dd value]])])
+
+(defn- instant
+  [s]
+  (if-let [t (try (Instant/parse (str s)) (catch Exception _ nil))]
+    (page/time-el t)
+    s))
+
+(defn instants
+  [label query from-key to-key]
+  (let [from (not-empty (get query from-key))
+        to (not-empty (get query to-key))]
+    (when (or from to)
+      [:p.muted label
+       (when from (list " from " (instant from)))
+       (when to (list " before " (instant to)))
+       "."])))
 
 (defn tabs
   [ctx path query current choices]

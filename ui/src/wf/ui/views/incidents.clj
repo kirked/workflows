@@ -92,7 +92,7 @@
               path (str "/incidents/group/" k)]]
     [(definition-link ctx g)
      (diagram/step-id process-step-id)
-     (some-> type name)
+     (some-> type c/type-label)
      [:a {:id (str "group-" k) :href (c/href ctx path)}
       (or (not-empty (brief message)) "(no message)")]
      n
@@ -123,7 +123,7 @@
                     (c/short-id run-id)])
                  (definition-link ctx i)
                  (diagram/step-id process-step-id)
-                 (some-> type name)
+                 (some-> type c/type-label)
                  (brief message)
                  (page/time-el created-at)]))
      more]))
@@ -203,7 +203,7 @@
             (list
              (c/facts [["Definition" (definition-link ctx g)]
                        ["Step" (diagram/step-id process-step-id)]
-                       ["Type" (some-> type name)]
+                       ["Type" (some-> type c/type-label)]
                        ["Open incidents" n]
                        ["First seen" (report-time first-seen)]
                        ["Last seen" (report-time last-seen)]])

@@ -10,8 +10,10 @@
   "Browser controls (U4.3): response headers, CSRF token and Origin check, and the small form
    bodies the UI accepts."
   (:require [clojure.string :as str]
+            [ring.middleware.multipart-params :as multipart]
+            [ring.middleware.multipart-params.byte-array :as byte-array-store]
             [ring.util.codec :as codec])
-  (:import (java.io InputStream)
+  (:import (java.io ByteArrayInputStream InputStream)
            (java.net URI)
            (java.nio.charset StandardCharsets)
            (java.security MessageDigest)))
@@ -19,8 +21,12 @@
 (def max-form-bytes 65536)
 
 (def max-bulk-form-bytes
-  "For paths ending in /bulk: ten thousand ids (wf.ui.views.preview)."
+  "For paths ending in /bulk (ten thousand ids, wf.ui.views.preview) or /variables (values)."
   450000)
+
+(def max-upload-bytes
+  "The largest file, unless :max-upload-bytes says otherwise."
+  10485760)
 
 (def csrf-field "csrf")
 
@@ -79,11 +85,38 @@
   [{:keys [^InputStream body uri]}]
   (if-not body
     {}
-    (let [limit (if (str/ends-with? (str uri) "/bulk") max-bulk-form-bytes max-form-bytes)
+    (let [limit (if (re-find #"/(bulk|variables)\z" (str uri))
+                  max-bulk-form-bytes
+                  max-form-bytes)
           content (.readNBytes body (inc limit))]
       (when (<= (alength content) limit)
         (let [fields (codec/form-decode (String. content StandardCharsets/UTF_8))]
           (if (map? fields) fields {}))))))
+
+(defn upload?
+  "Whether the request sends a file; its body is read only once the caller is known."
+  [{:keys [uri headers]}]
+  (and (str/ends-with? (str uri) "/upload")
+       (str/starts-with? (str/lower-case (str (get headers "content-type"))) "multipart/form-data")))
+
+(defn read-upload
+  "The fields of a multipart body, a file as {:filename :content-type :bytes}; nil when the body
+   or a file is too large, {} when it cannot be read."
+  [{:keys [^InputStream body]
+    :as req} max-bytes]
+  (if-not body
+    {}
+    (let [content (.readNBytes body (int (+ max-bytes max-form-bytes 1)))]
+      (when (<= (alength content) (+ max-bytes max-form-bytes))
+        (let [fields (try
+                       (:multipart-params
+                        (multipart/multipart-params-request
+                         (assoc req :body (ByteArrayInputStream. content))
+                         {:store (byte-array-store/byte-array-store) :encoding "UTF-8"}))
+                       (catch Exception _ {}))]
+          (when-not (some #(< max-bytes (alength ^bytes (:bytes % (byte-array 0))))
+                          (filter map? (vals fields)))
+            fields))))))
 
 (defn csrf-ok?
   "Whether the form field or header carries the session's token."

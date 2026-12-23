@@ -582,6 +582,12 @@
    "/api/reports/decision-statistics" {:get :filtered}
    "/api/reports/incident-groups" {:get :filtered}
    "/api/reports/trends" {:get :filtered}
+   "/api/reports/run-percentiles" {:get :filtered}
+   "/api/reports/step-percentiles" {:get :filtered}
+   "/api/reports/step-heat" {:get :filtered}
+   "/api/reports/backlog" {:get :filtered}
+   "/api/reports/decision-outcomes" {:get :filtered}
+   "/api/reports/job-throughput" {:get :filtered}
    "/api/reports/migration-plan" {:get :handler}
    "/api/reports/definition-statistics" {:get :filtered}
    "/api/reports/step-statistics" {:get :handler}

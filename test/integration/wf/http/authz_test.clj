@@ -1013,6 +1013,21 @@
      (fn [_ _] {:method :get :uri "/api/reports/incident-groups"}) :status-only]
     [[:get "/api/reports/trends"] all
      (fn [_ _] {:method :get :uri "/api/reports/trends" :query "unit=day"}) :status-only]
+    [[:get "/api/reports/run-percentiles"] all
+     (fn [_ _] {:method :get :uri "/api/reports/run-percentiles"}) :status-only]
+    [[:get "/api/reports/step-percentiles"] all
+     (fn [_ _] {:method :get :uri "/api/reports/step-percentiles"
+                :query (str "definition-id=" (java.util.UUID/randomUUID))}) :status-only]
+    [[:get "/api/reports/step-heat"] all
+     (fn [_ _] {:method :get :uri "/api/reports/step-heat"
+                :query (str "definition-id=" (java.util.UUID/randomUUID))}) :status-only]
+    [[:get "/api/reports/backlog"] all
+     (fn [_ _] {:method :get :uri "/api/reports/backlog"}) :status-only]
+    [[:get "/api/reports/decision-outcomes"] all
+     (fn [_ _] {:method :get :uri "/api/reports/decision-outcomes"
+                :query (str "definition-id=" (java.util.UUID/randomUUID))}) :status-only]
+    [[:get "/api/reports/job-throughput"] all
+     (fn [_ _] {:method :get :uri "/api/reports/job-throughput"}) :status-only]
     [[:get "/api/reports/migration-plan"] def-read
      (fn [e _]
        (let [u (last (str/split (:definition (definition! e)) #":"))]

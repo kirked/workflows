@@ -32,6 +32,9 @@
  ;; how often a screen showing something unfinished asks again; home asks 6 times less often
  :poll-seconds #long #or [#env WF_UI_POLL_SECONDS 5]
 
+ ;; largest file or bytes variable uploaded; the server's own limit still applies
+ :max-upload-bytes #long #or [#env WF_UI_MAX_UPLOAD_BYTES 10485760]
+
  ;; standalone only
  :http {:adapter wf.http.jetty/start
         :host    #profile {:local   "127.0.0.1"

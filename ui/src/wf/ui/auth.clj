@@ -220,13 +220,20 @@
         (handler req)
 
         :else
-        (let [form (when unsafe? (security/read-form req))
+        (let [upload? (and unsafe? (security/upload? req))
+              form (when (and unsafe? (not upload?)) (security/read-form req))
+              too-large? (and unsafe? (not upload?) (nil? form))
               req (cond-> req form (assoc :form form))
-              {:keys [response auth write]} (when-not (and unsafe? (nil? form))
-                                              (authenticate ctx req))]
+              {:keys [response auth write]} (when-not too-large? (authenticate ctx req))
+              ;; an upload is read only for a signed in caller
+              form (if (and upload? (not response))
+                     (security/read-upload req (:max-upload-bytes ctx))
+                     form)
+              req (cond-> req form (assoc :form form))]
           (cond
-            (and unsafe? (nil? form)) (show ctx req 413)
+            too-large? (show ctx req 413)
             response response
+            (and upload? (nil? form)) (show ctx req 413)
             (and unsafe? (not (security/csrf-ok? (get-in auth [:session :csrf]) req)))
             (show (merge ctx auth) req 403 "The form has expired. Reload the page and try again.")
             :else

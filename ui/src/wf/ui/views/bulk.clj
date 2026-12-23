@@ -17,9 +17,13 @@
             [wf.ui.views.preview :as preview]
             [wf.ui.views.repair :as repair]))
 
-(def ^:private checked-runs
-  "The most runs the core's migration preview judges."
+(def ^:private checked-per-call
+  "The most runs one call of the core's migration preview judges."
   100)
+
+(def ^:private calls-at-once 4)
+
+(def ^:private listed-failures 200)
 
 (def ^:private operations
   "op, batch command of the permission, link text, title."
@@ -34,7 +38,8 @@
 (def ^:private one-definition #{"modify" "migrate" "restart"})
 
 (def ^:private filter-keys
-  ["q" "status" "definition-id" "definition-key" "variable" "value" "from" "to" "since"])
+  ["q" "status" "definition-id" "definition-key" "variable" "value" "from" "to" "since"
+   "started-at-from" "started-at-to"])
 
 (defn- operation
   [op]
@@ -55,11 +60,16 @@
 
 ;;; Preview
 
-(defn- ids-of
+(defn- matching
+  "The ids to preview, and how many of them each definition version has."
   [{:keys [api]} query op]
-  (preview/collect api "/api/runs"
-                   (assoc (dissoc query "after") "open" (if (= "restart" op) "false" "true"))
-                   :run-id))
+  (let [{:keys [ids more?]} (preview/collect api "/api/runs"
+                                             (assoc (dissoc query "after")
+                                                    "open" (if (= "restart" op) "false" "true"))
+                                             (juxt :run-id :definition-id))]
+    {:ids (mapv first ids)
+     :versions (frequencies (map second ids))
+     :more? more?}))
 
 (defn- form
   "The preview form for op; hidden and fields are the operation's own."
@@ -97,7 +107,8 @@
 
 (defmethod body "modify"
   [ctx op _ found definition-id]
-  (let [elements (repair/elements-of ctx definition-id)]
+  (let [{:keys [elements]
+         :as outline} (repair/outline-of ctx definition-id)]
     (form ctx found op "Modify" nil
           (list
            [:h2 "Cancel every instance of"]
@@ -111,7 +122,7 @@
                         :aria-label (str "Cancel " (repair/element-label e))}]
                (repair/element-label e)]))
            [:h2 "Start steps"]
-           (repair/starts-table elements {})
+           (repair/starts-table outline {})
            [:label "Why " [:input {:name "annotation" :id "annotation"}]]
            (repair/skip-fields {})))))
 
@@ -119,7 +130,7 @@
   [ctx op _ found definition-id]
   (form ctx found op "Restart" {"definition-id" definition-id}
         (list
-         (repair/starts-table (repair/elements-of ctx definition-id) {})
+         (repair/starts-table (repair/outline-of ctx definition-id) {})
          (for [[field label] [["initial-variables" "Use the variables each run started with"]
                               ["without-business-key" "Leave out the business keys"]]]
            [:label [:input {:type "checkbox" :name field :value "true"}] " " label])
@@ -150,6 +161,37 @@
           (or n mk)]
          (str "v" version)])))))
 
+(defn- plan-of
+  "repair/migration-plan over all of ids; the first refusal wins."
+  [ctx source target instructions ids]
+  (let [call #(repair/migration-plan ctx source target instructions %)
+        [head & more] (partition-all checked-per-call ids)]
+    (loop [answer (call head)
+           [group & groups] (partition-all calls-at-once more)]
+      (if (or (:error answer) (not group))
+        answer
+        (let [answers (mapv deref (mapv (fn [part] (future (call part))) group))]
+          (recur (or (some #(when (:error %) %) answers)
+                     (update-in answer [:body :runs]
+                                #(into (vec %) (mapcat (comp :runs :body)) answers)))
+                 groups))))))
+
+(defn- failing-runs
+  [ctx runs blocked]
+  [:section
+   [:h2 "Runs that would fail"]
+   [:p (count blocked) " of the " (count runs) " runs checked cannot be migrated with"
+    " this mapping; in a batch they fail and the others go on."]
+   (when (< listed-failures (count blocked))
+     [:p.muted "The first " listed-failures " are listed."])
+   (c/table
+    {:caption "Failing runs"}
+    ["Run" "Why"]
+    (for [{:keys [run-id failures]} (take listed-failures blocked)]
+      [[:a {:id (str "blocked-" run-id) :href (c/href ctx (str "/runs/" run-id))}
+        (c/short-id run-id)]
+       (str/join "; " failures)]))])
+
 (defmethod body "migrate"
   [ctx op {:strs [target checked]
            :as params} {:keys [ids]
@@ -161,8 +203,7 @@
     (let [checked? (= "true" checked)
           given (repair/mapping-of params)
           {:keys [error]
-           :as answer} (repair/migration-plan ctx definition-id target (when checked? given)
-                                              (take checked-runs ids))]
+           :as answer} (plan-of ctx definition-id target (when checked? given) ids)]
       (if error
         (:content (repair/refused ctx nil answer))
         (let [{:keys [instruction-findings runs]
@@ -174,21 +215,7 @@
            (when (empty? mapping) [:p.problem {:role "alert"} "Map at least one step."])
            (when (seq instruction-findings)
              [:p.problem {:role "alert"} "Some instructions are not allowed; see Problems below."])
-           (when (< checked-runs (count ids))
-             [:p.problem "Only the first " checked-runs " of the " (count ids) " matching runs"
-              " are checked. The others may also fail in the batch."])
-           (when (seq blocked)
-             [:section
-              [:h2 "Runs that would fail"]
-              [:p (count blocked) " of the " (count runs) " runs checked cannot be migrated with"
-               " this mapping; in a batch they fail and the others go on."]
-              (c/table
-               {:caption "Failing runs"}
-               ["Run" "Why"]
-               (for [{:keys [run-id failures]} blocked]
-                 [[:a {:id (str "blocked-" run-id) :href (c/href ctx (str "/runs/" run-id))}
-                   (c/short-id run-id)]
-                  (str/join "; " failures)]))])
+           (when (seq blocked) (failing-runs ctx runs blocked))
            [:form.edit {:method "get" :action (c/href ctx "/runs/bulk")}
             (for [[n v] (assoc (select-keys params filter-keys) "op" op "definition-id" definition-id
                                "target" target "checked" "true")]
@@ -207,35 +234,49 @@
                          mapping)
                    (repair/skip-fields {})))))))))
 
-(defn- choose-definition
-  "The operation needs one definition: links that add it to the filter."
-  [ctx {:strs [definition-key]
-        :as params}]
-  (list
-   [:p "This needs runs of one definition version. Choose it."]
-   [:form.filters {:method "get" :action (c/href ctx "/runs/bulk")}
-    (for [[n v] (dissoc params "definition-key")]
-      [:input {:type "hidden" :name n :value v}])
-    [:label "Definition key " [:input {:name "definition-key" :id "definition-key"
-                                       :value definition-key :required true}]]
-    [:button {:type "submit"} "Show versions"]]
-   (when (seq definition-key)
+(defn- choose-version
+  "The operation acts on one definition version: a preview of its own for each."
+  [ctx params {:keys [versions more?]}]
+  (let [rows (for [[id n] versions]
+               [(api/fetch-optional (:api ctx) (str "/api/definitions/" id) nil) id n])]
+    (list
+     [:p "The matching runs have " (count versions) " definition versions, and this acts on one"
+      " at a time. Each has its own preview and batch."]
+     (when more?
+       [:p.problem "Only the first " preview/limit " matching runs are counted."])
      (c/table
-      {:caption "Versions" :empty "No definition has that key."}
-      ["Definition" "Version"]
-      (for [{version :version
-             n :name
-             id :definition-id
-             mk :model-key} (repair/versions ctx definition-key)]
+      {:caption "Versions"}
+      ["Definition" "Runs"]
+      (for [[{version :version
+              n :name
+              mk :model-key} id total] (sort-by (fn [[d id _]] [(str (:model-key d))
+                                                                (or (:version d) 0)
+                                                                (str id)])
+                                                rows)]
         [[:a {:id (str "source-" id)
               :href (c/href ctx "/runs/bulk" (assoc params "definition-id" (str id)))}
-          (or n mk)]
-         (str "v" version)])))))
+          (if mk (str (or n mk) " v" version) (c/short-id id))]
+         total])))))
+
+(defn- content-of
+  [ctx {:strs [op definition-id]
+        :as params} {:keys [ids versions]
+                     :as found}]
+  (cond
+    (or (not (one-definition op)) (parse-uuid (str definition-id)))
+    (body ctx op params found definition-id)
+
+    (empty? ids) (form ctx found op "Act on" nil nil)
+    (< 1 (count versions)) (choose-version ctx params found)
+
+    :else
+    (let [id (str (key (first versions)))]
+      (body ctx op (assoc params "definition-id" id) found id))))
 
 (defn screen
   "query-of turns the run list's parameters into the core's."
   [ctx req query-of]
-  (let [{:strs [op definition-id]
+  (let [{:strs [op]
          :as params} (c/params req)
         [_ command _ title] (operation op)]
     (cond
@@ -248,9 +289,7 @@
        (list
         [:p [:a {:href (c/href ctx "/runs" (select-keys params filter-keys))} "Back to the runs"]]
         [:h1 title]
-        (if (and (one-definition op) (not (parse-uuid (str definition-id))))
-          (choose-definition ctx params)
-          (body ctx op params (ids-of ctx (query-of ctx params) op) definition-id)))})))
+        (content-of ctx params (matching ctx (query-of ctx params) op)))})))
 
 ;;; Start
 
@@ -266,7 +305,7 @@
                          (not (str/blank? reason)) (assoc :reason (str/trim reason)))}
       ("suspend" "activate") {:batch {:kind :run-suspension :suspended (= "suspend" op)}}
       "variables" (let [{v :variable
-                         p :problem} (repair/typed-value (get form "type") (get form "value"))]
+                         p :problem} (repair/typed-value (get form "type") (get form "value") form)]
                     (cond
                       (str/blank? n) {:problem "Give the variable a name."}
                       p {:problem p}
